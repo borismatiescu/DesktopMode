@@ -1057,7 +1057,20 @@ class PresentationController(private val context: Context) : PresentationHost, S
         }
     }
 
-    /** Frecce dal controller: al browser in primo piano (scorre la pagina, video, giochi web). */
+    override fun pcKeyboardTarget(): TextTarget? {
+        if (drawerOpen) return searchTarget
+        return when (val s = topWindow?.state) {
+            is NotesState -> if (s.loaded && !s.readOnly) NoteTextTarget(s) else null
+            is FireState -> s.active?.takeIf { it.fieldFocused }?.fieldTarget
+            // Altre app (Terminale…): il campo su cui si è cliccato, se è ancora quello.
+            else -> pendingText?.takeIf { s != null && it !== replyTarget }
+        }
+    }
+
+    /**
+     * Tasti dal controller o dalla tastiera PC senza un campo: al browser in primo piano
+     * (scorre la pagina, video, giochi web). Il nome resta per i tasti freccia del controller.
+     */
     override fun arrowKey(event: android.view.KeyEvent): Boolean {
         if (drawerOpen || notificationsOpen) return false
         val fire = topWindow?.state as? FireState ?: return false

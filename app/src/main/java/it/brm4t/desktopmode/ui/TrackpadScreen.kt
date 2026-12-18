@@ -55,6 +55,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -146,8 +147,19 @@ fun TrackpadScreen(
     LaunchedEffect(activeGame) { gameTouchpad = false }
     /** Pad di navigazione sul telefono (fuori dai giochi), aperto col pulsante 🎮 del touchpad. */
     var navPad by remember { mutableStateOf(false) }
+    /** Tastiera PC integrata aperta (anche senza un campo: i tasti vanno alla finestra). */
+    var pcKeyboardOpen by remember { mutableStateOf(false) }
+    /** Scelta della tastiera (pressione lunga sul tasto Tastiera). */
+    var keyboardChooser by remember { mutableStateOf(false) }
+
+    /** Tastiera PC: il campo ha finito (Invio, Esc, perso il focus) ma la tastiera resta. */
+    fun detachTarget() {
+        keyboardTarget?.onKeyboardClosed()
+        keyboardTarget = null
+    }
 
     fun closeKeyboard() {
+        pcKeyboardOpen = false
         keyboardTarget?.onKeyboardClosed()
         keyboardTarget = null
         // Prima abbassiamo la tastiera, POI rendiamo la finestra non focalizzabile: al contrario
@@ -159,12 +171,28 @@ fun TrackpadScreen(
         }
         hostView.postDelayed({
             // Nel frattempo si è riaperta (clic su un altro campo): la finestra resta focalizzabile.
-            if (keyboardTarget == null) onKeyboardVisibilityChanged(false)
+            if (keyboardTarget == null && !pcKeyboardOpen) onKeyboardVisibilityChanged(false)
         }, 250)
+    }
+
+    /** Apre la tastiera PC sul campo [target] (null = tasti alla finestra in primo piano). */
+    fun openPcKeyboard(target: TextTarget?) {
+        openWindows = null
+        onKeyboardVisibilityChanged(true)
+        pcKeyboardOpen = true
+        if (keyboardTarget !== target) {
+            keyboardTarget?.onKeyboardClosed()
+            keyboardTarget = target
+        }
+        openedAt = SystemClock.uptimeMillis()
     }
 
     fun openKeyboard() {
         val target = presentation?.focusedTextField() ?: control?.focusedTextField()
+        if (DesktopSession.pcKeyboard) {
+            openPcKeyboard(target ?: keyboardTarget)
+            return
+        }
         if (target == null) {
             Toast.makeText(context, "Clicca prima su un campo di testo sul monitor", Toast.LENGTH_SHORT).show()
         } else {
@@ -193,7 +221,9 @@ fun TrackpadScreen(
     LaunchedEffect(keyboardCloseRequest) {
         if (keyboardCloseRequest != handledClose) {
             handledClose = keyboardCloseRequest
-            if (keyboardTarget != null) closeKeyboard()
+            if (keyboardTarget != null) {
+                if (pcKeyboardOpen) detachTarget() else closeKeyboard()
+            }
         }
     }
     // Tastiera abbassata dall'utente (tasto Indietro / freccia giù della tastiera): chiudiamo
@@ -224,7 +254,8 @@ fun TrackpadScreen(
                 SystemClock.uptimeMillis() - openedAt > 800 &&
                 DesktopSession.keyboardRequest == requestAtDismiss
             ) {
-                closeKeyboard()
+                // Tastiera PC: resta aperta, i tasti tornano alla finestra.
+                if (pcKeyboardOpen) detachTarget() else closeKeyboard()
             }
         }
     }
@@ -289,7 +320,9 @@ fun TrackpadScreen(
                 )
             }
             val extras: @Composable () -> Unit = {
-                keyboardTarget?.let { target -> KeyboardPanel(target, onClose = ::closeKeyboard, showRequest = showImeRequest) }
+                if (!pcKeyboardOpen) {
+                    keyboardTarget?.let { target -> KeyboardPanel(target, onClose = ::closeKeyboard, showRequest = showImeRequest) }
+                }
                 if (control == null && presentation == null) {
                     Column(
                         Modifier
@@ -384,8 +417,13 @@ fun TrackpadScreen(
                         screenLocked = true
                         onScreenLockChanged(true)
                     },
+                    onKeyboardLongPress = { keyboardChooser = true },
                     onKeyboard = {
                         when {
+                            pcKeyboardOpen -> closeKeyboard()
+                            // Tastiera PC: si apre anche senza un campo (i tasti vanno alla finestra).
+                            DesktopSession.pcKeyboard ->
+                                openPcKeyboard(presentation?.pcKeyboardTarget() ?: control?.focusedTextField())
                             // Pannello aperto: se la tastiera è abbassata la rimostra, altrimenti chiude.
                             keyboardTarget != null && imeVisible -> closeKeyboard()
                             keyboardTarget != null -> showImeRequest++
@@ -430,10 +468,32 @@ fun TrackpadScreen(
                 )
             }
 
+            val pcKeyboard: @Composable (androidx.compose.ui.unit.Dp) -> Unit = { keyHeight ->
+                // Fino ai bordi: la tastiera esce dal margine di 16 dp della schermata (non dalle zone sicure).
+                Box(
+                    Modifier.fillMaxWidth().layout { measurable, constraints ->
+                        val extra = 16.dp.roundToPx()
+                        val w = constraints.maxWidth + extra * 2
+                        val p = measurable.measure(constraints.copy(minWidth = w, maxWidth = w))
+                        layout(constraints.maxWidth, p.height) { p.place(-extra, 0) }
+                    },
+                ) {
+                    PcKeyboard(
+                        target = keyboardTarget,
+                        presentation = presentation,
+                        keyHeight = keyHeight,
+                        onTargetDone = ::detachTarget,
+                        onSwitchToSystem = { keyboardChooser = true },
+                        onClose = ::closeKeyboard,
+                    )
+                }
+            }
+
             if (landscape) {
                 // Orizzontale: tutti i comandi su una riga in alto, sotto il trackpad a tutta larghezza.
                 Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
+                    // Con la tastiera PC la riga dei comandi lascia spazio al touchpad (la tastiera ha ✕).
+                    if (!pcKeyboardOpen) Row(
                         Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -448,6 +508,8 @@ fun TrackpadScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) { extras() }
                     center(Modifier.weight(1f).fillMaxWidth())
+                    // Sotto il touchpad, come su un portatile.
+                    if (pcKeyboardOpen) pcKeyboard(32.dp)
                 }
             } else {
                 Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -456,6 +518,7 @@ fun TrackpadScreen(
                     extras()
                     center(Modifier.weight(1f).fillMaxWidth())
                     nav(false)
+                    if (pcKeyboardOpen) pcKeyboard(44.dp)
                 }
             }
         }
@@ -467,6 +530,32 @@ fun TrackpadScreen(
     // Pad di navigazione (fuori dai giochi): se parte un gioco lascia il posto ai suoi comandi.
     if (navPad && activeGame == null && presentation != null && !screenLocked) {
         it.brm4t.desktopmode.presentation.NavPad(onClose = { navPad = false })
+    }
+    if (keyboardChooser) {
+        KeyboardChooserDialog(
+            pcSelected = DesktopSession.pcKeyboard,
+            onDismiss = { keyboardChooser = false },
+            onPc = {
+                keyboardChooser = false
+                if (!pcKeyboardOpen) closeKeyboard()
+                DesktopSession.choosePcKeyboard(true)
+                openPcKeyboard(presentation?.pcKeyboardTarget() ?: control?.focusedTextField() ?: keyboardTarget)
+            },
+            onSystem = {
+                keyboardChooser = false
+                val wasOpen = pcKeyboardOpen
+                closeKeyboard()
+                DesktopSession.choosePcKeyboard(false)
+                // Era aperta la tastiera PC: si riapre subito quella di Android sullo stesso campo.
+                if (wasOpen) presentation?.openKeyboard() ?: openKeyboard()
+            },
+            onPickSystem = {
+                keyboardChooser = false
+                closeKeyboard()
+                DesktopSession.choosePcKeyboard(false)
+                context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.showInputMethodPicker()
+            },
+        )
     }
     if (screenLocked) {
         LockedScreen(
@@ -778,6 +867,8 @@ internal fun NavigationBar(
     onGamepad: (() -> Unit)? = null,
     /** Comandi di gioco già sullo schermo: icona evidenziata. */
     gamepadActive: Boolean = false,
+    /** Pressione lunga sul tasto Tastiera: scelta della tastiera (null = niente). */
+    onKeyboardLongPress: (() -> Unit)? = null,
 ) {
     // Tasti scuri e compatti, solo icone (la scritta resta per TalkBack).
     val colors = ButtonDefaults.filledTonalButtonColors(
@@ -793,8 +884,34 @@ internal fun NavigationBar(
         FilledTonalButton(onLock, mod, lockEnabled, shape, colors, contentPadding = pad) {
             Icon(painterResource(R.drawable.ic_nav_lock), contentDescription = "Blocca schermo", modifier = Modifier.size(20.dp))
         }
-        FilledTonalButton(onKeyboard, mod, enabled, shape, colors, contentPadding = pad) {
-            Icon(painterResource(R.drawable.ic_nav_keyboard), contentDescription = "Tastiera", modifier = Modifier.size(22.dp))
+        if (onKeyboardLongPress == null) {
+            FilledTonalButton(onKeyboard, mod, enabled, shape, colors, contentPadding = pad) {
+                Icon(painterResource(R.drawable.ic_nav_keyboard), contentDescription = "Tastiera", modifier = Modifier.size(22.dp))
+            }
+        } else {
+            // Come gli altri tasti, ma con la pressione lunga (scelta della tastiera).
+            val view = androidx.compose.ui.platform.LocalView.current
+            Box(
+                mod
+                    .clip(shape)
+                    .background(if (enabled) Color(0xFF15161A) else Color(0xFF0D0E10))
+                    .combinedClickable(
+                        enabled = enabled,
+                        onClick = onKeyboard,
+                        onLongClick = {
+                            view.lightTick()
+                            onKeyboardLongPress()
+                        },
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_nav_keyboard),
+                    contentDescription = "Tastiera (tieni premuto per sceglierla)",
+                    tint = if (enabled) Color(0xFFD5D8DE) else Color(0xFF3A3D44),
+                    modifier = Modifier.size(22.dp),
+                )
+            }
         }
         onGamepad?.let { gp ->
             FilledTonalButton(gp, mod, enabled, shape, colors, contentPadding = pad) {

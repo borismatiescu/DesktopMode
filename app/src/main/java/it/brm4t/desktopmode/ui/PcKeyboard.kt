@@ -1,0 +1,475 @@
+package it.brm4t.desktopmode.ui
+
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.KeyCharacterMap
+import android.view.KeyEvent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import it.brm4t.desktopmode.desktop.PresentationHost
+import it.brm4t.desktopmode.desktop.TextTarget
+import it.brm4t.desktopmode.desktop.ZoomShortcuts
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/** Tasti che restano "premuti" per il tasto successivo (un tocco) o finché li si ritocca (due tocchi). */
+private enum class Mod(val label: String, val keyCode: Int, val meta: Int) {
+    SHIFT("⇧", KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON),
+    CTRL("Ctrl", KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON),
+    ALT("Alt", KeyEvent.KEYCODE_ALT_LEFT, KeyEvent.META_ALT_ON or KeyEvent.META_ALT_LEFT_ON),
+    META("Win", KeyEvent.KEYCODE_META_LEFT, KeyEvent.META_META_ON or KeyEvent.META_META_LEFT_ON),
+}
+
+private enum class Latch { OFF, ONCE, LOCK }
+
+/**
+ * Un tasto. [text]/[shifted] = carattere scritto (layout italiano); [code] = tasto speciale;
+ * [mod] = modificatore; [fn] = cambia pagina (F1–F12, simboli, Home/Fine…).
+ */
+private class PcKey(
+    val label: String,
+    val text: String? = null,
+    val shifted: String? = null,
+    val code: Int = 0,
+    val mod: Mod? = null,
+    val fn: Boolean = false,
+    val weight: Float = 1f,
+    val repeat: Boolean = false,
+)
+
+private fun ch(normal: String, shifted: String = normal.uppercase(), weight: Float = 1f) =
+    PcKey(normal, text = normal, shifted = shifted, weight = weight, repeat = true)
+
+private fun code(label: String, code: Int, weight: Float = 1f, repeat: Boolean = false) =
+    PcKey(label, code = code, weight = weight, repeat = repeat)
+
+private val BACKSPACE = code("⌫", KeyEvent.KEYCODE_DEL, 1.5f, repeat = true)
+private val ESC = code("Esc", KeyEvent.KEYCODE_ESCAPE)
+private val TAB = code("Tab", KeyEvent.KEYCODE_TAB, 1.5f)
+private val ENTER = code("↵", KeyEvent.KEYCODE_ENTER, 1.5f)
+private val FN = PcKey("Fn", fn = true, weight = 1.5f)
+
+private val BOTTOM_ROWS = listOf(
+    listOf(
+        PcKey(Mod.SHIFT.label, mod = Mod.SHIFT, weight = 1.5f),
+        ch("<", ">"), ch("z"), ch("x"), ch("c"), ch("v"), ch("b"), ch("n"), ch("m"),
+        // ↑ sopra ↓ (penultima colonna), come sulle tastiere dei portatili.
+        ch(",", ";"), ch(".", ":"),
+        code("↑", KeyEvent.KEYCODE_DPAD_UP, repeat = true),
+        ch("-", "_"),
+    ),
+    listOf(
+        PcKey(Mod.CTRL.label, mod = Mod.CTRL, weight = 1.3f),
+        PcKey(Mod.META.label, mod = Mod.META, weight = 1.2f),
+        PcKey(Mod.ALT.label, mod = Mod.ALT, weight = 1.2f),
+        PcKey("", text = " ", shifted = " ", weight = 6.3f, repeat = true),
+        code("←", KeyEvent.KEYCODE_DPAD_LEFT, repeat = true),
+        code("↓", KeyEvent.KEYCODE_DPAD_DOWN, repeat = true),
+        code("→", KeyEvent.KEYCODE_DPAD_RIGHT, repeat = true),
+    ),
+)
+
+/** Pagina normale: tastiera italiana. */
+private val MAIN_ROWS = listOf(
+    listOf(
+        ESC, ch("1", "!"), ch("2", "\""), ch("3", "£"), ch("4", "$"), ch("5", "%"), ch("6", "&"),
+        ch("7", "/"), ch("8", "("), ch("9", ")"), ch("0", "="), ch("'", "?"), BACKSPACE,
+    ),
+    listOf(
+        TAB, ch("q"), ch("w"), ch("e"), ch("r"), ch("t"), ch("y"), ch("u"), ch("i"), ch("o"), ch("p"),
+        ch("è", "é"), ch("+", "*"),
+    ),
+    listOf(FN, ch("a"), ch("s"), ch("d"), ch("f"), ch("g"), ch("h"), ch("j"), ch("k"), ch("l"), ch("ò", "ç"), ch("à", "°"), ENTER),
+) + BOTTOM_ROWS
+
+/** Pagina Fn: tasti funzione, simboli e tasti di spostamento. */
+private val FN_ROWS = listOf(
+    listOf(ESC) + (1..12).map { n -> code("F$n", KeyEvent.KEYCODE_F1 + n - 1) } + BACKSPACE,
+    listOf(
+        TAB, ch("\\", "|"), ch("@", "@"), ch("#", "#"), ch("[", "{"), ch("]", "}"), ch("~", "~"), ch("`", "`"),
+        ch("€", "€"), ch("ì", "^"), ch("ù", "§"), ch("|", "|"), ch("^", "^"),
+    ),
+    listOf(
+        FN,
+        code("Ins", KeyEvent.KEYCODE_INSERT),
+        code("Home", KeyEvent.KEYCODE_MOVE_HOME),
+        code("PgSu", KeyEvent.KEYCODE_PAGE_UP, repeat = true),
+        code("Canc", KeyEvent.KEYCODE_FORWARD_DEL, repeat = true),
+        code("Fine", KeyEvent.KEYCODE_MOVE_END),
+        code("PgGiù", KeyEvent.KEYCODE_PAGE_DOWN, repeat = true),
+        code("Stamp", KeyEvent.KEYCODE_SYSRQ),
+        code("Menu", KeyEvent.KEYCODE_MENU),
+        ENTER,
+    ),
+) + BOTTOM_ROWS
+
+/** Tasto da tastiera "americana" per lettere, cifre e spazio (scorciatoie e giochi nel browser). */
+private fun keyCodeFor(text: String): Int {
+    if (text.length != 1) return 0
+    val c = text[0].lowercaseChar()
+    return when (c) {
+        in 'a'..'z' -> KeyEvent.KEYCODE_A + (c - 'a')
+        in '0'..'9' -> KeyEvent.KEYCODE_0 + (c - '0')
+        ' ' -> KeyEvent.KEYCODE_SPACE
+        else -> 0
+    }
+}
+
+private fun keyEvent(action: Int, code: Int, meta: Int, downTime: Long, repeat: Int = 0) = KeyEvent(
+    downTime, SystemClock.uptimeMillis(), action, code, repeat, meta,
+    KeyCharacterMap.VIRTUAL_KEYBOARD, 0,
+    KeyEvent.FLAG_SOFT_KEYBOARD or KeyEvent.FLAG_KEEP_TOUCH_MODE,
+    InputDevice.SOURCE_KEYBOARD,
+)
+
+/**
+ * Tastiera PC sul telefono, al posto di quella di Android: Esc, Tab, Ctrl, Alt, Win, frecce,
+ * F1–F12, Home/Fine… I tasti seguono la stessa strada di una tastiera fisica:
+ * scorciatoie delle finestre (Alt+Tab, Win+frecce), zoom (Ctrl +/−), campo di testo attivo
+ * ([target]) e, senza campo, la finestra in primo piano (pagina del browser, giochi web).
+ */
+@Composable
+fun PcKeyboard(
+    target: TextTarget?,
+    presentation: PresentationHost?,
+    keyHeight: Dp,
+    /** Il campo ha finito (Invio inviato, Esc): la tastiera resta aperta per la finestra. */
+    onTargetDone: () -> Unit,
+    onSwitchToSystem: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val view = LocalView.current
+    var input by remember { mutableStateOf<DirectInputView?>(null) }
+    val latches = remember { mutableStateMapOf<Mod, Latch>() }
+    var fnLatch by remember { mutableStateOf(Latch.OFF) }
+    val scope = rememberCoroutineScope()
+    val currentTarget by rememberUpdatedState(target)
+    val currentPresentation by rememberUpdatedState(presentation)
+
+    fun meta(): Int = latches.entries.filter { it.value != Latch.OFF }.fold(0) { acc, e -> acc or e.key.meta }
+
+    /** Un tasto lungo la strada della tastiera fisica. */
+    fun send(event: KeyEvent) {
+        val host = currentPresentation
+        if (host?.windowKey(event) == true) return
+        if (ZoomShortcuts.onKey(event)) return
+        if (currentTarget != null && input?.virtualKey(event) == true) return
+        host?.arrowKey(event)
+    }
+
+    fun setLatch(mod: Mod, value: Latch) {
+        val was = latches[mod] ?: Latch.OFF
+        if (was == value) return
+        latches[mod] = value
+        val now = SystemClock.uptimeMillis()
+        if (was == Latch.OFF) send(keyEvent(KeyEvent.ACTION_DOWN, mod.keyCode, meta(), now))
+        if (value == Latch.OFF) send(keyEvent(KeyEvent.ACTION_UP, mod.keyCode, meta(), now))
+    }
+
+    /** Dopo un tasto normale i modificatori "per un tasto" si rilasciano. */
+    fun releaseOnce() {
+        Mod.entries.forEach { if (latches[it] == Latch.ONCE) setLatch(it, Latch.OFF) }
+        if (fnLatch == Latch.ONCE) fnLatch = Latch.OFF
+    }
+
+    fun next(l: Latch) = when (l) {
+        Latch.OFF -> Latch.ONCE
+        Latch.ONCE -> Latch.LOCK
+        Latch.LOCK -> Latch.OFF
+    }
+
+    // Tastiera chiusa: niente modificatori rimasti premuti.
+    DisposableEffect(Unit) {
+        onDispose { Mod.entries.forEach { if ((latches[it] ?: Latch.OFF) != Latch.OFF) setLatch(it, Latch.OFF) } }
+    }
+
+    /**
+     * Pressione di un tasto: restituisce cosa fare al rilascio e a ogni ripetizione (tasto tenuto).
+     */
+    fun press(key: PcKey): Pair<() -> Unit, () -> Unit> {
+        val shift = (latches[Mod.SHIFT] ?: Latch.OFF) != Latch.OFF
+        val combo = listOf(Mod.CTRL, Mod.ALT, Mod.META).any { (latches[it] ?: Latch.OFF) != Latch.OFF }
+        val m = meta()
+        val downTime = SystemClock.uptimeMillis()
+        var repeats = 0
+        val text = key.text?.let { if (shift) key.shifted ?: it else it }
+        // Carattere senza Ctrl/Alt/Win con un campo attivo: si scrive com'è (anche è, à, €).
+        if (text != null && !combo && currentTarget != null) {
+            val write = { input?.virtualText(text) ?: false }
+            if (!write()) send(keyEvent(KeyEvent.ACTION_DOWN, keyCodeFor(text), m, downTime))
+            releaseOnce()
+            val again: () -> Unit = { write() }
+            return {} to again
+        }
+        val code = if (text != null) keyCodeFor(text) else key.code
+        if (code == 0) {
+            // Simbolo senza un tasto "americano" e senza campo: lo proviamo come sequenza di tasti.
+            text?.let { s ->
+                KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD).getEvents(s.toCharArray())?.forEach { send(it) }
+            }
+            releaseOnce()
+            return {} to {}
+        }
+        send(keyEvent(KeyEvent.ACTION_DOWN, code, m, downTime))
+        return {
+            send(keyEvent(KeyEvent.ACTION_UP, code, m, downTime))
+            releaseOnce()
+        } to {
+            send(keyEvent(KeyEvent.ACTION_DOWN, code, m, downTime, ++repeats))
+        }
+    }
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0xFF101114))
+            .border(1.dp, Color(0xFF26282E), RoundedCornerShape(14.dp))
+            .padding(4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().height(24.dp).padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                if (target != null) "⌨ Tastiera PC · scrive nel campo" else "⌨ Tastiera PC · tasti alla finestra in primo piano",
+                color = Color(0xFF8A8F99),
+                fontSize = 11.sp,
+                maxLines = 1,
+                modifier = Modifier.weight(1f),
+            )
+            // Vista invisibile che collega i tasti al campo (stessa logica della tastiera di Android).
+            AndroidView(
+                factory = { ctx -> DirectInputView(ctx).also { input = it } },
+                update = { v -> if (target != null) v.bindVirtual(target, onTargetDone) else if (v.hasTarget) v.unbind() },
+                onRelease = { it.unbind() },
+                modifier = Modifier.size(1.dp),
+            )
+            HeaderChip("Android", onSwitchToSystem)
+            HeaderChip("✕", onClose)
+        }
+        val rows = if (fnLatch != Latch.OFF) FN_ROWS else MAIN_ROWS
+        val shift = (latches[Mod.SHIFT] ?: Latch.OFF) != Latch.OFF
+        rows.forEach { row ->
+            Row(Modifier.fillMaxWidth().height(keyHeight), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                row.forEach { key ->
+                    val latch = when {
+                        key.mod != null -> latches[key.mod] ?: Latch.OFF
+                        key.fn -> fnLatch
+                        else -> Latch.OFF
+                    }
+                    val label = when {
+                        key.text == " " -> "spazio"
+                        key.text != null && shift -> key.shifted ?: key.label
+                        else -> key.label
+                    }
+                    KeyCap(
+                        label = label,
+                        latch = latch,
+                        special = key.text == null,
+                        modifier = Modifier.weight(key.weight).fillMaxHeight(),
+                        onDown = {
+                            view.lightTick()
+                            when {
+                                key.mod != null -> {
+                                    setLatch(key.mod, next(latches[key.mod] ?: Latch.OFF))
+                                    null
+                                }
+                                key.fn -> {
+                                    fnLatch = next(fnLatch)
+                                    null
+                                }
+                                else -> press(key).let { (up, again) ->
+                                    val job: Job? = if (key.repeat) {
+                                        scope.launch {
+                                            delay(REPEAT_DELAY_MS)
+                                            while (true) {
+                                                again()
+                                                delay(REPEAT_INTERVAL_MS)
+                                            }
+                                        }
+                                    } else {
+                                        null
+                                    }
+                                    {
+                                        job?.cancel()
+                                        up()
+                                    }
+                                }
+                            }
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Scelta della tastiera (pressione lunga sul tasto Tastiera del trackpad): tastiera PC integrata,
+ * tastiera di Android, oppure un'altra tastiera di Android installata (selettore di sistema).
+ */
+@Composable
+internal fun KeyboardChooserDialog(
+    pcSelected: Boolean,
+    onDismiss: () -> Unit,
+    onPc: () -> Unit,
+    onSystem: () -> Unit,
+    onPickSystem: () -> Unit,
+) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(Color(0xFF1B1D22))
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text("Tastiera", color = Color.White, fontSize = 17.sp)
+            ChooserOption(
+                title = "Tastiera PC",
+                detail = "Integrata: Esc, Tab, Ctrl, Alt, Win, frecce, F1–F12, Home/Fine. Funziona anche senza un campo di testo (giochi, scorciatoie, Alt+Tab).",
+                selected = pcSelected,
+                onClick = onPc,
+            )
+            ChooserOption(
+                title = "Tastiera di Android",
+                detail = "Quella del telefono, con suggerimenti e correzione.",
+                selected = !pcSelected,
+                onClick = onSystem,
+            )
+            ChooserOption(
+                title = "Altra tastiera di Android…",
+                detail = "Selettore di sistema. Per una tastiera già pronta con Esc/Tab/Ctrl installa per esempio " +
+                    "Unexpected Keyboard o Hacker's Keyboard, poi sceglila qui.",
+                selected = false,
+                onClick = onPickSystem,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChooserOption(title: String, detail: String, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (selected) Color(0xFF26446E) else Color(0xFF24262D))
+            .clickable(onClick = onClick)
+            .padding(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(if (selected) "◉" else "○", color = Color.White, fontSize = 16.sp)
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, color = Color.White, fontSize = 14.sp)
+            Text(detail, color = Color(0xFF9AA0AA), fontSize = 11.sp)
+        }
+    }
+}
+
+private const val REPEAT_DELAY_MS = 420L
+private const val REPEAT_INTERVAL_MS = 55L
+
+@Composable
+private fun HeaderChip(label: String, onClick: () -> Unit) {
+    Text(
+        label,
+        color = Color(0xFFD5D8DE),
+        fontSize = 11.sp,
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(Color(0xFF1C1E24))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 3.dp),
+    )
+}
+
+/**
+ * Un tasto: [onDown] alla pressione restituisce cosa fare al rilascio (null = niente).
+ * Niente ripple: il tasto si illumina mentre è premuto.
+ */
+@Composable
+private fun KeyCap(
+    label: String,
+    latch: Latch,
+    special: Boolean,
+    modifier: Modifier,
+    onDown: () -> (() -> Unit)?,
+) {
+    var pressed by remember { mutableStateOf(false) }
+    val down by rememberUpdatedState(onDown)
+    val bg = when {
+        pressed -> Color(0xFF3D7BE0)
+        latch == Latch.LOCK -> Color(0xFF2F6BD0)
+        latch == Latch.ONCE -> Color(0xFF26446E)
+        special -> Color(0xFF1A1C21)
+        else -> Color(0xFF24262D)
+    }
+    Box(
+        modifier
+            .clip(RoundedCornerShape(7.dp))
+            .background(bg)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false).consume()
+                    pressed = true
+                    val release = down()
+                    try {
+                        waitForUpOrCancellation()?.consume()
+                    } finally {
+                        pressed = false
+                        release?.invoke()
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            color = Color.White,
+            fontSize = if (label.length > 3) 10.sp else if (special) 12.sp else 15.sp,
+            maxLines = 1,
+            textAlign = TextAlign.Center,
+        )
+    }
+}

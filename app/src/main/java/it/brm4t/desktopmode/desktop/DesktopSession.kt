@@ -120,6 +120,7 @@ object DesktopSession {
         val p = context.applicationContext.getSharedPreferences("desktop", Context.MODE_PRIVATE)
         prefs = p
         pinned = p.getString(KEY_PINNED, "").orEmpty().split('\n').filter { it.isNotBlank() }
+        pcKeyboard = p.getBoolean(KEY_PC_KEYBOARD, false)
         loadWidgets()
         ScreenLayout.init(p)
         DisplaySettings.init(p)
@@ -342,6 +343,20 @@ object DesktopSession {
         }
 
     private const val KEY_LANDSCAPE = "landscape_lock"
+
+    /**
+     * Tastiera del trackpad: true = tastiera PC integrata (Esc, Tab, Ctrl, Alt, frecce, F1–F12),
+     * false = tastiera di Android. Si sceglie tenendo premuto il tasto Tastiera.
+     */
+    var pcKeyboard by mutableStateOf(false)
+        private set
+
+    fun choosePcKeyboard(value: Boolean) {
+        pcKeyboard = value
+        prefs?.edit()?.putBoolean(KEY_PC_KEYBOARD, value)?.apply()
+    }
+
+    private const val KEY_PC_KEYBOARD = "pc_keyboard"
 
     // --- Browser interno: riapre l'ultima pagina visitata ---
 

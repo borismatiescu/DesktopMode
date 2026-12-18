@@ -226,8 +226,45 @@ internal class DirectInputView(context: Context) : View(context) {
     private var shownRequest = -1
     private var showAt = 0L
 
+    /**
+     * false = tastiera PC integrata: niente tastiera di Android, i tasti arrivano da [virtualKey]
+     * e [virtualText] (stessa logica dei tasti fisici).
+     */
+    private var systemIme = true
+
+    /** Collega la tastiera PC integrata al campo [t] (senza la tastiera di Android). */
+    fun bindVirtual(t: TextTarget, close: () -> Unit) {
+        onClose = close
+        systemIme = false
+        if (t === target) return
+        target = t
+        BaseInputConnection.removeComposingSpans(buffer)
+        buffer.replace(0, buffer.length, if (t.fullEditor) t.text else "")
+        Selection.setSelection(buffer, buffer.length)
+        if (t.fullEditor) t.setSelection(buffer.length, buffer.length)
+        connection = createConnection(EditorInfo())
+        requestFocus()
+        it.brm4t.desktopmode.desktop.DesktopSession.mouse.attach(this)
+        imm.hideSoftInputFromWindow(windowToken, 0)
+    }
+
+    /** C'è un campo collegato. */
+    val hasTarget: Boolean get() = target != null
+
+    /** Tasto della tastiera PC (già con i modificatori): true = usato dal campo. */
+    fun virtualKey(event: KeyEvent): Boolean = physicalKey(event)
+
+    /** Testo della tastiera PC (lettere accentate comprese): nel campo come dalla tastiera di Android. */
+    fun virtualText(s: String): Boolean {
+        val ic = connection ?: return false
+        if (target == null) return false
+        ic.commitText(s, 1)
+        return true
+    }
+
     fun bind(t: TextTarget, close: () -> Unit, showRequest: Int) {
         onClose = close
+        systemIme = true
         val newTarget = t !== target
         if (!newTarget && showRequest == shownRequest) return
         shownRequest = showRequest
@@ -254,7 +291,7 @@ internal class DirectInputView(context: Context) : View(context) {
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        if (target != null) {
+        if (target != null && systemIme) {
             requestFocus()
             imm.restartInput(this)
             post(forceShowRunnable)
@@ -277,7 +314,7 @@ internal class DirectInputView(context: Context) : View(context) {
     private val forceShowRunnable = Runnable { forceShow() }
 
     private fun forceShow() {
-        if (target == null) return
+        if (target == null || !systemIme) return
         if (SystemClock.uptimeMillis() - showAt > 1_500 || ++showAttempts > 6) return
         val hadFocus = hasFocus()
         if (!hadFocus) requestFocus()
@@ -318,7 +355,8 @@ internal class DirectInputView(context: Context) : View(context) {
         target = null
     }
 
-    override fun onCheckIsTextEditor() = true
+    // Con la tastiera PC la vista non è un campo per Android: la tastiera di sistema non si apre.
+    override fun onCheckIsTextEditor() = systemIme
 
     /** Ultima connessione data alla tastiera: i tasti fisici passano dalla sua stessa logica. */
     private var connection: InputConnection? = null
@@ -399,7 +437,7 @@ internal class DirectInputView(context: Context) : View(context) {
             buffer.replace(0, buffer.length, t.text)
             Selection.setSelection(buffer, buffer.length)
             t.setSelection(buffer.length, buffer.length)
-            imm.restartInput(this)
+            if (systemIme) imm.restartInput(this)
         }
     }
 

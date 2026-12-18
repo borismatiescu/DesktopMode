@@ -86,6 +86,12 @@ interface PresentationHost {
     fun pinchUpdate(scale: Float) {}
     fun pinchEnd() {}
 
+    /**
+     * Tastiera PC integrata appena aperta: il campo già attivo sul monitor (null = nessuno,
+     * i tasti vanno alla finestra in primo piano). Non entra in modifica della barra indirizzi.
+     */
+    fun pcKeyboardTarget(): TextTarget? = focusedTextField()
+
     /** Tastiera fisica: Alt+Tab e Win + frecce per le finestre. true = tasto usato. */
     fun windowKey(event: KeyEvent): Boolean = false
 
