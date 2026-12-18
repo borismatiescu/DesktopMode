@@ -49,6 +49,10 @@ data class WebApp(
     val allowNet: Boolean = true,
     /** Mini-app: nome del file da cui è stata installata (per riconoscere gli aggiornamenti). */
     val source: String = "",
+    /** Mini-app: funzioni del ponte `window.fdc` consentite all'installazione ([MiniAppBridge.PERMS]). */
+    val permissions: Set<String> = emptySet(),
+    /** Mini-app: cartella dei suoi file in Documenti/Mini-app (fissata al primo uso, resta se la si rinomina). */
+    val folder: String = "",
 ) {
     val appId: String get() = WEBAPP_PREFIX + id
 }
@@ -82,6 +86,8 @@ object WebApps {
                         port = o.optInt("port", 0),
                         allowNet = o.optBoolean("net", true),
                         source = o.optString("source"),
+                        permissions = o.optString("perms").split(',').filter { it.isNotBlank() }.toSet(),
+                        folder = o.optString("folder"),
                     ),
                 )
             }
@@ -180,7 +186,10 @@ object WebApps {
                 JSONObject().put("id", it.id).put("name", it.name).put("url", it.startUrl)
                     .put("scope", it.scopeHost).put("preset", it.iconPreset ?: "")
                     .apply {
-                        if (it.local) put("local", true).put("port", it.port).put("net", it.allowNet).put("source", it.source)
+                        if (it.local) {
+                            put("local", true).put("port", it.port).put("net", it.allowNet).put("source", it.source)
+                                .put("perms", it.permissions.joinToString(",")).put("folder", it.folder)
+                        }
                     },
             )
         }

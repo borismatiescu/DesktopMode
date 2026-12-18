@@ -52,11 +52,16 @@ object FireWebNotifications {
         }
     }
 
-    private fun hostOf(n: WebNotification): String? =
-        runCatching { Uri.parse(n.source).host }.getOrNull()?.takeIf { it.isNotBlank() }
+    /** Host del sito (per le mini-app con la porta, come [FireTab.host]). */
+    private fun hostOf(n: WebNotification): String? = runCatching {
+        val u = Uri.parse(n.source)
+        if (u.host == MiniApps.LOOPBACK && u.port > 0) "${u.host}:${u.port}" else u.host
+    }.getOrNull()?.takeIf { it.isNotBlank() }
 
     /** Nome della web app del sito, altrimenti "FireBrowser · sito". */
     private fun sourceLabel(host: String?): String {
+        // Mini-app: il suo nome (tutte hanno lo stesso host 127.0.0.1, cambia la porta).
+        host?.takeIf { it.startsWith(MiniApps.LOOPBACK + ":") }?.let { MiniAppBridge.appForUrl("http://$it/")?.name }?.let { return it }
         val web = host?.let { h -> WebApps.list.firstOrNull { it.scopeHost.equals(h, ignoreCase = true) } }
         return web?.name ?: listOfNotNull("FireBrowser", host?.removePrefix("www.")).joinToString(" · ")
     }

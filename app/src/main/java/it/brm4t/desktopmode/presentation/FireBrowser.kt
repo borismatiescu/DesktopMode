@@ -586,8 +586,13 @@ class FireState(
                 GeckoSession.PermissionDelegate.PERMISSION_LOCAL_DEVICE_ACCESS,
                 GeckoSession.PermissionDelegate.PERMISSION_LOCAL_NETWORK_ACCESS ->
                     "$host vuole collegarsi a dispositivi della tua rete locale."
-                GeckoSession.PermissionDelegate.PERMISSION_DESKTOP_NOTIFICATION ->
+                GeckoSession.PermissionDelegate.PERMISSION_DESKTOP_NOTIFICATION -> {
+                    // Mini-app con il permesso "notifiche" approvato all'installazione: niente domanda.
+                    if (MiniAppBridge.hasPermission(perm.uri, MiniAppBridge.PERM_NOTIFICATIONS)) {
+                        return GeckoResult.fromValue(allow)
+                    }
                     "$host vuole mandarti notifiche (sul monitor e sul telefono, finché il sito resta aperto)."
+                }
                 // Realtà virtuale: non disponibile.
                 else -> return GeckoResult.fromValue(deny)
             }

@@ -42,6 +42,8 @@ class MiniAppInstallState(val file: File) {
     var loaded by mutableStateOf(false)
     /** Internet consentito alla pagina (di serie sì solo se la pagina usa risorse esterne). */
     var allowNet by mutableStateOf(false)
+    /** Permessi del ponte `window.fdc` concessi (di serie tutti quelli dichiarati dalla pagina). */
+    var permissions by mutableStateOf<Set<String>>(emptySet())
     var busy by mutableStateOf(false)
     var message by mutableStateOf<String?>(null)
 }
@@ -62,6 +64,7 @@ fun MiniAppInstallerApp(window: InternalWindow, controller: PresentationControll
             val info = MiniApps.inspect(state.file)
             state.info = info
             state.allowNet = info?.hosts?.isNotEmpty() == true
+            state.permissions = info?.permissions?.toSet().orEmpty()
             state.loaded = true
         }
     }
@@ -133,9 +136,39 @@ fun MiniAppInstallerApp(window: InternalWindow, controller: PresentationControll
                 )
             }
         }
+        // Funzioni dell'app chieste dalla pagina (<meta name="fdc-permissions">): si concedono una per una.
+        if (info.permissions.isNotEmpty()) {
+            Text("La pagina chiede di usare:", color = Color.White, fontSize = 13.sp)
+            info.permissions.forEach { perm ->
+                val on = perm in state.permissions
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF22252C))
+                        .clickable(enabled = !state.busy) {
+                            state.permissions = if (on) state.permissions - perm else state.permissions + perm
+                        }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(if (on) "☑" else "☐", color = Color.White, fontSize = 18.sp)
+                    Text(MiniAppBridge.describe(perm), color = Color.White, fontSize = 13.sp)
+                }
+            }
+            Text(
+                "Le funzioni non concesse restano bloccate (\"Apri una volta\" non ne concede nessuna).",
+                color = Muted,
+                fontSize = 11.sp,
+            )
+        }
         Text(
-            "La mini-app gira isolata nel browser: non vede i tuoi file né le funzioni dell'app. " +
-                "Installala solo se ti fidi di chi l'ha creata.",
+            if (state.permissions.isEmpty() || info.permissions.isEmpty()) {
+                "La mini-app gira isolata nel browser: non vede i tuoi file né le funzioni dell'app. "
+            } else {
+                "La mini-app gira isolata nel browser e usa solo le funzioni spuntate sopra. "
+            } + "Installala solo se ti fidi di chi l'ha creata.",
             color = Muted,
             fontSize = 11.sp,
         )
@@ -144,7 +177,7 @@ fun MiniAppInstallerApp(window: InternalWindow, controller: PresentationControll
             if (existing != null) {
                 ActionButton("Aggiorna", primary = true, enabled = !state.busy) {
                     action {
-                        val app = MiniApps.update(context, existing, state.file, state.allowNet)
+                        val app = MiniApps.update(context, existing, state.file, state.allowNet, state.permissions)
                         if (app == null) {
                             state.message = "Aggiornamento non riuscito."
                         } else {
@@ -157,7 +190,7 @@ fun MiniAppInstallerApp(window: InternalWindow, controller: PresentationControll
             }
             ActionButton(if (existing == null) "Installa sul desktop" else "Installa come nuova", primary = existing == null, enabled = !state.busy) {
                 action {
-                    val app = MiniApps.install(context, state.file, name, state.allowNet)
+                    val app = MiniApps.install(context, state.file, name, state.allowNet, state.permissions)
                     if (app == null) {
                         state.message = "Installazione non riuscita."
                     } else {

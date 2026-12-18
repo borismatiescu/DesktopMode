@@ -46,6 +46,7 @@ object MiniApps {
     /** Avvio dell'app: rimette in ascolto le mini-app installate (le finestre salvate si riaprono da sole). */
     fun start(context: Context) {
         val ctx = context.applicationContext
+        MiniAppBridge.init(ctx)
         val apps = WebApps.list.filter { it.local }
         Thread {
             apps.forEach { serveApp(ctx, it.id, it.port) }
@@ -54,7 +55,7 @@ object MiniApps {
     }
 
     private fun serveApp(context: Context, id: String, port: Int): Boolean =
-        MiniAppServer.serve(port, appDir(context, id)) { WebApps.byId(id)?.allowNet ?: false }
+        MiniAppServer.serve(port, appDir(context, id), bridgeAppId = id) { WebApps.byId(id)?.allowNet ?: false }
 
     private fun serveOnce(context: Context): Boolean {
         val root = onceRoot(context)
@@ -65,7 +66,13 @@ object MiniApps {
     }
 
     /** Cosa c'è nel file: titolo e siti esterni a cui la pagina rimanda. */
-    data class Info(val title: String?, val hosts: List<String>, val size: Long)
+    data class Info(
+        val title: String?,
+        val hosts: List<String>,
+        val size: Long,
+        /** Permessi del ponte `window.fdc` dichiarati nella pagina ([MiniAppBridge.PERMS]). */
+        val permissions: List<String> = emptyList(),
+    )
 
     private val TITLE_RE = Regex("<title[^>]*>(.*?)</title>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
     private val EXTERNAL_RE = Regex(
@@ -84,7 +91,7 @@ object MiniApps {
                 .mapNotNull { runCatching { java.net.URI(it.groupValues[1]).host }.getOrNull()?.lowercase() }
                 .distinct()
                 .toList()
-            Info(title, hosts, size)
+            Info(title, hosts, size, MiniAppBridge.declared(text))
         }.onFailure { Log.w(TAG, "File non letto", it) }.getOrNull()
     }
 
@@ -98,7 +105,7 @@ object MiniApps {
             ?: title?.let { t -> WebApps.list.firstOrNull { it.local && it.name.equals(t, ignoreCase = true) } }
 
     /** Installa una nuova mini-app; null se non riesce. */
-    suspend fun install(context: Context, file: File, name: String, allowNet: Boolean): WebApp? {
+    suspend fun install(context: Context, file: File, name: String, allowNet: Boolean, permissions: Set<String>): WebApp? {
         val ctx = context.applicationContext
         val app = withContext(Dispatchers.IO) {
             runCatching {
@@ -122,6 +129,7 @@ object MiniApps {
                     port = port,
                     allowNet = allowNet,
                     source = file.name,
+                    permissions = permissions,
                 )
             }.onFailure { Log.w(TAG, "Installazione non riuscita", it) }.getOrNull()
         } ?: return null
@@ -130,7 +138,7 @@ object MiniApps {
     }
 
     /** Sostituisce la pagina di una mini-app installata (dati salvati, icona e nome restano). */
-    suspend fun update(context: Context, app: WebApp, file: File, allowNet: Boolean): WebApp? {
+    suspend fun update(context: Context, app: WebApp, file: File, allowNet: Boolean, permissions: Set<String>): WebApp? {
         val ctx = context.applicationContext
         val ok = withContext(Dispatchers.IO) {
             runCatching {
@@ -139,7 +147,7 @@ object MiniApps {
             }.onFailure { Log.w(TAG, "Aggiornamento non riuscito", it) }.getOrDefault(false)
         }
         if (!ok) return null
-        val updated = (WebApps.byId(app.id) ?: app).copy(allowNet = allowNet, source = file.name)
+        val updated = (WebApps.byId(app.id) ?: app).copy(allowNet = allowNet, source = file.name, permissions = permissions)
         WebApps.put(updated)
         return updated
     }
@@ -182,8 +190,14 @@ object MiniAppServer {
     private const val CSP_OFFLINE =
         "default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob:; form-action 'self'; base-uri 'self'"
 
-    /** [allowNet] riceve il percorso richiesto (senza "/" iniziale). */
-    private class Site(val root: File, val allowNet: (String) -> Boolean)
+    /** Corpo massimo di una chiamata del ponte (un file da 20 MB in base64). */
+    private const val MAX_BODY = 30 * 1024 * 1024
+
+    /**
+     * [allowNet] riceve il percorso richiesto (senza "/" iniziale).
+     * [bridgeAppId] = id della mini-app installata: le sue pagine ricevono `window.fdc` (null = nessun ponte).
+     */
+    private class Site(val root: File, val bridgeAppId: String?, val allowNet: (String) -> Boolean)
 
     private val sites = ConcurrentHashMap<Int, Site>()
     private val sockets = ConcurrentHashMap<Int, ServerSocket>()
@@ -191,8 +205,8 @@ object MiniAppServer {
 
     /** Mette in ascolto [port] (se non lo è già) servendo [root]. False se la porta è occupata. */
     @Synchronized
-    fun serve(port: Int, root: File, allowNet: (String) -> Boolean): Boolean {
-        sites[port] = Site(root, allowNet)
+    fun serve(port: Int, root: File, bridgeAppId: String? = null, allowNet: (String) -> Boolean): Boolean {
+        sites[port] = Site(root, bridgeAppId, allowNet)
         if (sockets[port]?.isClosed == false) return true
         return runCatching {
             val ss = ServerSocket(port, 50, InetAddress.getByName(MiniApps.LOOPBACK))
@@ -226,19 +240,25 @@ object MiniAppServer {
                 val input = BufferedInputStream(s.getInputStream())
                 val out = BufferedOutputStream(s.getOutputStream())
                 val requestLine = readLine(input) ?: return
-                // Intestazioni della richiesta: non ci servono.
-                while (true) {
+                // Intestazioni (nomi in minuscolo): servono solo alle chiamate del ponte.
+                val headers = HashMap<String, String>()
+                while (headers.size < 100) {
                     val l = readLine(input) ?: break
                     if (l.isEmpty()) break
+                    val colon = l.indexOf(':')
+                    if (colon > 0) headers[l.substring(0, colon).trim().lowercase()] = l.substring(colon + 1).trim()
                 }
                 val parts = requestLine.split(' ')
                 val method = parts.getOrNull(0).orEmpty()
+                val site = sites[port] ?: return error(out, 404, "Not Found")
+                val raw = parts.getOrNull(1).orEmpty().substringBefore('?').substringBefore('#')
+                if (method == "POST" && raw == "/" + MiniAppBridge.API_PATH) {
+                    return bridge(port, site, headers, input, out)
+                }
                 if (method != "GET" && method != "HEAD") {
                     error(out, 405, "Method Not Allowed")
                     return
                 }
-                val site = sites[port] ?: return error(out, 404, "Not Found")
-                val raw = parts.getOrNull(1).orEmpty().substringBefore('?').substringBefore('#')
                 val path = URLDecoder.decode(raw.replace("+", "%2B"), "UTF-8").trimStart('/')
                 val rootPath = site.root.canonicalPath
                 var file = File(site.root, path).canonicalFile
@@ -248,20 +268,55 @@ object MiniAppServer {
                 }
                 if (file.isDirectory) file = File(file, "index.html")
                 if (!file.isFile || file.name.startsWith(".")) return error(out, 404, "Not Found")
-                val headers = buildString {
+                // Pagine delle mini-app installate: in testa lo script del ponte `window.fdc`.
+                val html = file.extension.lowercase().let { it == "html" || it == "htm" }
+                val body: ByteArray? = site.bridgeAppId?.takeIf { html }?.let { id ->
+                    MiniAppBridge.inject(file.readText(), id).toByteArray(Charsets.UTF_8)
+                }
+                val response = buildString {
                     append("HTTP/1.1 200 OK\r\n")
                     append("Content-Type: ").append(mime(file)).append("\r\n")
-                    append("Content-Length: ").append(file.length()).append("\r\n")
+                    append("Content-Length: ").append(body?.size?.toLong() ?: file.length()).append("\r\n")
                     append("Cache-Control: no-store\r\n")
                     append("X-Content-Type-Options: nosniff\r\n")
                     if (!site.allowNet(path)) append("Content-Security-Policy: ").append(CSP_OFFLINE).append("\r\n")
                     append("Connection: close\r\n\r\n")
                 }
-                out.write(headers.toByteArray(Charsets.ISO_8859_1))
-                if (method == "GET") file.inputStream().use { it.copyTo(out) }
+                out.write(response.toByteArray(Charsets.ISO_8859_1))
+                if (method == "GET") {
+                    if (body != null) out.write(body) else file.inputStream().use { it.copyTo(out) }
+                }
                 out.flush()
             }.onFailure { Log.d(TAG, "Richiesta non servita: ${it.message}") }
         }
+    }
+
+    /**
+     * Chiamata del ponte `window.fdc`. Accettata solo dalla pagina stessa: codice segreto giusto
+     * (scritto solo nella pagina servita) e Origin uguale a questa porta.
+     */
+    private fun bridge(port: Int, site: Site, headers: Map<String, String>, input: InputStream, out: OutputStream) {
+        val appId = site.bridgeAppId ?: return error(out, 404, "Not Found")
+        val origin = headers["origin"]
+        if (origin != null && origin != "http://${MiniApps.LOOPBACK}:$port") return error(out, 403, "Forbidden")
+        if (headers[MiniAppBridge.TOKEN_HEADER] != MiniAppBridge.tokenFor(appId)) return error(out, 403, "Forbidden")
+        val length = headers["content-length"]?.toIntOrNull() ?: return error(out, 411, "Length Required")
+        if (length !in 0..MAX_BODY) return error(out, 413, "Payload Too Large")
+        val buf = ByteArray(length)
+        var read = 0
+        while (read < length) {
+            val n = input.read(buf, read, length - read)
+            if (n < 0) break
+            read += n
+        }
+        val result = MiniAppBridge.handle(appId, String(buf, 0, read, Charsets.UTF_8)).toString().toByteArray(Charsets.UTF_8)
+        out.write(
+            ("HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\n" +
+                "Content-Length: ${result.size}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n")
+                .toByteArray(Charsets.ISO_8859_1),
+        )
+        out.write(result)
+        out.flush()
     }
 
     private fun error(out: OutputStream, code: Int, text: String) {
