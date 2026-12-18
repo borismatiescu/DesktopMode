@@ -307,6 +307,8 @@ class MainActivity : ComponentActivity() {
         (isTrackpadMode() && DesktopSession.gamepad.onKey(event)) ||
             // Tastiera fisica: Ctrl + / Ctrl − / Ctrl 0 = zoom della finestra sul monitor.
             (isTrackpadMode() && it.brm4t.desktopmode.desktop.ZoomShortcuts.onKey(event)) ||
+            // Alt+Tab (selettore finestre) e Win + frecce (finestre affiancate).
+            (isTrackpadMode() && DesktopSession.presentationHost?.windowKey(event) == true) ||
             super.dispatchKeyEvent(event)
 
     override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean =

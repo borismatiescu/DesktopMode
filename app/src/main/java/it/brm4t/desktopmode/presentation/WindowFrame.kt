@@ -21,6 +21,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -86,6 +89,8 @@ fun WindowFrame(
         else -> window.y
     }
     val shape = RoundedCornerShape(if (maximized) 0.dp else 10.dp)
+    // Riquadro disegnato ora: serve al trascinamento per sapere dove sta il puntatore.
+    val frame = rememberUpdatedState(Rect(x, y, x + w, y + h))
 
     Box(
         Modifier
@@ -103,13 +108,16 @@ fun WindowFrame(
             },
     ) {
         Column(Modifier.fillMaxSize()) {
-            if (!immersive) TitleBar(window, isActive, area, controller, titleContent)
+            if (!immersive) TitleBar(window, isActive, area, controller, frame, titleContent)
             Box(Modifier.weight(1f).fillMaxWidth()) { content() }
         }
         if (!maximized) {
             ResizeHandle(
                 modifier = Modifier.align(Alignment.BottomEnd),
                 onDrag = { d ->
+                    // Ridimensionata a mano: non è più agganciata.
+                    window.snap = null
+                    window.restoreBounds = null
                     window.width = (window.width + d.x).coerceIn(MIN_W, area.width.toFloat())
                     window.height = (window.height + d.y).coerceIn(MIN_H, area.height.toFloat())
                 },
@@ -124,6 +132,7 @@ private fun TitleBar(
     isActive: Boolean,
     area: IntSize,
     controller: PresentationController,
+    frame: State<Rect>,
     titleContent: (@Composable () -> Unit)?,
 ) {
     Row(
@@ -136,15 +145,17 @@ private fun TitleBar(
             }
             .pointerInput(window.id, area) {
                 // Con due monitor: trascinando oltre il bordo la finestra passa sull'altro schermo.
+                // Su un bordo dello schermo invece si aggancia (metà, quarto, tutto schermo).
                 detectDragGestures(
-                    onDragStart = { controller.draggingWindow = window },
-                    onDragEnd = { if (controller.draggingWindow === window) controller.draggingWindow = null },
-                    onDragCancel = { if (controller.draggingWindow === window) controller.draggingWindow = null },
+                    onDragStart = { start -> controller.beginWindowDrag(window, frame.value.topLeft + start, frame.value) },
+                    onDragEnd = { controller.endWindowDrag(window, cancelled = false) },
+                    onDragCancel = { controller.endWindowDrag(window, cancelled = true) },
                 ) { change, drag ->
                     change.consume()
                     if (window.maximized) return@detectDragGestures
                     window.x = (window.x + drag.x).coerceIn(-window.width + 120f, area.width - 120f)
                     window.y = (window.y + drag.y).coerceIn(0f, (area.height - 32f).coerceAtLeast(0f))
+                    controller.dragWindowAt(window, frame.value.topLeft + change.position)
                 }
             }
             .padding(start = 12.dp),

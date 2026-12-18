@@ -226,6 +226,8 @@ fun PresentationDesktop(
         val top = controller.topWindowOn(screenKey)
         controller.windows.forEach { w ->
             if (controller.isOn(w, screenKey)) key(w.id) {
+                // Trascinando sul bordo: dove andrà la finestra, sotto la finestra stessa.
+                if (w === controller.draggingWindow) controller.snapPreview?.let { SnapPreview(it, area) }
                 WindowFrame(
                     window = w,
                     isActive = w === top,
@@ -256,6 +258,13 @@ fun PresentationDesktop(
                     }
                 }
             }
+        }
+
+        // Selettore Alt+Tab sullo schermo del cursore.
+        if (controller.switcherWindows != null &&
+            (screenKey == null || controller.switcherScreen == null || controller.switcherScreen == screenKey)
+        ) {
+            WindowSwitcher(controller)
         }
 
         // Menu dell'icona sopra le finestre (non resta coperto): web app e posizione dell'icona.

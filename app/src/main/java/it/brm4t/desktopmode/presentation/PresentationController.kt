@@ -61,6 +61,12 @@ class InternalWindow(val id: Int, val appId: String, val state: Any?) {
      */
     var screen by mutableStateOf<String?>(null)
 
+    /** Agganciata a metà/quarto di schermo (null = posizione libera). */
+    var snap by mutableStateOf<SnapZone?>(null)
+
+    /** Posizione e dimensione prima dell'aggancio: si ritrovano staccandola. */
+    var restoreBounds: androidx.compose.ui.geometry.Rect? = null
+
     /** true per un attimo mentre passa da uno schermo all'altro (la vista vecchia va chiusa prima). */
     var transferring by mutableStateOf(false)
 
@@ -558,6 +564,7 @@ class PresentationController(private val context: Context) : PresentationHost, S
     override fun carryAcross(fromDisplay: Int, from: Offset, toDisplay: Int, to: Offset): Boolean {
         val w = draggingWindow ?: return false
         val target = screens.firstOrNull { it.displayId == toDisplay } ?: return false
+        snapPreview = null
         if (!w.maximized) {
             // Il punto della barra del titolo che si teneva resta sotto il cursore.
             val grabX = (from.x - w.x).coerceIn(0f, w.width)
@@ -581,6 +588,234 @@ class PresentationController(private val context: Context) : PresentationHost, S
     override fun endCarry() {
         carried = null
         stateChanged()
+    }
+
+    // --- Finestre affiancate (aggancio ai bordi, Win + frecce) ---
+
+    /** Dove andrà la finestra trascinata se la si lascia ora (null = nessun aggancio). */
+    var snapPreview by mutableStateOf<SnapZone?>(null)
+
+    /** Area della plancia su cui sta la finestra. */
+    fun areaOf(w: InternalWindow): IntSize =
+        screens.firstOrNull { it.key == screenOf(w) }?.areaSize?.takeIf { it != IntSize.Zero } ?: areaSize
+
+    fun snap(w: InternalWindow, zone: SnapZone) {
+        val area = areaOf(w)
+        if (area == IntSize.Zero) return
+        if (zone == SnapZone.MAXIMIZE) {
+            w.maximized = true
+            focus(w)
+            return
+        }
+        if (w.restoreBounds == null) {
+            w.restoreBounds = androidx.compose.ui.geometry.Rect(w.x, w.y, w.x + w.width, w.y + w.height)
+        }
+        val b = zone.bounds(area)
+        w.maximized = false
+        w.x = b.left
+        w.y = b.top
+        w.width = b.width
+        w.height = b.height
+        w.snap = zone
+        focus(w)
+    }
+
+    /** Stacca la finestra agganciata: torna alla posizione e dimensione di prima. */
+    fun unsnap(w: InternalWindow) {
+        val r = w.restoreBounds
+        w.snap = null
+        w.restoreBounds = null
+        if (r != null) {
+            w.x = r.left
+            w.y = r.top
+            w.width = r.width
+            w.height = r.height
+        }
+        stateChanged()
+    }
+
+    /**
+     * Inizio del trascinamento dalla barra del titolo. [pointer] = punto premuto (coordinate dell'area),
+     * [frame] = riquadro disegnato della finestra. Una finestra ingrandita o agganciata torna alla
+     * dimensione normale e resta "appesa" al cursore nello stesso punto (in proporzione), come in Windows.
+     */
+    fun beginWindowDrag(w: InternalWindow, pointer: Offset, frame: androidx.compose.ui.geometry.Rect) {
+        draggingWindow = w
+        snapPreview = null
+        if (!w.maximized && w.restoreBounds == null) return
+        val restore = w.restoreBounds
+        val newW = restore?.width ?: w.width
+        val newH = restore?.height ?: w.height
+        val ratio = if (frame.width > 0f) ((pointer.x - frame.left) / frame.width).coerceIn(0f, 1f) else 0.5f
+        val grabY = (pointer.y - frame.top).coerceIn(0f, 40f)
+        w.maximized = false
+        w.snap = null
+        w.restoreBounds = null
+        w.width = newW
+        w.height = newH
+        w.x = pointer.x - newW * ratio
+        w.y = (pointer.y - grabY).coerceAtLeast(0f)
+    }
+
+    /** Il puntatore trascina la finestra in [pointer] (coordinate dell'area): aggiorna l'anteprima. */
+    fun dragWindowAt(w: InternalWindow, pointer: Offset) {
+        if (draggingWindow !== w) return
+        snapPreview = SnapZone.at(pointer, areaOf(w))
+    }
+
+    fun endWindowDrag(w: InternalWindow, cancelled: Boolean) {
+        val zone = snapPreview
+        snapPreview = null
+        if (draggingWindow !== w) return
+        draggingWindow = null
+        if (!cancelled && zone != null) snap(w, zone) else stateChanged()
+    }
+
+    /** Win + freccia (o Ctrl + Alt + freccia) sulla finestra in primo piano. */
+    private fun snapKey(keyCode: Int) {
+        val w = topWindow ?: return
+        val s = w.snap
+        when (keyCode) {
+            android.view.KeyEvent.KEYCODE_DPAD_LEFT -> when {
+                s?.isRight == true && !w.maximized -> unsnap(w)
+                s == SnapZone.LEFT && !w.maximized -> snapToNeighbor(w, ScreenSide.LEFT)
+                else -> snap(w, SnapZone.LEFT)
+            }
+            android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> when {
+                s?.isLeft == true && !w.maximized -> unsnap(w)
+                s == SnapZone.RIGHT && !w.maximized -> snapToNeighbor(w, ScreenSide.RIGHT)
+                else -> snap(w, SnapZone.RIGHT)
+            }
+            android.view.KeyEvent.KEYCODE_DPAD_UP -> if (!w.maximized) when (s) {
+                SnapZone.LEFT -> snap(w, SnapZone.TOP_LEFT)
+                SnapZone.RIGHT -> snap(w, SnapZone.TOP_RIGHT)
+                SnapZone.BOTTOM_LEFT -> snap(w, SnapZone.LEFT)
+                SnapZone.BOTTOM_RIGHT -> snap(w, SnapZone.RIGHT)
+                SnapZone.TOP_LEFT, SnapZone.TOP_RIGHT -> Unit
+                else -> snap(w, SnapZone.MAXIMIZE)
+            }
+            android.view.KeyEvent.KEYCODE_DPAD_DOWN -> when {
+                w.maximized -> {
+                    w.maximized = false
+                    stateChanged()
+                }
+                s == SnapZone.LEFT -> snap(w, SnapZone.BOTTOM_LEFT)
+                s == SnapZone.RIGHT -> snap(w, SnapZone.BOTTOM_RIGHT)
+                s == SnapZone.TOP_LEFT -> snap(w, SnapZone.LEFT)
+                s == SnapZone.TOP_RIGHT -> snap(w, SnapZone.RIGHT)
+                s == SnapZone.BOTTOM_LEFT || s == SnapZone.BOTTOM_RIGHT -> Unit
+                else -> minimize(w)
+            }
+        }
+    }
+
+    /**
+     * Già agganciata a sinistra e si preme ancora Win + ←: se a sinistra c'è l'altro monitor
+     * la finestra ci va, agganciata a destra (e viceversa). Il cursore la segue.
+     */
+    private fun snapToNeighbor(w: InternalWindow, side: ScreenSide) {
+        val here = screens.firstOrNull { it.key == screenOf(w) } ?: return
+        val (displayId, size) = neighbor(here.displayId, side) ?: return
+        val target = screens.firstOrNull { it.displayId == displayId } ?: return
+        val restore = w.restoreBounds
+        moveToScreen(w, target.key, scale = false)
+        w.restoreBounds = restore
+        val zone = if (side == ScreenSide.LEFT) SnapZone.RIGHT else SnapZone.LEFT
+        handler.post {
+            snap(w, zone)
+            DesktopSession.cursor.jumpTo(displayId, size, Offset(w.x + w.width / 2f, w.y + 17f))
+        }
+    }
+
+    // --- Selettore Alt+Tab ---
+
+    /** Finestre mostrate nel selettore (null = chiuso). La prima è quella in uso. */
+    var switcherWindows by mutableStateOf<List<InternalWindow>?>(null)
+        private set
+    var switcherIndex by mutableIntStateOf(0)
+        private set
+    /** Schermo su cui si mostra il selettore (quello del cursore all'apertura). */
+    var switcherScreen by mutableStateOf<String?>(null)
+        private set
+
+    private fun openSwitcher(backward: Boolean) {
+        val top = topWindow
+        val list = listOfNotNull(top) + windows.asReversed().filter { it !== top }
+        if (list.isEmpty()) return
+        closePanels()
+        switcherScreen = activeScreen?.key
+        switcherWindows = list
+        switcherIndex = when {
+            list.size == 1 -> 0
+            backward -> list.lastIndex
+            else -> 1
+        }
+    }
+
+    private fun stepSwitcher(by: Int) {
+        val list = switcherWindows ?: return
+        switcherIndex = Math.floorMod(switcherIndex + by, list.size)
+    }
+
+    /** Porta in primo piano la finestra [index] del selettore (se è sull'altro monitor il cursore va lì). */
+    fun commitSwitcher(index: Int = switcherIndex) {
+        val list = switcherWindows ?: return
+        switcherWindows = null
+        val w = list.getOrNull(index)?.takeIf { it in windows } ?: return
+        focus(w)
+        val target = screens.firstOrNull { it.key == screenOf(w) } ?: return
+        if (target !== activeScreen) {
+            val c = if (w.maximized) {
+                Offset(target.size.width / 2f, target.size.height / 2f)
+            } else {
+                Offset(w.x + w.width / 2f, w.y + w.height / 2f)
+            }
+            DesktopSession.cursor.jumpTo(target.displayId, target.size, c)
+        }
+    }
+
+    fun cancelSwitcher() {
+        switcherWindows = null
+    }
+
+    /**
+     * Tastiera fisica: Alt+Tab (o Alt+\`) = selettore finestre, Win + frecce (o Ctrl + Alt + frecce)
+     * = aggancio. true = tasto usato (non va oltre).
+     */
+    override fun windowKey(event: android.view.KeyEvent): Boolean {
+        val code = event.keyCode
+        val down = event.action == android.view.KeyEvent.ACTION_DOWN
+        if (switcherWindows != null) {
+            when (code) {
+                android.view.KeyEvent.KEYCODE_ALT_LEFT, android.view.KeyEvent.KEYCODE_ALT_RIGHT -> if (!down) commitSwitcher()
+                android.view.KeyEvent.KEYCODE_TAB, android.view.KeyEvent.KEYCODE_GRAVE ->
+                    if (down) stepSwitcher(if (event.isShiftPressed) -1 else 1)
+                android.view.KeyEvent.KEYCODE_DPAD_RIGHT, android.view.KeyEvent.KEYCODE_DPAD_DOWN -> if (down) stepSwitcher(1)
+                android.view.KeyEvent.KEYCODE_DPAD_LEFT, android.view.KeyEvent.KEYCODE_DPAD_UP -> if (down) stepSwitcher(-1)
+                android.view.KeyEvent.KEYCODE_ENTER, android.view.KeyEvent.KEYCODE_NUMPAD_ENTER,
+                android.view.KeyEvent.KEYCODE_SPACE -> if (down) commitSwitcher()
+                android.view.KeyEvent.KEYCODE_ESCAPE -> if (down) cancelSwitcher()
+                android.view.KeyEvent.KEYCODE_SHIFT_LEFT, android.view.KeyEvent.KEYCODE_SHIFT_RIGHT -> Unit
+                else -> return false
+            }
+            return true
+        }
+        if (event.isAltPressed && !event.isCtrlPressed &&
+            (code == android.view.KeyEvent.KEYCODE_TAB || code == android.view.KeyEvent.KEYCODE_GRAVE)
+        ) {
+            if (down && event.repeatCount == 0) openSwitcher(backward = event.isShiftPressed)
+            return true
+        }
+        val winCombo = event.isMetaPressed || (event.isCtrlPressed && event.isAltPressed)
+        if (!winCombo) return false
+        when (code) {
+            android.view.KeyEvent.KEYCODE_DPAD_LEFT, android.view.KeyEvent.KEYCODE_DPAD_RIGHT,
+            android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_DOWN -> {
+                if (down && event.repeatCount == 0) snapKey(code)
+                return true
+            }
+        }
+        return false
     }
 
     fun close(w: InternalWindow) {

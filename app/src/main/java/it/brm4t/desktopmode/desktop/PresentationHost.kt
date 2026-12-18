@@ -86,6 +86,9 @@ interface PresentationHost {
     fun pinchUpdate(scale: Float) {}
     fun pinchEnd() {}
 
+    /** Tastiera fisica: Alt+Tab e Win + frecce per le finestre. true = tasto usato. */
+    fun windowKey(event: KeyEvent): Boolean = false
+
     // --- Due monitor (desktop esteso) ---
 
     /** Monitor con la plancia (1 = come sempre). */
