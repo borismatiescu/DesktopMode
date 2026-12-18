@@ -1,0 +1,71 @@
+package it.brm4t.desktopmode.presentation
+
+import android.app.Presentation
+import android.graphics.PixelFormat
+import android.graphics.drawable.ColorDrawable
+import android.os.Bundle
+import android.view.Display
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.ComposeView
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.lifecycle.setViewTreeViewModelStoreOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import it.brm4t.desktopmode.desktop.CursorController
+import it.brm4t.desktopmode.desktop.DisplayScale
+import it.brm4t.desktopmode.desktop.InputBackend
+import it.brm4t.desktopmode.desktop.ViewInputBackend
+import it.brm4t.desktopmode.shizuku.ShizukuInputBackend
+
+/**
+ * Finestra di "presentazione" sullo schermo esterno (Presentation API, come PPSSPP o Slides).
+ * Funziona anche dove Android non permette di aprire app (HDMI in duplicazione, Chromecast).
+ * Click e scroll del trackpad arrivano come tocchi simulati a questa finestra.
+ */
+class DesktopPresentation(
+    private val activity: ComponentActivity,
+    display: Display,
+    private val cursor: CursorController,
+    private val content: @Composable () -> Unit,
+) : Presentation(activity, display) {
+
+    private var backend: InputBackend? = null
+    private val displayId = display.displayId
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // Accelerazione grafica: senza, la WebView disegna la pagina ma i video restano neri.
+        window?.setFlags(
+            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+        )
+        // La WebView mette il video su uno strato SOTTO la finestra e "buca" la pagina per
+        // mostrarlo: con una finestra opaca il buco è nero. Lo sfondo lo disegna la plancia.
+        // La plancia non prende mai il focus: tastiera e mouse passano dal telefono. Così il
+        // focus resta (o torna subito) al trackpad, che può catturare il mouse esterno.
+        window?.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+        window?.setFormat(PixelFormat.TRANSLUCENT)
+        window?.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
+        // Se la risoluzione cambia (wm size, Impostazioni) Android chiude la Presentation e la riapriamo.
+        // Interfaccia scalata in base alla risoluzione (in 4K non diventa minuscola).
+        val scaled = DisplayScale.wrap(context, display)
+        val view = ComposeView(scaled).apply {
+            // Compose ha bisogno dei "view tree owner": li prendiamo dall'activity.
+            setViewTreeLifecycleOwner(activity)
+            setViewTreeViewModelStoreOwner(activity)
+            setViewTreeSavedStateRegistryOwner(activity)
+            setContent { content() }
+        }
+        setContentView(view)
+        // Una plancia per display: il cursore usa quella dello schermo su cui si trova.
+        // Con Shizuku (opzione "mouse vero") eventi iniettati nel display, altrimenti tocchi simulati.
+        backend = ShizukuInputBackend(displayId, ViewInputBackend(view)).also { cursor.registerBackend(displayId, it) }
+    }
+
+    override fun onStop() {
+        backend?.let { cursor.unregisterBackend(displayId, it) }
+        backend = null
+        super.onStop()
+    }
+}

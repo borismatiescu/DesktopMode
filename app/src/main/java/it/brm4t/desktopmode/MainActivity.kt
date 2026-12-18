@@ -1,0 +1,747 @@
+package it.brm4t.desktopmode
+
+import android.annotation.SuppressLint
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.media.MediaRouter
+import android.widget.Toast
+import android.content.pm.ActivityInfo
+import androidx.lifecycle.Lifecycle
+import android.graphics.PixelFormat
+import android.graphics.Point
+import android.util.Log
+import android.view.Gravity
+import android.view.View
+import android.hardware.display.DisplayManager
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.view.Display
+import android.view.WindowManager
+import android.os.Build
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.window.OnBackInvokedDispatcher
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.unit.IntSize
+import androidx.lifecycle.lifecycleScope
+import it.brm4t.desktopmode.data.AppLauncher
+import it.brm4t.desktopmode.desktop.DesktopKeepAliveService
+import it.brm4t.desktopmode.desktop.DesktopSession
+import it.brm4t.desktopmode.ui.PhoneLauncherScreen
+import it.brm4t.desktopmode.ui.TrackpadScreen
+import it.brm4t.desktopmode.ui.theme.DesktopModeTheme
+import kotlinx.coroutines.launch
+import it.brm4t.desktopmode.desktop.CastMode
+import it.brm4t.desktopmode.desktop.ScreenLayout
+import it.brm4t.desktopmode.desktop.WidgetController
+import it.brm4t.desktopmode.presentation.DesktopPresentation
+import it.brm4t.desktopmode.presentation.PresentationController
+import it.brm4t.desktopmode.presentation.PresentationDesktop
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.drop
+
+/** Dopo quanto tempo senza tocchi il trackpad si abbassa, e a che luminosità (0..1). */
+private const val DIM_DELAY_MS = 30_000L
+private const val DIM_BRIGHTNESS = 0.02f
+
+/** Schermo del telefono: launcher normale, oppure trackpad quando c'è un monitor. */
+class MainActivity : ComponentActivity() {
+
+    private val cursor = DesktopSession.cursor
+    private var externalDisplay by mutableStateOf<Display?>(null)
+
+    private lateinit var displayManager: DisplayManager
+    private val handler = Handler(Looper.getMainLooper())
+    private var desktopLaunchAttemptedFor: Int? = null
+    private var keyboardOpen = false
+    private var focusSink: View? = null
+    private val ensureDesktop = Runnable { ensureDesktopRunning() }
+
+    // --- Modalità Presentazione ---
+    private lateinit var widgets: WidgetController
+    /** Plance della Presentazione aperte, per displayId (una per monitor). */
+    private val presentations = HashMap<Int, DesktopPresentation>()
+
+    /** Dimensione dell'interfaccia cambiata nell'app Schermi: la plancia di quel monitor si ricrea. */
+    private val displaySettingsListener = object : it.brm4t.desktopmode.desktop.DisplaySettings.Listener {
+        override fun onUiScaleChanged(key: String) {
+            handler.post { recreatePresentation(key) }
+        }
+    }
+    /**
+     * Telefono bloccato in orizzontale (scelta manuale). Serve con Chromecast/Nest: lo schermo
+     * trasmesso copia l'orientamento del telefono, va attivato PRIMA di avviare la trasmissione.
+     */
+    private var landscapeLocked by mutableStateOf(false)
+    private var appliedMode: CastMode? = null
+    private var appliedDisplayId: Int? = null
+    private var appliedDisplayIds: Set<Int> = emptySet()
+
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = refreshExternalDisplay()
+        override fun onDisplayRemoved(displayId: Int) = refreshExternalDisplay()
+        override fun onDisplayChanged(displayId: Int) = refreshExternalDisplay()
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        displayManager = getSystemService(DisplayManager::class.java)
+        displayManager.registerDisplayListener(displayListener, handler)
+        it.brm4t.desktopmode.desktop.DisplaySettings.addListener(displaySettingsListener)
+        // Ogni nuovo avvio parte in modalità desktop.
+        DesktopSession.exitMirroring()
+        DesktopSession.init(this)
+        DesktopSession.mouse.register(this)
+        // Modalità App col mouse esterno: il focus torna al telefono (solo se siamo in primo piano).
+        DesktopSession.mouse.reclaimFocus = {
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && isTrackpadMode()) focusPhoneDisplay()
+        }
+        widgets = WidgetController(this)
+        // Orizzontale bloccato col tasto ↻: resta anche riaprendo l'app.
+        if (DesktopSession.landscapeLock) lockLandscape(true)
+
+        setContent {
+            DesktopModeTheme {
+                // È un launcher: Indietro non chiude nulla. In modalità trackpad va all'app sulla TV.
+                BackHandler {
+                    if (isTrackpadMode()) DesktopSession.backFromPhone()
+                }
+                val display = externalDisplay
+                if (display != null && !DesktopSession.mirroring) {
+                    TrackpadScreen(
+                        cursor = cursor,
+                        displayName = display.name,
+                        control = DesktopSession.systemControl,
+                        onEnableAccessibility = {
+                            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                        },
+                        onOpenWindow = {
+                            AppLauncher.bringToFront(this, it.packageName, display.displayId)
+                        },
+                        onKeyboardVisibilityChanged = { open ->
+                            keyboardOpen = open
+                            updateFocusability()
+                            // Finito di scrivere: il focus torna all'app sul monitor.
+                            // Con il mouse esterno invece resta al telefono, che lo tiene catturato.
+                            if (!open && DesktopSession.effectiveMode == CastMode.APPS && !DesktopSession.mouse.active) {
+                                DesktopSession.systemControl?.focusExternalDisplay()
+                            }
+                        },
+                        onMirroring = ::enterMirroring,
+                        onDisconnect = ::disconnectTv,
+                        mode = DesktopSession.effectiveMode,
+                        appsUnavailable = DesktopSession.appsRejected,
+                        onModeChange = DesktopSession::setMode,
+                        presentation = DesktopSession.presentationHost,
+                        landscapeLocked = landscapeLocked,
+                        onToggleLandscape = ::toggleLandscape,
+                        onScreenLockChanged = { locked ->
+                            screenLocked = locked
+                            handler.removeCallbacks(dimRunnable)
+                            dimmed = locked
+                            applyScreenLook()
+                            if (!locked) scheduleDim()
+                        },
+                    )
+                } else {
+                    PhoneLauncherScreen(
+                        apps = DesktopSession.apps,
+                        mirroringDisplayName = display?.name,
+                        mirrorOnly = false,
+                        onDesktopMode = ::exitMirroring,
+                        onCast = ::openCastPanel,
+                        onDisconnect = ::disconnectTv,
+                        onLaunchOnPhone = {
+                            startActivity(Intent(this, PhoneDesktopActivity::class.java))
+                        },
+                        onLaunch = { AppLauncher.launch(this, it, null) },
+                        mode = DesktopSession.effectiveMode,
+                        onModeChange = DesktopSession::setMode,
+                        landscapeLocked = landscapeLocked,
+                        onToggleLandscape = ::toggleLandscape,
+                    )
+                }
+            }
+        }
+        refreshExternalDisplay()
+        // Se il desktop passa in mirroring da fuori (es. schermo che accetta solo la duplicazione)
+        // aggiorniamo flag della finestra e stato del cursore.
+        lifecycleScope.launch {
+            snapshotFlow { DesktopSession.mirroring }.drop(1).collect { refreshExternalDisplay() }
+        }
+        // Cambio modalità (interruttore o schermo che rifiuta le app): riconfiguriamo lo schermo.
+        lifecycleScope.launch {
+            snapshotFlow { DesktopSession.effectiveMode }.drop(1).collect { refreshExternalDisplay() }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        widgets.start()
+    }
+
+    override fun onStop() {
+        widgets.stop()
+        DesktopSession.savePresentation()
+        super.onStop()
+    }
+
+    @Deprecated("Necessario per la configurazione dei widget")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        widgets.handleActivityResult(requestCode, resultCode)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        lifecycleScope.launch { DesktopSession.refreshApps(this@MainActivity) }
+        // Tornando su DesktopMode dal telefono il focus può essere finito sul telefono.
+        DesktopSession.externalFocusLost = true
+        refreshExternalDisplay()
+        reopenPhoneDesktop()
+        // Aperta toccando la notifica "Scaricato" di FireBrowser: apre il file (sul monitor se c'è).
+        it.brm4t.desktopmode.presentation.DownloadNotifier.handleIntent(this, intent)
+        // Aperta toccando la notifica di un sito: clic al sito e scheda davanti sul monitor.
+        it.brm4t.desktopmode.presentation.FireWebNotifications.handleIntent(intent)
+    }
+
+    /**
+     * Si era usciti da "Lancia su telefono" col tasto Home (non col pulsante ⌂ Launcher):
+     * riaprendo l'app si torna lì, con finestre e schede com'erano. Non quando l'app è aperta
+     * come Home del telefono (il tasto Home deve portare alla pagina iniziale).
+     */
+    private fun reopenPhoneDesktop() {
+        if (externalDisplay != null || !DesktopSession.phoneDesktopWanted) return
+        if (intent?.hasCategory(Intent.CATEGORY_HOME) == true) return
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
+        // Riaprendo l'app (singleTask) Android chiude la plancia del telefono che stava sopra:
+        // aspettiamo che abbia rilasciato le schede del browser e la riapriamo.
+        if (DesktopSession.closePhoneDesktop { reopenPhoneDesktop() }) return
+        startActivity(Intent(this, PhoneDesktopActivity::class.java))
+    }
+
+    override fun onPause() {
+        // Fuori dal trackpad lo schermo torna alla luminosità normale.
+        handler.removeCallbacks(dimRunnable)
+        setDimmed(false)
+        super.onPause()
+    }
+
+    // --- Risparmio batteria: col trackpad inutilizzato lo schermo del telefono si abbassa al minimo ---
+    private var dimmed = false
+    /** Schermo nero col lucchetto: resta al minimo anche toccandolo. */
+    private var screenLocked = false
+    private val dimRunnable = Runnable {
+        // Mentre si scrive con la tastiera (finestra a parte) non abbassiamo.
+        if (keyboardOpen) scheduleDim() else setDimmed(true)
+    }
+
+    private fun setDimmed(dim: Boolean) {
+        if (dimmed == dim) return
+        dimmed = dim
+        applyScreenLook()
+    }
+
+    /**
+     * Luminosità e barre di sistema, applicate sia alla finestra principale sia alla focus sink:
+     * in modalità trackpad il focus ce l'ha la sink, e Android segue la finestra con il focus.
+     */
+    private fun applyScreenLook() {
+        val brightness = when {
+            // Bloccato: minimo assoluto (su molti telefoni retroilluminazione quasi spenta).
+            screenLocked -> WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_OFF
+            dimmed -> DIM_BRIGHTNESS
+            else -> WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        }
+        window.attributes = window.attributes.apply { screenBrightness = brightness }
+        val sink = focusSink
+        (sink?.layoutParams as? WindowManager.LayoutParams)?.let { lp ->
+            if (lp.screenBrightness != brightness) {
+                lp.screenBrightness = brightness
+                runCatching { windowManager.updateViewLayout(sink, lp) }
+            }
+        }
+        // Schermo bloccato: niente barra di stato né barra di navigazione (tutto nero).
+        val bars = androidx.core.view.WindowInsetsCompat.Type.systemBars()
+        val main = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+        main.systemBarsBehavior =
+            androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (screenLocked) main.hide(bars) else main.show(bars)
+        if (sink != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            sink.windowInsetsController?.let { c ->
+                c.systemBarsBehavior = android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                val t = android.view.WindowInsets.Type.systemBars()
+                if (screenLocked) c.hide(t) else c.show(t)
+            }
+        }
+    }
+
+    /** Riparte il conto alla rovescia (solo in modalità trackpad, non in mirroring). */
+    private fun scheduleDim() {
+        handler.removeCallbacks(dimRunnable)
+        if (isTrackpadMode() && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            handler.postDelayed(dimRunnable, DIM_DELAY_MS)
+        } else {
+            setDimmed(false)
+        }
+    }
+
+    // Controller mentre la finestra principale ha il focus (es. pannello tastiera aperto).
+    @SuppressLint("RestrictedApi")
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+        (isTrackpadMode() && DesktopSession.gamepad.onKey(event)) || super.dispatchKeyEvent(event)
+
+    override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean =
+        (isTrackpadMode() && DesktopSession.gamepad.onMotion(ev)) || super.dispatchGenericMotionEvent(ev)
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        // Primo tocco: torna la luminosità; il conto riparte quando si alza il dito.
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> if (!screenLocked) {
+                handler.removeCallbacks(dimRunnable)
+                setDimmed(false)
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (!screenLocked) scheduleDim()
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacks(dimRunnable)
+        // Chiudendo DesktopMode lo schermo esterno torna a duplicare il telefono.
+        if (externalDisplay != null && !DesktopSession.mirroring) DesktopSession.enterMirroring()
+        displayManager.unregisterDisplayListener(displayListener)
+        it.brm4t.desktopmode.desktop.DisplaySettings.removeListener(displaySettingsListener)
+        handler.removeCallbacks(ensureDesktop)
+        removeFocusSink()
+        DesktopSession.mouse.enabled = false
+        DesktopSession.mouse.reclaimFocus = null
+        DesktopSession.mouse.unregister()
+        dismissPresentation()
+        super.onDestroy()
+    }
+
+    private fun refreshExternalDisplay() {
+        val externals = displayManager
+            .getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
+            .filter { it.displayId != Display.DEFAULT_DISPLAY }
+        // Con due monitor: lo schermo 1 scelto nell'app Schermi (altrimenti il primo trovato).
+        val primary = externals.firstOrNull { ScreenLayout.keyOf(it) == ScreenLayout.primaryKey }
+            ?: externals.firstOrNull()
+        refreshExternalDisplay(primary, externals)
+    }
+
+    private fun refreshExternalDisplay(display: Display?, externals: List<Display>) {
+        externalDisplay = display
+        scheduleDim()
+
+        // Collegato dalla schermata "Trasmetti": torniamo noi in primo piano (trackpad).
+        if (display != null && castRequested && !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            castRequested = false
+            startActivity(
+                Intent(this, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+            )
+        }
+
+        if (display == null) {
+            dismissPresentation()
+            // Il tasto ↻ resta valido anche senza TV (pagina iniziale).
+            applyLandscapeChoice()
+            appliedMode = null
+            appliedDisplayId = null
+            appliedDisplayIds = emptySet()
+            cursor.setDisplay(null, IntSize.Zero)
+            desktopLaunchAttemptedFor = null
+            keyboardOpen = false
+            updateFocusability()
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            return
+        }
+        updateFocusability()
+        // Lo schermo resta acceso anche in mirroring (si sta proiettando).
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (DesktopSession.mirroring) {
+            dismissPresentation()
+            releaseLandscape()
+            appliedMode = null
+            cursor.setDisplay(null, IntSize.Zero)
+            handler.removeCallbacks(ensureDesktop)
+            return
+        }
+
+        // Schermo nuovo: riproviamo la modalità scelta dall'utente.
+        if (display.displayId != appliedDisplayId) DesktopSession.resetRejection()
+        val mode = DesktopSession.effectiveMode
+        val displayIds = externals.map { it.displayId }.toSet()
+        // Dov'era il cursore prima del reset qui sotto (per lasciarlo sul monitor rimasto collegato).
+        val previousCursorDisplay = cursor.displayId
+        val previousCursorPos = cursor.position
+        if (mode != appliedMode || display.displayId != appliedDisplayId || displayIds != appliedDisplayIds) {
+            // Così il servizio di accessibilità rivaluta lo schermo (overlay sì/no).
+            cursor.setDisplay(null, IntSize.Zero)
+        }
+        // Da App a Presentazione: il focus è ancora sulla TV (app aperte lì). Lo riportiamo
+        // subito sul telefono, così il trackpad riprende il mouse esterno all'istante.
+        if (mode == CastMode.PRESENTATION && appliedMode == CastMode.APPS) focusPhoneDisplay()
+        appliedMode = mode
+        appliedDisplayId = display.displayId
+        appliedDisplayIds = displayIds
+
+        val size = Point()
+        @Suppress("DEPRECATION")
+        display.getRealSize(size)
+
+        when (mode) {
+            CastMode.APPS -> {
+                dismissPresentation()
+                applyLandscapeChoice()
+                cursor.setDisplay(display.displayId, IntSize(size.x, size.y))
+                // Diamo al sistema il tempo di avviare da solo il desktop (SECONDARY_HOME),
+                // altrimenti lo apriamo noi.
+                handler.removeCallbacks(ensureDesktop)
+                handler.postDelayed(ensureDesktop, 1_200)
+            }
+            CastMode.PRESENTATION -> {
+                // "Lancia su telefono" aperto: la stessa plancia va sul monitor, ma prima il telefono
+                // deve rilasciare le schede del browser (una sessione Gecko sta in una vista sola).
+                if (DesktopSession.closePhoneDesktop { refreshExternalDisplay() }) {
+                    DesktopSession.phoneDesktopWanted = false
+                    return
+                }
+                applyLandscapeChoice()
+                handler.removeCallbacks(ensureDesktop)
+                desktopLaunchAttemptedFor = null
+                DesktopSession.closeDesktopActivity()
+                // Una plancia per ogni monitor (desktop esteso); con un monitor solo, come sempre.
+                showPresentations(externals)
+                // Il cursore resta sul monitor dov'è (se c'è ancora), altrimenti va sull'1.
+                val target = externals.firstOrNull { it.displayId == previousCursorDisplay } ?: display
+                val targetSize = realSize(target)
+                if (target.displayId == previousCursorDisplay && cursor.displayId == null) {
+                    // Stesso monitor di prima: il cursore resta dov'era invece di tornare al centro.
+                    cursor.setDisplay(target.displayId, targetSize)
+                    cursor.jumpTo(target.displayId, targetSize, previousCursorPos)
+                } else {
+                    cursor.setDisplay(target.displayId, targetSize)
+                }
+            }
+        }
+    }
+
+    private fun realSize(display: Display): IntSize {
+        val size = Point()
+        @Suppress("DEPRECATION")
+        display.getRealSize(size)
+        return IntSize(size.x, size.y)
+    }
+
+    // ------------------------------------------------------------ Presentazione
+
+    /** Apre una plancia su ogni monitor e chiude quelle dei monitor scollegati. */
+    private fun showPresentations(displays: List<Display>) {
+        // Riusa lo stesso controller della Presentazione (sopravvive a scollegamento TV / cambio displayId).
+        val controller = DesktopSession.obtainPresentation(this)
+        val ids = displays.map { it.displayId }.toSet()
+        presentations.keys.filter { it !in ids }.forEach { id ->
+            val p = presentations.remove(id)
+            controller.detachDisplay(id)
+            p?.let { runCatching { it.dismiss() } }
+        }
+        displays.forEach { showPresentation(it, controller) }
+        if (presentations.isNotEmpty()) {
+            DesktopSession.presentationHost = controller
+            cursor.links = controller
+        }
+        DesktopKeepAliveService.update(this, presentations.isNotEmpty())
+    }
+
+    private fun showPresentation(display: Display, controller: PresentationController) {
+        val id = display.displayId
+        val key = ScreenLayout.keyOf(display)
+        val current = presentations[id]
+        if (current != null && current.isShowing) {
+            controller.attachScreen(key, id, realSize(display))
+            return
+        }
+        val p = DesktopPresentation(this, display, cursor) {
+            DesktopModeTheme {
+                PresentationDesktop(
+                    controller = controller,
+                    cursor = cursor,
+                    widgets = widgets,
+                    screenKey = key,
+                    displayId = id,
+                )
+            }
+        }
+        // Android chiude da solo la Presentation se lo schermo cambia dimensione o si scollega:
+        // le finestre di quel monitor passano sull'altro, poi riapriamo quello che serve.
+        p.setOnDismissListener {
+            if (presentations[id] === p) {
+                presentations.remove(id)
+                controller.detachDisplay(id)
+                if (presentations.isEmpty()) {
+                    DesktopSession.presentationHost = null
+                    cursor.links = null
+                    DesktopSession.pausePresentation()
+                    DesktopKeepAliveService.update(this, false)
+                }
+                handler.post { refreshExternalDisplay() }
+            }
+        }
+        try {
+            p.show()
+            presentations[id] = p
+            controller.attachScreen(key, id, realSize(display))
+        } catch (e: WindowManager.InvalidDisplayException) {
+            Log.w("MainActivity", "Presentazione non mostrabile", e)
+        }
+    }
+
+    /**
+     * Riapre la plancia del monitor [key] (nuova densità). La togliamo dall'elenco PRIMA di chiuderla,
+     * così le sue finestre non passano sull'altro schermo: riappaiono subito sullo stesso.
+     */
+    private fun recreatePresentation(key: String) {
+        val entry = presentations.entries.firstOrNull { ScreenLayout.keyOf(it.value.display) == key } ?: return
+        val display = entry.value.display
+        presentations.remove(entry.key)
+        runCatching { entry.value.dismiss() }
+        showPresentation(display, DesktopSession.obtainPresentation(this))
+    }
+
+    private fun dismissPresentation() {
+        val all = presentations.values.toList()
+        presentations.clear()
+        DesktopSession.presentationHost = null
+        cursor.links = null
+        DesktopSession.pausePresentation()
+        all.forEach { runCatching { it.dismiss() } }
+        DesktopSession.detachPresentationScreens()
+        DesktopKeepAliveService.update(this, false)
+    }
+
+    private fun releaseLandscape() {
+        if (!landscapeLocked) return
+        lockLandscape(false)
+    }
+
+    /** Tasto ↻: blocca/sblocca l'orizzontale e ricorda la scelta (anche scollegando la TV o riaprendo l'app). */
+    private fun toggleLandscape() {
+        lockLandscape(!landscapeLocked)
+        DesktopSession.landscapeLock = landscapeLocked
+    }
+
+    /** Rimette l'orientamento scelto con ↻ (dopo il mirroring, che lo libera). */
+    private fun applyLandscapeChoice() {
+        val want = DesktopSession.landscapeLock
+        if (want != landscapeLocked) lockLandscape(want)
+    }
+
+    private fun lockLandscape(locked: Boolean) {
+        landscapeLocked = locked
+        requestedOrientation = if (locked) {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+
+    /**
+     * In modalità trackpad la finestra del telefono NON deve prendere il focus:
+     * altrimenti Indietro/Home e la tastiera andrebbero al telefono invece che al monitor.
+     * Torna focalizzabile solo mentre si scrive con il pannello tastiera.
+     */
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        DesktopSession.mouse.update()
+    }
+
+    private fun updateFocusability() {
+        // Mouse esterno catturato solo mentre si usa il trackpad.
+        DesktopSession.mouse.enabled = isTrackpadMode()
+        val flag = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        if (isTrackpadMode() && !keyboardOpen) {
+            window.addFlags(flag)
+            // La finestra va aggiunta quando l'activity è già attaccata alla window.
+            window.decorView.post { addFocusSink() }
+        } else {
+            window.clearFlags(flag)
+            removeFocusSink()
+        }
+    }
+
+    /**
+     * Finestra invisibile di 1px, focalizzabile ma non toccabile.
+     * Senza di lei, con la finestra principale NOT_FOCUSABLE, Android non trova una
+     * finestra a cui consegnare i tasti del telefono (es. gesto Indietro) e dopo 5s
+     * mostra "DesktopMode non risponde" (ANR). Toccando il trackpad il focus non si sposta,
+     * perché la finestra toccata (quella principale) non è focalizzabile.
+     */
+    private fun addFocusSink() {
+        if (focusSink != null || keyboardOpen || !isTrackpadMode() || isDestroyed) return
+        val token = window.decorView.windowToken ?: return
+        val view = View(this).apply {
+            isFocusable = true
+            isFocusableInTouchMode = true
+            // Appena la finestrella ha il focus può catturare il mouse esterno.
+            viewTreeObserver.addOnWindowFocusChangeListener { DesktopSession.mouse.update() }
+            // Fallback per i tasti Indietro "classici" (KeyEvent).
+            // Controller in Internal Apps: levetta, frecce e grilletti.
+            setOnGenericMotionListener { _, event -> DesktopSession.gamepad.onMotion(event) }
+            setOnKeyListener { _, keyCode, event ->
+                if (DesktopSession.gamepad.onKey(event)) {
+                    true
+                } else if (keyCode == KeyEvent.KEYCODE_BACK) {
+                    if (event.action == KeyEvent.ACTION_UP) DesktopSession.backFromPhone()
+                    true
+                } else {
+                    false
+                }
+            }
+        }
+        val lp = WindowManager.LayoutParams(
+            1, 1,
+            WindowManager.LayoutParams.TYPE_APPLICATION_PANEL,
+            WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSPARENT,
+        ).apply {
+            this.token = token
+            gravity = Gravity.TOP or Gravity.START
+            title = "DesktopModeFocusSink"
+        }
+        try {
+            windowManager.addView(view, lp)
+            focusSink = view
+            DesktopSession.mouse.attach(view)
+            // Schermo bloccato o abbassato mentre la sink non c'era: le stesse impostazioni anche a lei.
+            if (dimmed || screenLocked) view.post { applyScreenLook() }
+            // Gesto Indietro del telefono (predictive back): lo riceve questa finestra,
+            // che ha il focus mentre si usa il trackpad → lo giriamo all'app sulla TV.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                view.post {
+                    view.findOnBackInvokedDispatcher()?.registerOnBackInvokedCallback(
+                        OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                    ) { DesktopSession.backFromPhone() }
+                }
+            }
+        } catch (e: Exception) {
+            Log.w("MainActivity", "Impossibile aggiungere la focus sink", e)
+        }
+    }
+
+    private fun removeFocusSink() {
+        val view = focusSink ?: return
+        focusSink = null
+        DesktopSession.mouse.detach(view)
+        try {
+            windowManager.removeViewImmediate(view)
+        } catch (_: Exception) {
+        }
+    }
+
+    /** true dopo aver aperto il pannello Trasmetti: quando la TV si collega torniamo in primo piano. */
+    private var castRequested = false
+
+    /**
+     * Apre il pannello di trasmissione del telefono (Wi-Fi Display / Miracast).
+     * Le app normali non possono avviare la trasmissione da sole: la sceglie l'utente lì.
+     */
+    private fun openCastPanel() {
+        castRequested = true
+        val candidates = listOf(
+            Intent(Settings.ACTION_CAST_SETTINGS),
+            Intent(Settings.ACTION_WIRELESS_SETTINGS),
+            Intent(Settings.ACTION_SETTINGS),
+        )
+        for (intent in candidates) {
+            try {
+                startActivity(intent)
+                return
+            } catch (_: ActivityNotFoundException) {
+            }
+        }
+        castRequested = false
+    }
+
+    /**
+     * Chiude la trasmissione alla TV. Per il Wi-Fi Display (Miracast) Android permette a
+     * qualsiasi app di disconnettere: selezioniamo il percorso video "telefono".
+     * Se lo schermo resta collegato (HDMI, Chromecast gestito da Google), apriamo il
+     * pannello Trasmetti dove l'utente può scollegarlo.
+     */
+    @Suppress("DEPRECATION")
+    private fun disconnectTv() {
+        castRequested = false
+        runCatching {
+            val router = getSystemService(MediaRouter::class.java)
+            router.selectRoute(MediaRouter.ROUTE_TYPE_LIVE_VIDEO, router.defaultRoute)
+        }.onFailure { Log.w("FDC", "Disconnessione TV non riuscita", it) }
+        handler.postDelayed({
+            if (externalDisplay != null) {
+                Toast.makeText(this, "Scollega la TV da qui", Toast.LENGTH_SHORT).show()
+                for (intent in listOf(Intent(Settings.ACTION_CAST_SETTINGS), Intent(Settings.ACTION_WIRELESS_SETTINGS))) {
+                    try {
+                        startActivity(intent)
+                        break
+                    } catch (_: ActivityNotFoundException) {
+                    }
+                }
+            }
+        }, 1_500)
+    }
+
+    private fun isTrackpadMode() = externalDisplay != null && !DesktopSession.mirroring
+
+    /** Riporta in cima lo schermo del telefono (e quindi il focus alla nostra finestra). */
+    private fun focusPhoneDisplay() {
+        handler.post {
+            runCatching {
+                startActivity(
+                    Intent(this, MainActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_NO_ANIMATION),
+                )
+            }
+            DesktopSession.mouse.update()
+        }
+    }
+
+    private fun enterMirroring() {
+        keyboardOpen = false
+        handler.removeCallbacks(ensureDesktop)
+        DesktopSession.enterMirroring()
+        refreshExternalDisplay()
+    }
+
+    private fun exitMirroring() {
+        DesktopSession.exitMirroring()
+        desktopLaunchAttemptedFor = null
+        refreshExternalDisplay()
+    }
+
+    private fun ensureDesktopRunning() {
+        if (DesktopSession.mirroring) return
+        val display = externalDisplay ?: return
+        val id = display.displayId
+        if (DesktopSession.desktopDisplayId == id || desktopLaunchAttemptedFor == id) return
+        desktopLaunchAttemptedFor = id
+        DesktopActivity.start(this, id)
+    }
+}

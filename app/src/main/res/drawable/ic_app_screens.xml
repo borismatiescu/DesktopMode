@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Icona Schermi: due monitor affiancati su cerchio viola -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path
+        android:fillColor="#6A55C8"
+        android:pathData="M24,2 A22,22 0 1 1 23.99,2 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M8,15 H23 V27 H8 Z M25,15 H40 V27 H25 Z" />
+    <path
+        android:fillColor="#B9AEF0"
+        android:pathData="M10,17 H21 V25 H10 Z M27,17 H38 V25 H27 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M14.5,27 H16.5 V31 H14.5 Z M31.5,27 H33.5 V31 H31.5 Z M11,31 H20 V33 H11 Z M28,31 H37 V33 H28 Z" />
+</vector>

@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Icona DesktopMode: monitor con due finestre e taskbar (dentro la safe zone 21..87) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Cornice del monitor -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M31,31 H77 A4,4 0 0 1 81,35 V67 A4,4 0 0 1 77,71 H31 A4,4 0 0 1 27,67 V35 A4,4 0 0 1 31,31 Z" />
+    <!-- Schermo -->
+    <path
+        android:fillColor="#3D7BE0"
+        android:pathData="M30,34 H78 V65 H30 Z" />
+    <!-- Finestra dietro -->
+    <path
+        android:fillColor="#E8EEF8"
+        android:pathData="M34,38 H57 V55 H34 Z" />
+    <path
+        android:fillColor="#FFC857"
+        android:pathData="M34,38 H57 V41 H34 Z" />
+    <!-- Finestra davanti -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M50,44 H74 V60 H50 Z" />
+    <path
+        android:fillColor="#6BD48A"
+        android:pathData="M50,44 H74 V47 H50 Z" />
+    <!-- Taskbar sullo schermo -->
+    <path
+        android:fillColor="#101116"
+        android:fillAlpha="0.8"
+        android:pathData="M30,62 H78 V65 H30 Z" />
+    <!-- Piede -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M50,71 H58 V77 H50 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M41,77 H67 A1.5,1.5 0 0 1 67,80 H41 A1.5,1.5 0 0 1 41,77 Z" />
+</vector>

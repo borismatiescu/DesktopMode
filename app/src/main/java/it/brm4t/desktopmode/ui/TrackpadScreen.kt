@@ -1,0 +1,987 @@
+package it.brm4t.desktopmode.ui
+
+import android.os.SystemClock
+import android.widget.Toast
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.unit.IntOffset
+import it.brm4t.desktopmode.desktop.MediaAction
+import it.brm4t.desktopmode.desktop.MediaKeys
+import kotlin.math.roundToInt
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import it.brm4t.desktopmode.R
+import it.brm4t.desktopmode.desktop.CastMode
+import it.brm4t.desktopmode.desktop.CursorController
+import it.brm4t.desktopmode.desktop.DesktopSession
+import it.brm4t.desktopmode.desktop.OpenWindow
+import it.brm4t.desktopmode.desktop.PresentationHost
+import it.brm4t.desktopmode.desktop.SystemControl
+import it.brm4t.desktopmode.desktop.TextTarget
+import it.brm4t.desktopmode.presentation.PresentationController
+import kotlin.math.abs
+import kotlin.math.max
+
+private const val TAP_TIMEOUT_MS = 250L
+private const val DOUBLE_TAP_MS = 300L
+/** Schermo bloccato: dopo quanto tasti e slider spariscono (resta tutto nero). */
+private const val LOCKED_CONTROLS_MS = 4_000L
+
+private val PanelColor = Color(0xFF1C1E24)
+private val PanelBorder = Color(0xFF2E3138)
+
+/**
+ * Schermo del telefono quando è collegato un monitor:
+ * - 1 dito: muove il cursore, tap = click
+ * - tap + tieni premuto e trascina: drag (es. spostare una finestra)
+ * - 2 dita: scroll, tap con 2 dita = tasto destro (pressione lunga)
+ * - barra in basso: Tastiera, Finestre aperte, Home, Indietro
+ */
+@Composable
+fun TrackpadScreen(
+    cursor: CursorController,
+    displayName: String,
+    control: SystemControl?,
+    onEnableAccessibility: () -> Unit,
+    onOpenWindow: (OpenWindow) -> Unit,
+    onKeyboardVisibilityChanged: (Boolean) -> Unit,
+    onMirroring: () -> Unit,
+    /** Chiude la connessione con la TV. */
+    onDisconnect: () -> Unit,
+    mode: CastMode,
+    /** true se lo schermo non accetta app: la modalità App non è disponibile. */
+    appsUnavailable: Boolean,
+    onModeChange: (CastMode) -> Unit,
+    /** Non null in modalità Presentazione: i pulsanti agiscono sulla plancia. */
+    presentation: PresentationHost?,
+    landscapeLocked: Boolean,
+    onToggleLandscape: () -> Unit,
+    /** Schermo nero bloccato (lucchetto): la MainActivity abbassa la luminosità al minimo. */
+    onScreenLockChanged: (Boolean) -> Unit = {},
+) {
+    val context = LocalContext.current
+    var screenLocked by remember { mutableStateOf(false) }
+    // TV scollegata o mirroring col blocco attivo: la luminosità torna normale.
+    val lockCallback = androidx.compose.runtime.rememberUpdatedState(onScreenLockChanged)
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose { if (screenLocked) lockCallback.value(false) }
+    }
+    var keyboardTarget by remember { mutableStateOf<TextTarget?>(null) }
+    /** Riga dei tasti multimediali sopra il touchpad (tasto ♪). */
+    var mediaKeysOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val sendMedia: (MediaAction) -> Unit = { MediaKeys.send(context, it) }
+    var openWindows by remember { mutableStateOf<List<OpenWindow>?>(null) }
+    /** Incrementato per rimostrare la tastiera di Android (pannello già aperto ma tastiera abbassata). */
+    var showImeRequest by remember { mutableIntStateOf(0) }
+    var openedAt by remember { mutableLongStateOf(0L) }
+    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+
+    val hostView = androidx.compose.ui.platform.LocalView.current
+
+    // Gioco in primo piano sulla TV: al posto del touchpad i comandi di gioco (finché non si sceglie il touchpad).
+    val activeGame = (presentation as? PresentationController)?.activeGame
+    var gameTouchpad by remember { mutableStateOf(false) }
+    LaunchedEffect(activeGame) { gameTouchpad = false }
+    /** Pad di navigazione sul telefono (fuori dai giochi), aperto col pulsante 🎮 del touchpad. */
+    var navPad by remember { mutableStateOf(false) }
+
+    fun closeKeyboard() {
+        keyboardTarget?.onKeyboardClosed()
+        keyboardTarget = null
+        // Prima abbassiamo la tastiera, POI rendiamo la finestra non focalizzabile: al contrario
+        // Android ignora la richiesta e la tastiera resta su finché non si clicca un altro campo.
+        hostView.context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+            ?.hideSoftInputFromWindow(hostView.windowToken, 0)
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            hostView.windowInsetsController?.hide(android.view.WindowInsets.Type.ime())
+        }
+        hostView.postDelayed({
+            // Nel frattempo si è riaperta (clic su un altro campo): la finestra resta focalizzabile.
+            if (keyboardTarget == null) onKeyboardVisibilityChanged(false)
+        }, 250)
+    }
+
+    fun openKeyboard() {
+        val target = presentation?.focusedTextField() ?: control?.focusedTextField()
+        if (target == null) {
+            Toast.makeText(context, "Clicca prima su un campo di testo sul monitor", Toast.LENGTH_SHORT).show()
+        } else {
+            openWindows = null
+            onKeyboardVisibilityChanged(true)
+            if (keyboardTarget !== target) keyboardTarget?.onKeyboardClosed()
+            keyboardTarget = target
+            openedAt = SystemClock.uptimeMillis()
+            showImeRequest++
+        }
+    }
+
+    // Click sulla ricerca del menu app sul monitor: apre la tastiera del telefono.
+    val keyboardRequest = DesktopSession.keyboardRequest
+    var handledRequest by remember { mutableStateOf(keyboardRequest) }
+    LaunchedEffect(keyboardRequest) {
+        if (keyboardRequest != handledRequest) {
+            handledRequest = keyboardRequest
+            // Anche a tastiera aperta: un clic su un altro campo la ricollega a quello.
+            openKeyboard()
+        }
+    }
+    // Clic sulla TV fuori dalla barra indirizzi in modifica: chiudiamo la tastiera.
+    val keyboardCloseRequest = DesktopSession.keyboardCloseRequest
+    var handledClose by remember { mutableStateOf(keyboardCloseRequest) }
+    LaunchedEffect(keyboardCloseRequest) {
+        if (keyboardCloseRequest != handledClose) {
+            handledClose = keyboardCloseRequest
+            if (keyboardTarget != null) closeKeyboard()
+        }
+    }
+    // Tastiera abbassata dall'utente (tasto Indietro / freccia giù della tastiera): chiudiamo
+    // anche il pannello, così la barra indirizzi esce dalla modifica. Aspettiamo un attimo:
+    // cambiando campo la tastiera può sparire e ricomparire subito.
+    var imeWasVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(imeVisible) {
+        if (imeVisible) {
+            imeWasVisible = true
+        } else if (imeWasVisible) {
+            kotlinx.coroutines.delay(400)
+            imeWasVisible = false
+            if (keyboardTarget != null) closeKeyboard()
+        }
+    }
+    // Il campo sul monitor ha perso il focus (es. ricerca inviata): chiudiamo la tastiera.
+    val keyboardDismiss = DesktopSession.keyboardDismiss
+    var handledDismiss by remember { mutableStateOf(keyboardDismiss) }
+    LaunchedEffect(keyboardDismiss) {
+        if (keyboardDismiss != handledDismiss) {
+            handledDismiss = keyboardDismiss
+            // Passando da un campo all'altro arriva "chiudi" e subito dopo "apri": aspettiamo un attimo.
+            val requestAtDismiss = DesktopSession.keyboardRequest
+            kotlinx.coroutines.delay(250)
+            // Solo i campi delle pagine web chiudono da soli, e non appena aperti.
+            val target = keyboardTarget
+            if (target != null && target.closedByField &&
+                SystemClock.uptimeMillis() - openedAt > 800 &&
+                DesktopSession.keyboardRequest == requestAtDismiss
+            ) {
+                closeKeyboard()
+            }
+        }
+    }
+
+    Box(Modifier.fillMaxSize()) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            // Nero pieno: sugli schermi OLED i pixel neri sono spenti (meno consumo).
+            .background(Color.Black)
+            .safeDrawingPadding()
+            .padding(16.dp),
+    ) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val landscape = maxWidth > maxHeight
+
+            val header: @Composable () -> Unit = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Collegato a: $displayName",
+                        color = Color(0xFFB0B4BC),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    // Due monitor: su quale si trova il cursore; toccando passa all'altro.
+                    if (presentation != null && presentation.screenCount > 1) {
+                        TextButton(onClick = { presentation.switchScreen() }) {
+                            Text("Schermo ${presentation.activeScreenNumber} ⇄", color = Color(0xFFB9AEF0), maxLines = 1)
+                        }
+                    }
+                    // Esci = disconnetti dal monitor/TV.
+                    androidx.compose.material3.IconButton(onClick = {
+                        if (keyboardTarget != null) closeKeyboard()
+                        onDisconnect()
+                    }) {
+                        Icon(
+                            painterResource(R.drawable.ic_exit),
+                            contentDescription = "Disconnetti",
+                            tint = Color(0xFFFF8A80),
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+            }
+            val modeRow: @Composable () -> Unit = {
+                ModeRow(
+                    mode = mode,
+                    appsUnavailable = appsUnavailable,
+                    landscapeLocked = landscapeLocked,
+                    onToggleLandscape = onToggleLandscape,
+                    onModeChange = {
+                        if (keyboardTarget != null) closeKeyboard()
+                        openWindows = null
+                        onModeChange(it)
+                    },
+                    thirdIsPhone = false,
+                    onThird = {
+                        if (keyboardTarget != null) closeKeyboard()
+                        onMirroring()
+                    },
+                )
+            }
+            val extras: @Composable () -> Unit = {
+                keyboardTarget?.let { target -> KeyboardPanel(target, onClose = ::closeKeyboard, showRequest = showImeRequest) }
+                if (control == null && presentation == null) {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color(0xFF3A2E12))
+                            .padding(12.dp),
+                    ) {
+                        Text(
+                            "Per controllare le finestre delle app attiva il servizio di accessibilità \"Forced Desktop Caster – cursore\".",
+                            color = Color(0xFFFFE0A3),
+                            fontSize = 13.sp,
+                        )
+                        TextButton(onClick = onEnableAccessibility) { Text("Apri impostazioni accessibilità") }
+                    }
+                }
+            }
+            val center: @Composable (Modifier) -> Unit = { modifier ->
+                val windows = openWindows
+                if (windows != null) {
+                    OpenWindowsPanel(
+                        windows = windows,
+                        modifier = modifier,
+                        onSelect = {
+                            openWindows = null
+                            onOpenWindow(it)
+                        },
+                        onSystemRecents = {
+                            openWindows = null
+                            control?.systemRecents()
+                        },
+                        onClose = { openWindows = null },
+                    )
+                } else if (activeGame != null && !gameTouchpad) {
+                    // Comandi a tutto schermo (formato Xbox): li disegna lo strato sopra, qui niente.
+                    if (activeGame.fullScreenControls) Box(modifier) else activeGame.PhoneControls(modifier, onTouchpad = { gameTouchpad = true })
+                } else {
+                    // Tasti multimediali (♪) sopra il touchpad.
+                    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (mediaKeysOpen) MediaKeysBar(onAction = sendMedia, dim = false)
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(Color.Black)
+                                .border(1.dp, PanelBorder, RoundedCornerShape(20.dp))
+                                .trackpadGestures(
+                                    cursor,
+                                    // Tre dita: ↑ finestre/menu app, ↓ Home, ← Indietro, → altro monitor.
+                                    onThreeFingerSwipe = { dir ->
+                                        when (dir) {
+                                            ThreeFingerSwipe.UP -> if (presentation != null) {
+                                                presentation.toggleWindows()
+                                            } else {
+                                                openWindows = control?.openWindows().orEmpty()
+                                            }
+                                            ThreeFingerSwipe.DOWN -> presentation?.home() ?: control?.home()
+                                            ThreeFingerSwipe.LEFT -> presentation?.back() ?: control?.back()
+                                            ThreeFingerSwipe.RIGHT -> if ((presentation?.screenCount ?: 0) > 1) presentation?.switchScreen()
+                                        }
+                                    },
+                                    onClickFeedback = { hostView.lightTick() },
+                                    // Pinch: zoom a scatti della pagina del browser o della foto in primo piano.
+                                    onPinch = presentation?.let { p -> { dir -> p.zoom(dir) } },
+                                ),
+                        )
+                        Text(
+                            "♪",
+                            color = if (mediaKeysOpen) Color.White else Color(0xFFB0B4BC),
+                            fontSize = 16.sp,
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(8.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (mediaKeysOpen) Color(0xFF3D7BE0) else Color(0xFF1C1E24))
+                                .clickable { mediaKeysOpen = !mediaKeysOpen }
+                                .padding(horizontal = 14.dp, vertical = 6.dp),
+                        )
+                        // Pad e comandi del gioco: icona 🎮 nella barra dei tasti (Blocca, Tastiera…).
+                    }
+                    }
+                }
+            }
+            val nav: @Composable (Boolean) -> Unit = { vertical ->
+                NavigationBar(
+                    vertical = vertical,
+                    enabled = control != null || presentation != null,
+                    onLock = {
+                        if (keyboardTarget != null) closeKeyboard()
+                        openWindows = null
+                        screenLocked = true
+                        onScreenLockChanged(true)
+                    },
+                    onKeyboard = {
+                        when {
+                            // Pannello aperto: se la tastiera è abbassata la rimostra, altrimenti chiude.
+                            keyboardTarget != null && imeVisible -> closeKeyboard()
+                            keyboardTarget != null -> showImeRequest++
+                            // Presentazione: la plancia trova il campo (anche nelle pagine web).
+                            presentation != null -> presentation.openKeyboard()
+                            else -> openKeyboard()
+                        }
+                    },
+                    onBack = { presentation?.back() ?: control?.back() },
+                    onHome = { presentation?.home() ?: control?.home() },
+                    onWindows = {
+                        closeKeyboard()
+                        if (presentation != null) {
+                            presentation.toggleWindows()
+                        } else {
+                            openWindows = if (openWindows == null) control?.openWindows().orEmpty() else null
+                        }
+                    },
+                    // 🎮: gioco già attivo = torna ai suoi comandi; sito nel browser = modalità gioco col
+                    // pad Xbox; altrimenti il pad di navigazione.
+                    onGamepad = (presentation as? PresentationController)?.let { pc ->
+                        {
+                            if (keyboardTarget != null) closeKeyboard()
+                            openWindows = null
+                            if (activeGame != null) {
+                                gameTouchpad = false
+                            } else {
+                                val tab = (pc.topWindow?.state as? it.brm4t.desktopmode.presentation.FireState)?.active
+                                if (tab != null) {
+                                    it.brm4t.desktopmode.presentation.PadSettings.update(tab.host) { s ->
+                                        s.copy(layout = it.brm4t.desktopmode.presentation.PadLayout.XBOX)
+                                    }
+                                    tab.setGameMode(true)
+                                    gameTouchpad = false
+                                } else {
+                                    navPad = true
+                                }
+                            }
+                        }
+                    },
+                    gamepadActive = activeGame != null && !gameTouchpad,
+                )
+            }
+
+            if (landscape) {
+                // Orizzontale: tutti i comandi su una riga in alto, sotto il trackpad a tutta larghezza.
+                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Box(Modifier.weight(1f)) { header() }
+                        Box(Modifier.weight(1.1f)) { modeRow() }
+                        Box(Modifier.weight(1.1f)) { nav(false) }
+                    }
+                    // Tastiera del telefono e avvisi (di solito nulla): al massimo una fascia, scorrevole.
+                    Column(
+                        Modifier.fillMaxWidth().heightIn(max = 170.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) { extras() }
+                    center(Modifier.weight(1f).fillMaxWidth())
+                }
+            } else {
+                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    header()
+                    modeRow()
+                    extras()
+                    center(Modifier.weight(1f).fillMaxWidth())
+                    nav(false)
+                }
+            }
+        }
+    }
+    // Comandi di gioco a tutto schermo (formato Controller Xbox), sopra a tutto tranne il lucchetto.
+    if (activeGame != null && !gameTouchpad && activeGame.fullScreenControls && !screenLocked) {
+        activeGame.PhoneControls(Modifier.fillMaxSize(), onTouchpad = { gameTouchpad = true })
+    }
+    // Pad di navigazione (fuori dai giochi): se parte un gioco lascia il posto ai suoi comandi.
+    if (navPad && activeGame == null && presentation != null && !screenLocked) {
+        it.brm4t.desktopmode.presentation.NavPad(onClose = { navPad = false })
+    }
+    if (screenLocked) {
+        LockedScreen(
+            onUnlock = {
+                screenLocked = false
+                onScreenLockChanged(false)
+            },
+            onMedia = sendMedia,
+        )
+    }
+    }
+}
+
+/**
+ * Schermo tutto nero (pixel OLED spenti) che ignora i tocchi: il telefono si può tenere in mano
+ * o in tasca mentre si usa mouse o controller. Si sblocca trascinando lo slider fino in fondo
+ * (un tocco o una pressione lunga per sbaglio non bastano). Sopra lo slider restano i tasti multimediali.
+ */
+@Composable
+private fun LockedScreen(onUnlock: () -> Unit, onMedia: (MediaAction) -> Unit) {
+    // Nero vero: dopo qualche secondo senza tocchi anche tasti e slider spariscono (sull'OLED i
+    // pixel neri sono spenti). Il primo tocco li fa solo ricomparire, senza premere niente.
+    var controlsVisible by remember { mutableStateOf(true) }
+    var lastTouch by remember { mutableLongStateOf(SystemClock.uptimeMillis()) }
+    LaunchedEffect(lastTouch) {
+        controlsVisible = true
+        kotlinx.coroutines.delay(LOCKED_CONTROLS_MS)
+        controlsVisible = false
+    }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            // Prima dei figli: a controlli nascosti il tocco li mostra e basta (non arriva allo slider).
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                        if (!controlsVisible && event.type == androidx.compose.ui.input.pointer.PointerEventType.Press) {
+                            event.changes.forEach { it.consume() }
+                        }
+                        lastTouch = SystemClock.uptimeMillis()
+                    }
+                }
+            }
+            // Tutti i tocchi fuori da slider e tasti finiscono qui e non fanno niente.
+            .pointerInput(Unit) { detectTapGestures { } },
+    ) {
+        Column(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .safeDrawingPadding()
+                .padding(horizontal = 24.dp, vertical = 32.dp)
+                .then(if (controlsVisible) Modifier else Modifier.alpha(0f)),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            MediaKeysBar(onAction = onMedia, dim = true)
+            UnlockSlider(onUnlock)
+        }
+    }
+}
+
+/** Slider "Scorri per sbloccare": sblocca solo arrivando quasi in fondo, altrimenti torna indietro. */
+@Composable
+private fun UnlockSlider(onUnlock: () -> Unit) {
+    val density = LocalDensity.current
+    BoxWithConstraints(
+        Modifier
+            .fillMaxWidth()
+            .height(56.dp)
+            .clip(RoundedCornerShape(28.dp))
+            .background(Color(0xFF0E0F12))
+            .border(1.dp, Color(0xFF1C1E24), RoundedCornerShape(28.dp)),
+    ) {
+        val thumb = 48.dp
+        val maxPx = with(density) { (maxWidth - thumb - 8.dp).toPx() }.coerceAtLeast(1f)
+        var offset by remember { mutableFloatStateOf(0f) }
+        Text(
+            "Scorri per sbloccare  ››",
+            color = Color(0xFF3A3D44).copy(alpha = (1f - offset / maxPx).coerceIn(0f, 1f)),
+            fontSize = 13.sp,
+            modifier = Modifier.align(Alignment.Center),
+        )
+        Box(
+            Modifier
+                .align(Alignment.CenterStart)
+                .offset { IntOffset((4.dp.toPx() + offset).roundToInt(), 0) }
+                .size(thumb)
+                .clip(CircleShape)
+                .background(Color(0xFF24262D))
+                .pointerInput(maxPx) {
+                    detectHorizontalDragGestures(
+                        onDragEnd = { if (offset >= maxPx * 0.92f) onUnlock() else offset = 0f },
+                        onDragCancel = { offset = 0f },
+                    ) { change, amount ->
+                        change.consume()
+                        offset = (offset + amount).coerceIn(0f, maxPx)
+                    }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painterResource(R.drawable.ic_nav_lock),
+                contentDescription = "Scorri per sbloccare",
+                tint = Color(0xFF6A6E78),
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+/**
+ * Tasti multimediali: −10 s, play/pausa, +10 s (browser o Lettore interno, altrimenti
+ * brano precedente/successivo dell'app musicale), volume e muto del telefono.
+ * [dim] = colori spenti per lo schermo bloccato.
+ */
+@Composable
+internal fun MediaKeysBar(onAction: (MediaAction) -> Unit, dim: Boolean) {
+    val bg = if (dim) Color(0xFF0E0F12) else Color(0xFF1C1E24)
+    val fg = if (dim) Color(0xFF6A6E78) else Color(0xFFD5D8DE)
+    Row(
+        Modifier.fillMaxWidth().height(44.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        listOf(
+            "« 10" to MediaAction.PREVIOUS,
+            "▶❚❚" to MediaAction.PLAY_PAUSE,
+            "10 »" to MediaAction.NEXT,
+            "Vol −" to MediaAction.VOLUME_DOWN,
+            "Muto" to MediaAction.MUTE,
+            "Vol +" to MediaAction.VOLUME_UP,
+        ).forEach { (label, action) ->
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(bg)
+                    .clickable { onAction(action) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(label, color = fg, fontSize = 13.sp, maxLines = 1)
+            }
+        }
+    }
+}
+
+/**
+ * Selettore a tre icone + pulsante per bloccare il telefono in orizzontale:
+ * App esterne (app Android sul monitor) / App interne (la nostra plancia) / terzo pulsante:
+ * mirroring con un monitor collegato, "Lancia su telefono" senza niente collegato ([thirdIsPhone]).
+ */
+@Composable
+internal fun ModeRow(
+    mode: CastMode,
+    appsUnavailable: Boolean,
+    landscapeLocked: Boolean,
+    onToggleLandscape: () -> Unit,
+    onModeChange: (CastMode) -> Unit,
+    thirdIsPhone: Boolean,
+    onThird: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                Modifier
+                    .weight(1f)
+                    .height(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFF1C1E24))
+                    .padding(3.dp),
+            ) {
+                ModeOption(R.drawable.ic_mode_external, "App esterne", selected = mode == CastMode.APPS, Modifier.weight(1f)) {
+                    onModeChange(CastMode.APPS)
+                }
+                ModeOption(R.drawable.ic_mode_internal, "App interne", selected = mode == CastMode.PRESENTATION, Modifier.weight(1f)) {
+                    onModeChange(CastMode.PRESENTATION)
+                }
+                if (thirdIsPhone) {
+                    ModeOption(R.drawable.ic_mode_phone, "Lancia su telefono", selected = false, Modifier.weight(1f), onClick = onThird)
+                } else {
+                    ModeOption(R.drawable.ic_mode_mirror, "Torna al mirroring", selected = false, Modifier.weight(1f), onClick = onThird)
+                }
+            }
+            // Blocca/sblocca l'orientamento orizzontale.
+            Box(
+                Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (landscapeLocked) Color(0xFF3D7BE0) else Color(0xFF1C1E24))
+                    .clickable(onClick = onToggleLandscape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("↻", color = Color.White, fontSize = 18.sp)
+            }
+        }
+        if (appsUnavailable) {
+            Text("Questo schermo non accetta app esterne: uso Internal Apps.", color = Color(0xFF8A8F99), fontSize = 12.sp)
+        }
+    }
+}
+
+/** Una voce del selettore: solo icona (la descrizione resta per TalkBack). */
+@Composable
+private fun ModeOption(icon: Int, label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val view = androidx.compose.ui.platform.LocalView.current
+    Box(
+        modifier
+            .fillMaxSize()
+            .clip(RoundedCornerShape(9.dp))
+            .background(if (selected) Color(0xFF3D7BE0) else Color.Transparent)
+            .clickable {
+                // Vibrazione minima solo se la modalità cambia davvero.
+                if (!selected) view.lightTick()
+                onClick()
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painterResource(icon),
+            contentDescription = label,
+            tint = if (selected) Color.White else Color(0xFFB0B4BC),
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+@Composable
+internal fun NavigationBar(
+    vertical: Boolean,
+    enabled: Boolean,
+    /** Schermo nero: attivo anche senza servizio di accessibilità (spento solo senza TV). */
+    lockEnabled: Boolean = true,
+    onLock: () -> Unit,
+    onKeyboard: () -> Unit,
+    onBack: () -> Unit,
+    onHome: () -> Unit,
+    onWindows: () -> Unit,
+    /** Pad / modalità gioco (null = tasto nascosto). */
+    onGamepad: (() -> Unit)? = null,
+    /** Comandi di gioco già sullo schermo: icona evidenziata. */
+    gamepadActive: Boolean = false,
+) {
+    // Tasti scuri e compatti, solo icone (la scritta resta per TalkBack).
+    val colors = ButtonDefaults.filledTonalButtonColors(
+        containerColor = Color(0xFF15161A),
+        contentColor = Color(0xFFD5D8DE),
+        disabledContainerColor = Color(0xFF0D0E10),
+        disabledContentColor = Color(0xFF3A3D44),
+    )
+    val shape = RoundedCornerShape(12.dp)
+    val pad = PaddingValues(0.dp)
+    val buttons: @Composable (Modifier) -> Unit = { mod ->
+        // Attivo anche senza servizio di accessibilità: lo schermo nero serve comunque.
+        FilledTonalButton(onLock, mod, lockEnabled, shape, colors, contentPadding = pad) {
+            Icon(painterResource(R.drawable.ic_nav_lock), contentDescription = "Blocca schermo", modifier = Modifier.size(20.dp))
+        }
+        FilledTonalButton(onKeyboard, mod, enabled, shape, colors, contentPadding = pad) {
+            Icon(painterResource(R.drawable.ic_nav_keyboard), contentDescription = "Tastiera", modifier = Modifier.size(22.dp))
+        }
+        onGamepad?.let { gp ->
+            FilledTonalButton(gp, mod, enabled, shape, colors, contentPadding = pad) {
+                Icon(
+                    painterResource(R.drawable.ic_nav_gamepad),
+                    contentDescription = "Pad e modalità gioco",
+                    tint = if (gamepadActive) Color(0xFF6EA8FE) else Color(0xFFD5D8DE),
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+        }
+        FilledTonalButton(onWindows, mod, enabled, shape, colors, contentPadding = pad) {
+            Icon(painterResource(R.drawable.ic_nav_windows), contentDescription = "Finestre", modifier = Modifier.size(20.dp))
+        }
+        FilledTonalButton(onHome, mod, enabled, shape, colors, contentPadding = pad) {
+            Icon(painterResource(R.drawable.ic_nav_home), contentDescription = "Home", modifier = Modifier.size(22.dp))
+        }
+        FilledTonalButton(onBack, mod, enabled, shape, colors, contentPadding = pad) {
+            Icon(painterResource(R.drawable.ic_nav_back), contentDescription = "Indietro", modifier = Modifier.size(22.dp))
+        }
+    }
+    if (vertical) {
+        // Orizzontale: pulsanti uno sopra l'altro nella colonna di destra.
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            buttons(Modifier.fillMaxWidth().height(40.dp))
+        }
+    } else {
+        Row(Modifier.fillMaxWidth().height(44.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            buttons(Modifier.weight(1f).fillMaxSize())
+        }
+    }
+}
+
+/** Multitasking: app aperte sullo schermo esterno. */
+@Composable
+private fun OpenWindowsPanel(
+    windows: List<OpenWindow>,
+    modifier: Modifier,
+    onSelect: (OpenWindow) -> Unit,
+    onSystemRecents: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val apps = DesktopSession.apps
+    Column(
+        modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(PanelColor)
+            .border(1.dp, PanelBorder, RoundedCornerShape(20.dp))
+            .padding(12.dp),
+    ) {
+        Text("App aperte sul monitor", color = Color.White, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(8.dp))
+        if (windows.isEmpty()) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Text("Nessuna finestra aperta", color = Color(0xFF8A8F99))
+            }
+        } else {
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                items(windows, key = { it.packageName }) { w ->
+                    val app = apps.firstOrNull { it.packageName == w.packageName }
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { onSelect(w) }
+                            .padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (app != null) {
+                            Image(app.icon, contentDescription = null, modifier = Modifier.size(36.dp))
+                            Spacer(Modifier.width(12.dp))
+                        }
+                        Column {
+                            Text(app?.label ?: w.packageName, color = Color.White, maxLines = 1)
+                            if (w.title.isNotBlank() && w.title != app?.label) {
+                                Text(w.title, color = Color(0xFF8A8F99), maxLines = 1, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = onSystemRecents) { Text("Recenti di sistema") }
+            TextButton(onClick = onClose) { Text("Chiudi") }
+        }
+    }
+}
+
+/** Scorrimento con tre dita sul trackpad. */
+enum class ThreeFingerSwipe { UP, DOWN, LEFT, RIGHT }
+
+/**
+ * Gesture del trackpad. [onThreeFingerSwipe] = scorrimento con tre dita (null = disattivato);
+ * [onClickFeedback] = vibrazione leggera a ogni clic e all'inizio di un trascinamento;
+ * [onPinch] = due dita che si allargano (+1) o si stringono (-1), uno scatto alla volta (null = disattivato).
+ */
+fun Modifier.trackpadGestures(
+    cursor: CursorController,
+    onThreeFingerSwipe: ((ThreeFingerSwipe) -> Unit)? = null,
+    onClickFeedback: () -> Unit = {},
+    onPinch: ((Int) -> Unit)? = null,
+): Modifier = composed {
+    // Callback aggiornate senza riavviare il riconoscimento (che interromperebbe un gesto in corso).
+    val swipeCallback = androidx.compose.runtime.rememberUpdatedState(onThreeFingerSwipe)
+    val feedbackCallback = androidx.compose.runtime.rememberUpdatedState(onClickFeedback)
+    val pinchCallback = androidx.compose.runtime.rememberUpdatedState(onPinch)
+    pointerInput(cursor) {
+        trackpadLoop(cursor, { swipeCallback.value }, { feedbackCallback.value() }, { pinchCallback.value })
+    }
+}
+
+/** Pinch: variazione della distanza fra le dita per riconoscerlo (prima che parta lo scroll) e per ogni scatto. */
+private const val PINCH_START_RATIO = 0.15f
+private const val PINCH_STEP_RATIO = 1.25f
+
+/**
+ * Guadagno del puntatore in base alla velocità del dito (dp/ms): ~0.6 lento (precisione),
+ * 1 a velocità normale, fino a 2.2 con movimenti rapidi.
+ */
+private fun pointerGain(speedDpPerMs: Float): Float = (0.6f + 0.9f * speedDpPerMs).coerceIn(0.6f, 2.2f)
+
+private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.trackpadLoop(
+    cursor: CursorController,
+    swipeHandler: () -> ((ThreeFingerSwipe) -> Unit)?,
+    onClickFeedback: () -> Unit,
+    pinchHandler: () -> ((Int) -> Unit)?,
+) {
+    var lastTapUp = 0L
+    val swipeThreshold = 48.dp.toPx()
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        val startTime = down.uptimeMillis
+        val dragArmed = startTime - lastTapUp < DOUBLE_TAP_MS
+        var lastTime = startTime
+        var maxPointers = 1
+        var travelled = 0f
+        var scrolling = false
+        var dragging = false
+        /** Tre dita: niente cursore né scroll, si somma lo spostamento per capire la direzione. */
+        var threeFinger = false
+        var threeFingerSum = Offset.Zero
+        /** Velocità del dito (dp/ms, smussata) per l'accelerazione del puntatore. */
+        var speed = 0f
+        /** Pinch: coppia di dita seguita, distanza iniziale e distanza all'ultimo scatto. */
+        var pinching = false
+        var pinchPair: Pair<androidx.compose.ui.input.pointer.PointerId, androidx.compose.ui.input.pointer.PointerId>? = null
+        var pinchStart = 0f
+        var pinchLast = 0f
+        /** Quanto è cambiata la distanza fra le dita: se supera lo spostamento, non è uno scroll. */
+        var pinchSpread = 0f
+
+        while (true) {
+            val event = awaitPointerEvent()
+            val pressed = event.changes.filter { it.pressed }
+            event.changes.firstOrNull()?.let { lastTime = it.uptimeMillis }
+            if (pressed.isEmpty()) break
+            maxPointers = max(maxPointers, pressed.size)
+            if (swipeHandler() != null && pressed.size >= 3 && !scrolling && !dragging && !pinching) threeFinger = true
+
+            // Pinch: due dita esatte; la distanza si misura sempre sulla stessa coppia.
+            val onPinch = pinchHandler()
+            if (onPinch != null && pressed.size == 2 && !threeFinger && !dragging && !scrolling) {
+                val pair = pressed[0].id to pressed[1].id
+                val dist = (pressed[0].position - pressed[1].position).getDistance()
+                if (pair != pinchPair) {
+                    pinchPair = pair
+                    pinchStart = dist
+                    pinchLast = dist
+                    pinchSpread = 0f
+                } else if (!pinching && pinchStart > 0f &&
+                    abs(dist - pinchStart) > max(pinchStart * PINCH_START_RATIO, viewConfiguration.touchSlop * 2)
+                ) {
+                    pinching = true
+                    pinchLast = pinchStart
+                }
+                if (pair == pinchPair) pinchSpread = abs(dist - pinchStart)
+                if (pinching && pinchLast > 0f) {
+                    if (dist >= pinchLast * PINCH_STEP_RATIO) {
+                        pinchLast = dist
+                        onClickFeedback()
+                        onPinch(1)
+                    } else if (dist <= pinchLast / PINCH_STEP_RATIO) {
+                        pinchLast = dist
+                        onClickFeedback()
+                        onPinch(-1)
+                    }
+                }
+            }
+
+            val moving = pressed.filter { it.previousPressed }
+            if (moving.isNotEmpty()) {
+                var sum = Offset.Zero
+                moving.forEach { sum += it.positionChange() }
+                val delta = sum / moving.size.toFloat()
+                travelled += abs(delta.x) + abs(delta.y)
+
+                if (threeFinger) {
+                    threeFingerSum += delta
+                } else if (pinching) {
+                    // Durante il pinch niente scroll né cursore.
+                } else if (pressed.size >= 2 && !dragging) {
+                    // Con un dito fermo e l'altro che si allontana la media si sposta: se la distanza
+                    // fra le dita cambia più di quanto si spostano, è l'inizio di un pinch, non uno scroll.
+                    val maybePinch = onPinch != null && pressed.size == 2 && pinchSpread >= travelled
+                    if (!scrolling && travelled > viewConfiguration.touchSlop && !maybePinch) {
+                        scrolling = true
+                        cursor.beginScroll()
+                    }
+                    if (scrolling) cursor.scrollBy(delta)
+                } else if (!scrolling && maxPointers == 1) {
+                    if (dragArmed && !dragging && travelled > viewConfiguration.touchSlop) {
+                        dragging = true
+                        onClickFeedback()
+                        cursor.beginDrag()
+                    }
+                    // Accelerazione: lento = preciso, veloce = attraversa lo schermo con poco movimento.
+                    val c = moving.first()
+                    val dt = (c.uptimeMillis - c.previousUptimeMillis).coerceAtLeast(1L)
+                    val instant = delta.getDistance() / density / dt
+                    speed = speed * 0.6f + instant * 0.4f
+                    val accelerated = delta * pointerGain(speed)
+                    if (dragging) cursor.dragBy(accelerated) else cursor.moveBy(accelerated)
+                }
+            }
+            event.changes.forEach { it.consume() }
+        }
+
+        when {
+            dragging -> {
+                cursor.endDrag()
+                lastTapUp = 0L
+            }
+            scrolling -> cursor.endScroll()
+            pinching -> Unit
+            threeFinger -> {
+                val s = threeFingerSum
+                if (max(abs(s.x), abs(s.y)) >= swipeThreshold) {
+                    val dir = if (abs(s.x) > abs(s.y)) {
+                        if (s.x < 0) ThreeFingerSwipe.LEFT else ThreeFingerSwipe.RIGHT
+                    } else {
+                        if (s.y < 0) ThreeFingerSwipe.UP else ThreeFingerSwipe.DOWN
+                    }
+                    onClickFeedback()
+                    swipeHandler()?.invoke(dir)
+                }
+            }
+            travelled < viewConfiguration.touchSlop && lastTime - startTime < TAP_TIMEOUT_MS * 2 -> {
+                if (maxPointers >= 2) {
+                    onClickFeedback()
+                    cursor.secondaryClick()
+                } else if (lastTime - startTime < TAP_TIMEOUT_MS) {
+                    onClickFeedback()
+                    cursor.click()
+                    // Dopo un doppio tap non armiamo un terzo trascinamento.
+                    lastTapUp = if (dragArmed) 0L else lastTime
+                }
+            }
+        }
+    }
+}

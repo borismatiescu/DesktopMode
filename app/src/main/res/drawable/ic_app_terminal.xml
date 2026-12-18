@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Icona Terminale: finestra scura con prompt ">_" verde -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path
+        android:fillColor="#2B2F36"
+        android:pathData="M24,2 A22,22 0 1 1 23.99,2 Z" />
+    <path
+        android:fillColor="#0D0F12"
+        android:pathData="M10,13 H38 V35 H10 Z" />
+    <path
+        android:fillColor="#4A505A"
+        android:pathData="M10,13 H38 V17 H10 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#7EE787"
+        android:strokeWidth="2.6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M15,22 L20,26 L15,30" />
+    <path
+        android:fillColor="#7EE787"
+        android:pathData="M23,29 H31 V31.4 H23 Z" />
+</vector>

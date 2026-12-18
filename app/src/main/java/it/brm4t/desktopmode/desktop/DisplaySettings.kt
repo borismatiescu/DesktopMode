@@ -1,0 +1,161 @@
+package it.brm4t.desktopmode.desktop
+
+import android.content.SharedPreferences
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.setValue
+import org.json.JSONObject
+import java.util.concurrent.CopyOnWriteArraySet
+
+/**
+ * Impostazioni scelte dall'utente nell'app Impostazioni:
+ * - per ogni monitor (riconosciuto dal suo uniqueId): risoluzione dell'interfaccia (con Shizuku,
+ *   vedi ResolutionControl) e dimensione dell'interfaccia;
+ * - per il puntatore: stile, dimensione, colore, velocità.
+ *
+ * Niente scelta degli Hz: su HyperOS i cambi di modalità dei monitor esterni non arrivano mai a
+ * SurfaceFlinger (verificato 2026-12-17). Il campo [ModeChoice.refresh] resta solo per leggere i
+ * salvataggi vecchi.
+ */
+object DisplaySettings {
+
+    /** Modalità chiesta per un monitor: 0 = automatica (quella di Android). */
+    data class ModeChoice(val width: Int = 0, val height: Int = 0, val refresh: Float = 0f) {
+        val isAuto: Boolean get() = width == 0 && refresh == 0f
+    }
+
+    private val modes = mutableStateMapOf<String, ModeChoice>()
+    private val uiScales = mutableStateMapOf<String, Float>()
+
+    /** Dimensioni dell'interfaccia proposte (1 = normale). */
+    val UI_SCALES = listOf(0.8f to "Piccola", 0.9f to "Compatta", 1f to "Normale", 1.15f to "Grande", 1.3f to "Molto grande")
+
+    /** Dimensioni del puntatore proposte (1 = la freccia originale, ora "Molto grande"). */
+    val POINTER_SIZES = listOf(0.4f to "Piccolo", 0.55f to "Normale", 0.75f to "Grande", 1f to "Molto grande", 1.4f to "Enorme")
+
+    /** Stili del puntatore. */
+    enum class PointerStyle(val label: String) { CLASSIC("Classica"), MODERN("Moderna"), DOT("Pallino") }
+
+    /** Colori del puntatore proposti (ARGB). */
+    val POINTER_COLORS = listOf(
+        0xFFFFFFFF.toInt(), 0xFF000000.toInt(), 0xFFFFD600.toInt(), 0xFFFF5252.toInt(),
+        0xFF69F0AE.toInt(), 0xFF40C4FF.toInt(), 0xFFB388FF.toInt(), 0xFFFF80AB.toInt(),
+    )
+
+    /** Velocità proposte (moltiplicatore della velocità di base). */
+    val POINTER_SPEEDS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 2.5f)
+
+    var pointerSize by mutableFloatStateOf(DEFAULT_POINTER_SIZE)
+        private set
+    var pointerStyle by androidx.compose.runtime.mutableStateOf(PointerStyle.CLASSIC)
+        private set
+    var pointerColor by mutableIntStateOf(0xFFFFFFFF.toInt())
+        private set
+    var pointerSpeed by mutableFloatStateOf(1f)
+        private set
+
+    /** Bordo del puntatore: chiaro sui colori scuri, scuro su quelli chiari (si vede su ogni sfondo). */
+    val pointerOutline: Int
+        get() {
+            val c = pointerColor
+            val lum = (0.299 * ((c shr 16) and 0xFF) + 0.587 * ((c shr 8) and 0xFF) + 0.114 * (c and 0xFF)) / 255
+            return if (lum < 0.45) 0xFFFFFFFF.toInt() else 0xFF000000.toInt()
+        }
+
+    /** Chi deve ridisegnare/ricreare qualcosa quando cambiano le impostazioni. */
+    interface Listener {
+        /** Risoluzione/Hz del monitor [key] cambiati. */
+        fun onModeChanged(key: String) {}
+        /** Dimensione dell'interfaccia del monitor [key] cambiata (la plancia va ricreata). */
+        fun onUiScaleChanged(key: String) {}
+        fun onPointerChanged() {}
+    }
+
+    private val listeners = CopyOnWriteArraySet<Listener>()
+    fun addListener(l: Listener) = listeners.add(l)
+    fun removeListener(l: Listener) = listeners.remove(l)
+
+    private var prefs: SharedPreferences? = null
+
+    fun init(p: SharedPreferences) {
+        if (prefs != null) return
+        prefs = p
+        runCatching {
+            val o = JSONObject(p.getString(KEY_MONITORS, null) ?: "{}")
+            o.keys().forEach { key ->
+                val m = o.getJSONObject(key)
+                modes[key] = ModeChoice(m.optInt("w"), m.optInt("h"), m.optDouble("hz", 0.0).toFloat())
+                val s = m.optDouble("scale", 1.0).toFloat()
+                if (s != 1f) uiScales[key] = s
+            }
+        }
+        pointerSize = p.getFloat(KEY_POINTER_SIZE, DEFAULT_POINTER_SIZE)
+        pointerStyle = runCatching { PointerStyle.valueOf(p.getString(KEY_POINTER_STYLE, null) ?: "") }
+            .getOrDefault(PointerStyle.CLASSIC)
+        pointerColor = p.getInt(KEY_POINTER_COLOR, 0xFFFFFFFF.toInt())
+        pointerSpeed = p.getFloat(KEY_POINTER_SPEED, 1f)
+    }
+
+    // --- Monitor ---
+
+    fun mode(key: String): ModeChoice = modes[key] ?: ModeChoice()
+
+    fun setMode(key: String, choice: ModeChoice) {
+        if (mode(key) == choice) return
+        if (choice.isAuto) modes.remove(key) else modes[key] = choice
+        saveMonitors()
+        listeners.forEach { it.onModeChanged(key) }
+    }
+
+    fun uiScale(key: String): Float = uiScales[key] ?: 1f
+
+    fun setUiScale(key: String, scale: Float) {
+        if (uiScale(key) == scale) return
+        if (scale == 1f) uiScales.remove(key) else uiScales[key] = scale
+        saveMonitors()
+        listeners.forEach { it.onUiScaleChanged(key) }
+    }
+
+    private fun saveMonitors() {
+        val o = JSONObject()
+        (modes.keys + uiScales.keys).forEach { key ->
+            val m = mode(key)
+            o.put(
+                key,
+                JSONObject().put("w", m.width).put("h", m.height).put("hz", m.refresh.toDouble()).put("scale", uiScale(key).toDouble()),
+            )
+        }
+        prefs?.edit()?.putString(KEY_MONITORS, o.toString())?.apply()
+    }
+
+    // --- Puntatore ---
+
+    fun setPointer(
+        size: Float = pointerSize,
+        color: Int = pointerColor,
+        speed: Float = pointerSpeed,
+        style: PointerStyle = pointerStyle,
+    ) {
+        pointerSize = size
+        pointerColor = color
+        pointerSpeed = speed
+        pointerStyle = style
+        prefs?.edit()
+            ?.putString(KEY_POINTER_STYLE, style.name)
+            ?.putFloat(KEY_POINTER_SIZE, size)
+            ?.putInt(KEY_POINTER_COLOR, color)
+            ?.putFloat(KEY_POINTER_SPEED, speed)
+            ?.apply()
+        listeners.forEach { it.onPointerChanged() }
+    }
+
+    private const val KEY_MONITORS = "display_settings_monitors"
+    /** v2: dimensioni rifatte (la vecchia "Normale" è ora "Molto grande"); si riparte da Normale. */
+    private const val KEY_POINTER_SIZE = "pointer_size_v2"
+    private const val KEY_POINTER_STYLE = "pointer_style"
+    private const val DEFAULT_POINTER_SIZE = 0.55f
+    private const val KEY_POINTER_COLOR = "pointer_color"
+    private const val KEY_POINTER_SPEED = "pointer_speed"
+}

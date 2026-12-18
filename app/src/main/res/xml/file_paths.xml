@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- File condivisi con l'installer di Android (APK aperti dal gestore file). -->
+<paths>
+    <external-path name="storage" path="." />
+    <root-path name="root" path="." />
+</paths>

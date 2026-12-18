@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Icona Attività: monitor con linea del battito su cerchio verde acqua -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path
+        android:fillColor="#1E9E8A"
+        android:pathData="M24,2 A22,22 0 1 1 23.99,2 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M10,13 H38 V33 H10 Z" />
+    <path
+        android:fillColor="#13695C"
+        android:pathData="M12,15 H36 V31 H12 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#7CF2D8"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M14,24 H19 L21.5,18.5 L25,29 L28,21 L29.8,24 H34" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M22,33 H26 V36 H22 Z M17,36 H31 V38 H17 Z" />
+</vector>

@@ -1,0 +1,279 @@
+package it.brm4t.desktopmode.desktop
+
+import android.os.Handler
+import android.os.Looper
+import android.view.ViewConfiguration
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.IntSize
+import java.util.concurrent.CopyOnWriteArraySet
+
+/** Chi esegue davvero click/trascinamenti. Coordinate in pixel del display esterno. */
+interface InputBackend {
+    fun tap(p: Offset)
+    fun longPress(p: Offset)
+    fun beginDrag(p: Offset)
+    fun dragTo(p: Offset)
+    fun endDrag()
+    fun hover(p: Offset) {}
+    /** Il cursore lascia questo schermo (passa all'altro monitor). */
+    fun hoverExit() {}
+
+    /** true se sa scorrere con una rotella vera ([wheel]) invece di trascinare il contenuto. */
+    val supportsWheel: Boolean get() = false
+
+    /** Scorrimento con la rotella nel punto [p]; [delta] nel verso del trascinamento. true = fatto. */
+    fun wheel(p: Offset, delta: Offset): Boolean = false
+}
+
+/**
+ * Schermi accanto (Internal Apps con due monitor): il cursore li raggiunge spingendo
+ * oltre il bordo, e una finestra trascinata dalla barra del titolo lo segue.
+ */
+interface ScreenLinks {
+    /** Display (id e dimensione in pixel) attaccato al lato [side] di [displayId], o null. */
+    fun neighbor(displayId: Int, side: ScreenSide): Pair<Int, IntSize>?
+
+    /**
+     * Trascinamento oltre il bordo da [from] (schermo [fromDisplay]) a [to] (schermo [toDisplay]).
+     * true se una finestra passa sull'altro schermo: da lì in poi segue il cursore ([carryBy]).
+     */
+    fun carryAcross(fromDisplay: Int, from: Offset, toDisplay: Int, to: Offset): Boolean = false
+    fun carryBy(delta: Offset) {}
+    fun endCarry() {}
+}
+
+/**
+ * Stato del cursore virtuale sullo schermo esterno.
+ * Il trackpad (telefono) lo muove; le azioni vanno a:
+ * - [gestureBackend]: servizio di accessibilità → funziona su TUTTE le finestre
+ * - [viewBackend]: fallback, solo sulla UI del nostro desktop
+ */
+class CursorController {
+
+    interface Listener {
+        fun onCursorMoved(position: Offset) {}
+        fun onPressedChanged(pressed: Boolean) {}
+        fun onDisplayChanged(displayId: Int?) {}
+    }
+
+    var position by mutableStateOf(Offset.Zero)
+        private set
+    var isPressed by mutableStateOf(false)
+        private set
+    var displayId by mutableStateOf<Int?>(null)
+        private set
+    var displaySize = IntSize.Zero
+        private set
+
+    /** Impostato dal servizio di accessibilità quando è attivo. */
+    var gestureBackend by mutableStateOf<InputBackend?>(null)
+    /** true se il servizio disegna il cursore sopra tutte le finestre. */
+    var systemCursorVisible by mutableStateOf(false)
+    /** Impostato dalla DesktopActivity. */
+    var viewBackend: InputBackend? = null
+
+    /** Altri schermi raggiungibili dal bordo (null = uno solo, come sempre). */
+    var links: ScreenLinks? = null
+
+    /** Plance della Presentazione, una per display (Internal Apps con più monitor). */
+    private val displayBackends = HashMap<Int, InputBackend>()
+
+    /** true mentre una finestra trascinata è passata sull'altro schermo e segue il cursore. */
+    private var carrying = false
+
+    var pointerSpeed = BASE_POINTER_SPEED
+    var scrollSpeed = BASE_SCROLL_SPEED
+
+    private val listeners = CopyOnWriteArraySet<Listener>()
+    private val handler = Handler(Looper.getMainLooper())
+    private var scrollPos = Offset.Zero
+
+    private val backend: InputBackend?
+        get() = gestureBackend ?: displayId?.let { displayBackends[it] } ?: viewBackend
+
+    fun addListener(l: Listener) = listeners.add(l)
+    fun removeListener(l: Listener) = listeners.remove(l)
+
+    fun registerBackend(displayId: Int, b: InputBackend) {
+        displayBackends[displayId] = b
+    }
+
+    fun unregisterBackend(displayId: Int, b: InputBackend) {
+        if (displayBackends[displayId] === b) displayBackends.remove(displayId)
+    }
+
+    fun setDisplay(id: Int?, size: IntSize) {
+        if (id == displayId && size == displaySize) return
+        val changed = id != displayId
+        displayId = id
+        displaySize = size
+        applySpeed(size)
+        val newPos = if (changed) Offset(size.width / 2f, size.height / 2f) else clamp(position)
+        if (changed) {
+            carrying = false
+            listeners.forEach { it.onDisplayChanged(id) }
+        }
+        updatePosition(newPos)
+    }
+
+    /** Porta il cursore su un altro schermo, nel punto [p] (es. pulsante "altro schermo" del telefono). */
+    fun jumpTo(id: Int, size: IntSize, p: Offset) {
+        if (size == IntSize.Zero) return
+        backend?.hoverExit()
+        val changed = id != displayId
+        displayId = id
+        displaySize = size
+        applySpeed(size)
+        if (changed) listeners.forEach { it.onDisplayChanged(id) }
+        updatePosition(clamp(p))
+        backend?.hover(position)
+    }
+
+    private fun applySpeed(size: IntSize) {
+        // Velocità tarata su Full HD: su schermi più grandi (es. 4K) il cursore va più veloce.
+        val scale = (size.width / 1920f).coerceAtLeast(1f)
+        pointerSpeed = BASE_POINTER_SPEED * scale
+        scrollSpeed = BASE_SCROLL_SPEED * scale
+    }
+
+    /**
+     * Schermo accanto raggiunto spingendo oltre il bordo: (display, dimensione, punto d'arrivo).
+     * Si passa solo se il cursore era GIÀ sul bordo (così la taskbar in basso resta raggiungibile).
+     * Il punto d'arrivo è in proporzione lungo il bordo comune: va bene anche con risoluzioni diverse.
+     */
+    private fun edgeCross(raw: Offset): Triple<Int, IntSize, Offset>? {
+        val id = displayId ?: return null
+        val l = links ?: return null
+        val maxX = (displaySize.width - 1).coerceAtLeast(1).toFloat()
+        val maxY = (displaySize.height - 1).coerceAtLeast(1).toFloat()
+        val side = when {
+            raw.x < 0f && position.x <= 0f -> ScreenSide.LEFT
+            raw.x > maxX && position.x >= maxX -> ScreenSide.RIGHT
+            raw.y < 0f && position.y <= 0f -> ScreenSide.TOP
+            raw.y > maxY && position.y >= maxY -> ScreenSide.BOTTOM
+            else -> return null
+        }
+        val (nid, size) = l.neighbor(id, side) ?: return null
+        if (size == IntSize.Zero) return null
+        val fx = (position.x / maxX).coerceIn(0f, 1f) * (size.width - 1)
+        val fy = (position.y / maxY).coerceIn(0f, 1f) * (size.height - 1)
+        val p = when (side) {
+            ScreenSide.LEFT -> Offset(size.width - 2f, fy)
+            ScreenSide.RIGHT -> Offset(1f, fy)
+            ScreenSide.TOP -> Offset(fx, size.height - 2f)
+            ScreenSide.BOTTOM -> Offset(fx, 1f)
+        }
+        return Triple(nid, size, p)
+    }
+
+    /** Velocità effettiva: quella di base (per la risoluzione) × quella scelta dall'utente. */
+    private val speed: Float get() = pointerSpeed * DisplaySettings.pointerSpeed
+
+    fun moveBy(delta: Offset) {
+        if (displaySize == IntSize.Zero) return
+        val raw = position + delta * speed
+        val cross = edgeCross(raw)
+        if (cross != null) {
+            jumpTo(cross.first, cross.second, cross.third)
+            return
+        }
+        updatePosition(clamp(raw))
+        backend?.hover(position)
+    }
+
+    fun click() {
+        backend?.tap(position)
+        updatePressed(true)
+        handler.postDelayed({ updatePressed(false) }, 120)
+    }
+
+    /** "Tasto destro": simulato come pressione prolungata. */
+    fun secondaryClick() {
+        backend?.longPress(position)
+        updatePressed(true)
+        handler.postDelayed({ updatePressed(false) }, ViewConfiguration.getLongPressTimeout() + 150L)
+    }
+
+    /** Trascinamento (es. spostare una finestra dalla barra del titolo). */
+    fun beginDrag() {
+        updatePressed(true)
+        backend?.beginDrag(position)
+    }
+
+    fun dragBy(delta: Offset) {
+        val d = delta * speed
+        if (carrying) {
+            // La finestra è già sull'altro schermo: la muoviamo noi insieme al cursore.
+            val before = position
+            updatePosition(clamp(position + d))
+            links?.carryBy(position - before)
+            return
+        }
+        val raw = position + d
+        val cross = edgeCross(raw)
+        val from = displayId
+        if (cross != null && from != null &&
+            links?.carryAcross(from, position, cross.first, cross.third) == true
+        ) {
+            // Il trascinamento sullo schermo di partenza finisce qui; la finestra segue il cursore.
+            backend?.endDrag()
+            carrying = true
+            jumpTo(cross.first, cross.second, cross.third)
+            return
+        }
+        updatePosition(clamp(raw))
+        backend?.dragTo(position)
+    }
+
+    fun endDrag() {
+        if (carrying) {
+            carrying = false
+            links?.endCarry()
+        } else {
+            backend?.endDrag()
+        }
+        updatePressed(false)
+    }
+
+    /** true durante uno scorrimento fatto con la rotella vera (Shizuku) invece che trascinando. */
+    private var wheelScroll = false
+
+    fun beginScroll() {
+        scrollPos = position
+        wheelScroll = backend?.supportsWheel == true
+        if (!wheelScroll) backend?.beginDrag(scrollPos)
+    }
+
+    fun scrollBy(delta: Offset) {
+        if (wheelScroll && backend?.wheel(position, delta * scrollSpeed) == true) return
+        scrollPos = clamp(scrollPos + delta * scrollSpeed)
+        backend?.dragTo(scrollPos)
+    }
+
+    fun endScroll() {
+        if (wheelScroll) wheelScroll = false else backend?.endDrag()
+    }
+
+    private fun updatePosition(p: Offset) {
+        position = p
+        listeners.forEach { it.onCursorMoved(p) }
+    }
+
+    private fun updatePressed(pressed: Boolean) {
+        isPressed = pressed
+        listeners.forEach { it.onPressedChanged(pressed) }
+    }
+
+    private companion object {
+        const val BASE_POINTER_SPEED = 1.8f
+        const val BASE_SCROLL_SPEED = 1.5f
+    }
+
+    private fun clamp(p: Offset) = Offset(
+        p.x.coerceIn(0f, (displaySize.width - 1).coerceAtLeast(0).toFloat()),
+        p.y.coerceIn(0f, (displaySize.height - 1).coerceAtLeast(0).toFloat()),
+    )
+}

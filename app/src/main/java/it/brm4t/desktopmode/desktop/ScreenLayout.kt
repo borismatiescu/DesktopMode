@@ -1,0 +1,147 @@
+package it.brm4t.desktopmode.desktop
+
+import android.content.SharedPreferences
+import android.view.Display
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+
+/** Lato dello schermo 1 a cui è attaccato lo schermo 2. */
+enum class ScreenSide {
+    LEFT, RIGHT, TOP, BOTTOM;
+
+    val opposite: ScreenSide
+        get() = when (this) {
+            LEFT -> RIGHT
+            RIGHT -> LEFT
+            TOP -> BOTTOM
+            BOTTOM -> TOP
+        }
+}
+
+/** Su quale schermo mostrare qualcosa (icone, widget). */
+enum class ScreenChoice { FIRST, SECOND, BOTH }
+
+/**
+ * Disposizione dei monitor in Internal Apps quando ce ne sono due (desktop esteso):
+ * quale è l'1, dove sta il 2, dove si aprono le app, dove stanno icone, widget e taskbar.
+ * Gli schermi sono riconosciuti dal loro uniqueId (non cambia ricollegandoli, il displayId sì).
+ */
+object ScreenLayout {
+    /** uniqueId dello schermo 1 (null = il primo trovato). */
+    var primaryKey by mutableStateOf<String?>(null)
+        private set
+
+    /** Dove sta lo schermo 2 rispetto all'1. */
+    var secondSide by mutableStateOf(ScreenSide.RIGHT)
+        private set
+
+    /** true = le app nuove si aprono sullo schermo del cursore; false = sempre sull'1. */
+    var openOnCursor by mutableStateOf(true)
+        private set
+
+    var iconsOn by mutableStateOf(ScreenChoice.FIRST)
+        private set
+
+    /** Solo FIRST o SECOND: un widget non può essere disegnato su due schermi insieme. */
+    var widgetsOn by mutableStateOf(ScreenChoice.FIRST)
+        private set
+
+    var taskbarOnBoth by mutableStateOf(true)
+        private set
+
+    /** Su quali schermi si vede lo sfondo personalizzato (se c'è). */
+    var wallpaperOn by mutableStateOf(ScreenChoice.BOTH)
+        private set
+
+    /** Ordine delle icone del desktop (id delle app); quelle non elencate seguono nell'ordine di sempre. */
+    var iconOrder by mutableStateOf<List<String>>(emptyList())
+        private set
+
+    private var prefs: SharedPreferences? = null
+
+    fun init(p: SharedPreferences) {
+        if (prefs != null) return
+        prefs = p
+        primaryKey = p.getString(KEY_PRIMARY, null)
+        secondSide = enumOr(p.getString(KEY_SIDE, null), ScreenSide.RIGHT)
+        openOnCursor = p.getBoolean(KEY_OPEN_ON_CURSOR, true)
+        iconsOn = enumOr(p.getString(KEY_ICONS, null), ScreenChoice.FIRST)
+        widgetsOn = enumOr(p.getString(KEY_WIDGETS, null), ScreenChoice.FIRST)
+            .let { if (it == ScreenChoice.BOTH) ScreenChoice.FIRST else it }
+        taskbarOnBoth = p.getBoolean(KEY_TASKBAR_BOTH, true)
+        wallpaperOn = enumOr(p.getString(KEY_WALLPAPER, null), ScreenChoice.BOTH)
+        iconOrder = p.getString(KEY_ICON_ORDER, "").orEmpty().split('\n').filter { it.isNotBlank() }
+    }
+
+    fun updateWallpaperOn(choice: ScreenChoice) {
+        wallpaperOn = choice
+        prefs?.edit()?.putString(KEY_WALLPAPER, choice.name)?.apply()
+    }
+
+    /** [ids] nell'ordine scelto (si chiama con l'elenco completo delle icone visibili). */
+    fun updateIconOrder(ids: List<String>) {
+        iconOrder = ids
+        prefs?.edit()?.putString(KEY_ICON_ORDER, ids.joinToString("\n"))?.apply()
+    }
+
+    /** [items] ordinati come [iconOrder]; i nuovi (es. web app appena create) in fondo. */
+    fun <T> sortedIcons(items: List<T>, id: (T) -> String): List<T> {
+        val pos = iconOrder.withIndex().associate { it.value to it.index }
+        return items.withIndex()
+            .sortedWith(compareBy({ pos[id(it.value)] ?: Int.MAX_VALUE }, { it.index }))
+            .map { it.value }
+    }
+
+    fun setPrimary(key: String) {
+        primaryKey = key
+        prefs?.edit()?.putString(KEY_PRIMARY, key)?.apply()
+    }
+
+    fun updateSecondSide(side: ScreenSide) {
+        secondSide = side
+        prefs?.edit()?.putString(KEY_SIDE, side.name)?.apply()
+    }
+
+    fun updateOpenOnCursor(value: Boolean) {
+        openOnCursor = value
+        prefs?.edit()?.putBoolean(KEY_OPEN_ON_CURSOR, value)?.apply()
+    }
+
+    fun updateIconsOn(choice: ScreenChoice) {
+        iconsOn = choice
+        prefs?.edit()?.putString(KEY_ICONS, choice.name)?.apply()
+    }
+
+    fun updateWidgetsOn(choice: ScreenChoice) {
+        widgetsOn = if (choice == ScreenChoice.BOTH) ScreenChoice.FIRST else choice
+        prefs?.edit()?.putString(KEY_WIDGETS, widgetsOn.name)?.apply()
+    }
+
+    fun updateTaskbarOnBoth(value: Boolean) {
+        taskbarOnBoth = value
+        prefs?.edit()?.putBoolean(KEY_TASKBAR_BOTH, value)?.apply()
+    }
+
+    /**
+     * Identificativo stabile del monitor: uniqueId ("local:<porta>…"), che Android non espone
+     * fra le API pubbliche. Se non è leggibile ripieghiamo su nome + displayId.
+     */
+    fun keyOf(display: Display): String =
+        runCatching { Display::class.java.getMethod("getUniqueId").invoke(display) as? String }
+            .getOrNull()
+            ?.takeIf { it.isNotBlank() }
+            ?: "display:${display.name}:${display.displayId}"
+
+    private inline fun <reified T : Enum<T>> enumOr(name: String?, default: T): T =
+        runCatching { enumValueOf<T>(name ?: "") }.getOrDefault(default)
+
+    private const val KEY_PRIMARY = "screens_primary"
+    private const val KEY_SIDE = "screens_second_side"
+    private const val KEY_OPEN_ON_CURSOR = "screens_open_on_cursor"
+    private const val KEY_ICONS = "screens_icons"
+    private const val KEY_WIDGETS = "screens_widgets"
+    private const val KEY_TASKBAR_BOTH = "screens_taskbar_both"
+    private const val KEY_WALLPAPER = "screens_wallpaper"
+    private const val KEY_ICON_ORDER = "desktop_icon_order"
+}
