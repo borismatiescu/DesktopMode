@@ -253,6 +253,8 @@ fun PresentationDesktop(
                         APP_TERMINAL -> TerminalApp(w, controller)
                         APP_WEBAPP_EDIT -> WebAppEditorApp(w, controller)
                         APP_MINIAPP -> MiniAppInstallerApp(w, controller)
+                        APP_PDF -> PdfViewerApp(w)
+                        APP_ARCHIVE -> ArchiveApp(w, controller)
                         // Web app: FireBrowser senza schede né barra degli indirizzi.
                         else -> if (w.state is FireState) FireBrowserApp(w, controller)
                     }

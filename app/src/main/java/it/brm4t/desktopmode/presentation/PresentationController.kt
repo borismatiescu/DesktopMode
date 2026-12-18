@@ -41,6 +41,8 @@ const val APP_SCREENS = "screens"
 const val APP_INSTALLER = "installer"
 const val APP_TASKS = "tasks"
 const val APP_TERMINAL = "terminal"
+const val APP_PDF = "pdf"
+const val APP_ARCHIVE = "archive"
 
 /**
  * Una finestra di app interna sulla Presentazione. Coordinate in pixel dell'area desktop.
@@ -234,6 +236,8 @@ class PresentationController(private val context: Context) : PresentationHost, S
         internalApp(APP_INSTALLER, "Installa app", R.drawable.ic_app_files),
         internalApp(APP_WEBAPP_EDIT, "Web app", R.drawable.ic_app_firebrowser),
         internalApp(APP_MINIAPP, "Mini-app", R.drawable.ic_app_firebrowser),
+        internalApp(APP_PDF, "PDF", R.drawable.ic_app_files),
+        internalApp(APP_ARCHIVE, "Archivio", R.drawable.ic_app_files),
     )
 
     fun appLabel(appId: String): String =
@@ -289,7 +293,7 @@ class PresentationController(private val context: Context) : PresentationHost, S
         // Si apre a schermo intero; □ la riduce alla dimensione sopra.
         // Si apre a schermo intero, tranne le impostazioni degli schermi (piccole, centrate).
         val small = appId == APP_SCREENS || appId == APP_INSTALLER || appId == APP_TASKS || appId == APP_WEBAPP_EDIT ||
-            appId == APP_MINIAPP
+            appId == APP_MINIAPP || appId == APP_ARCHIVE
         w.maximized = !small
         if (small && area != IntSize.Zero) {
             w.width = (area.width * (if (appId == APP_INSTALLER) 0.35f else 0.5f)).coerceAtLeast(700f).coerceAtMost(area.width.toFloat())
@@ -404,6 +408,8 @@ class PresentationController(private val context: Context) : PresentationHost, S
             FileKind.MEDIA -> open(APP_MEDIA, MediaState(file))
             FileKind.APK -> open(APP_INSTALLER, InstallerState(file))
             FileKind.HTML -> open(APP_MINIAPP, MiniAppInstallState(file))
+            FileKind.PDF -> open(APP_PDF, PdfState(file))
+            FileKind.ZIP -> open(APP_ARCHIVE, ArchiveState(file))
             FileKind.TEXT, FileKind.OTHER -> open(APP_NOTES, NotesState(file))
         }
     }
@@ -989,6 +995,7 @@ class PresentationController(private val context: Context) : PresentationHost, S
                     game != null && game.handleBack() -> Unit
                     media != null && media.fullscreen -> media.fullscreen = false
                     files != null && files.canGoUp() -> files.goUp()
+                    (w.state as? ArchiveState)?.folder?.isNotEmpty() == true -> (w.state as ArchiveState).goUp()
                     else -> minimize(w)
                 }
             }
@@ -1104,6 +1111,7 @@ class PresentationController(private val context: Context) : PresentationHost, S
                 true
             }
             is ImageState -> s.zoomStep(direction)
+            is PdfState -> s.zoomStep(direction)
             else -> false
         }
     }
@@ -1204,6 +1212,8 @@ class PresentationController(private val context: Context) : PresentationHost, S
                 is FilesState -> o.put("dir", s.dir.absolutePath)
                 is ImageState -> o.put("file", s.current.absolutePath)
                 is MediaState -> o.put("file", s.file.absolutePath).put("position", s.resumeMs)
+                is PdfState -> o.put("file", s.file.absolutePath).put("page", s.page).put("zoom", s.zoom.toDouble())
+                is ArchiveState -> o.put("file", s.file.absolutePath).put("folder", s.folder)
                 // Tondino: la partita in corso (le partite durano vari giorni di gioco).
                 is TondinoGame -> s.toJson()?.let { o.put("game", it) }
             }
@@ -1261,6 +1271,19 @@ class PresentationController(private val context: Context) : PresentationHost, S
                             resumeMs = o.optInt("position", 0)
                             resumePlaying = false
                         }
+                    }
+                    APP_PDF -> {
+                        val f = o.optString("file").takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.isFile }
+                            ?: continue
+                        PdfState(f).apply {
+                            page = o.optInt("page", 0)
+                            zoom = o.optDouble("zoom", 1.0).toFloat()
+                        }
+                    }
+                    APP_ARCHIVE -> {
+                        val f = o.optString("file").takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.isFile }
+                            ?: continue
+                        ArchiveState(f).apply { folder = o.optString("folder") }
                     }
                     // Web app: si riapre com'era (se nel frattempo non è stata eliminata).
                     else -> {

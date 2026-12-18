@@ -12,6 +12,9 @@ import android.provider.Settings
 import android.view.Display
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -58,7 +61,7 @@ import java.util.Date
 
 /** Tipo di file → app interna che lo apre. */
 enum class FileKind {
-    IMAGE, MEDIA, TEXT, APK, HTML, OTHER;
+    IMAGE, MEDIA, TEXT, APK, HTML, PDF, ZIP, OTHER;
 
     companion object {
         private val IMAGE_EXT = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif", "avif")
@@ -78,6 +81,8 @@ enum class FileKind {
             "apk" -> APK
             // Pagine HTML (es. artefatti di Claude): installabili come mini-app.
             "html", "htm" -> HTML
+            "pdf" -> PDF
+            "zip" -> ZIP
             else -> OTHER
         }
     }
@@ -89,6 +94,8 @@ class FilesState {
     var dir by mutableStateOf(root)
     /** Radice dell'unità in cui si sta navigando: memoria del telefono o chiavetta USB. */
     var volumeRoot by mutableStateOf(root)
+    /** Cambia quando i file della cartella cambiano (compressione, estrazione): si rilegge. */
+    var version by mutableStateOf(0)
 
     init {
         // Ordinamento scelto l'ultima volta.
@@ -269,7 +276,7 @@ fun FilesApp(window: InternalWindow, controller: PresentationController) {
         val sortKey = DesktopSession.filesSort
         val sortDesc = DesktopSession.filesSortDesc
         var entries by remember(state.dir) { mutableStateOf<List<File>?>(null) }
-        LaunchedEffect(state.dir, sortKey, sortDesc) {
+        LaunchedEffect(state.dir, sortKey, sortDesc, state.version) {
             entries = withContext(Dispatchers.IO) {
                 val files = state.dir.listFiles()?.filterNot { it.isHidden }.orEmpty()
                 val byName = compareBy<File> { it.name.lowercase() }
@@ -287,26 +294,70 @@ fun FilesApp(window: InternalWindow, controller: PresentationController) {
             }
         }
         val list = entries
-        when {
-            list == null -> Text("Caricamento…", color = Muted, modifier = Modifier.padding(16.dp))
-            list.isEmpty() -> Text("Cartella vuota", color = Muted, modifier = Modifier.padding(16.dp))
-            else -> LazyColumn(Modifier.fillMaxSize()) {
-                items(list, key = { it.absolutePath }) { f ->
-                    FileRow(f) {
-                        if (f.isDirectory) state.dir = f else controller.openFile(f)
+        // Menu del tasto destro (pressione lunga) su un file: comprimere, estrarre.
+        var menu by remember { mutableStateOf<Pair<File, androidx.compose.ui.geometry.Offset>?>(null) }
+        var listOrigin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+        fun runZip(label: String, work: suspend () -> String) {
+            usbMessage = label
+            scope.launch {
+                usbMessage = work()
+                state.version++
+            }
+        }
+        Box(
+            Modifier
+                .fillMaxSize()
+                .onGloballyPositioned { listOrigin = it.positionInRoot() },
+        ) {
+            when {
+                list == null -> Text("Caricamento…", color = Muted, modifier = Modifier.padding(16.dp))
+                list.isEmpty() -> Text("Cartella vuota", color = Muted, modifier = Modifier.padding(16.dp))
+                else -> LazyColumn(Modifier.fillMaxSize()) {
+                    items(list, key = { it.absolutePath }) { f ->
+                        FileRow(
+                            f,
+                            onLongClick = { anchor -> menu = f to (anchor - listOrigin) },
+                        ) {
+                            if (f.isDirectory) state.dir = f else controller.openFile(f)
+                        }
                     }
                 }
             }
+            it.brm4t.desktopmode.ui.ContextMenuLayer(
+                anchor = menu?.second,
+                actions = menu?.first?.let { f ->
+                    buildList {
+                        add(it.brm4t.desktopmode.ui.MenuAction("Apri") {
+                            if (f.isDirectory) state.dir = f else controller.openFile(f)
+                        })
+                        if (FileKind.of(f) == FileKind.ZIP && !f.isDirectory) {
+                            add(it.brm4t.desktopmode.ui.MenuAction("Estrai qui") {
+                                runZip("Estrazione di ${f.name}…") { Zips.extractWithMessage(f).second }
+                            })
+                        }
+                        add(it.brm4t.desktopmode.ui.MenuAction("Comprimi in .zip") {
+                            runZip("Compressione di ${f.name}…") { Zips.compressWithMessage(f) }
+                        })
+                    }
+                }.orEmpty(),
+                onDismiss = { menu = null },
+            )
         }
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun FileRow(file: File, onClick: () -> Unit) {
+private fun FileRow(file: File, onLongClick: (androidx.compose.ui.geometry.Offset) -> Unit, onClick: () -> Unit) {
+    var origin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .onGloballyPositioned { origin = it.positionInRoot() }
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = { onLongClick(origin + androidx.compose.ui.geometry.Offset(160f, 36f)) },
+            )
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -318,6 +369,8 @@ private fun FileRow(file: File, onClick: () -> Unit) {
                 FileKind.TEXT -> "📝"
                 FileKind.APK -> "📦"
                 FileKind.HTML -> "🌐"
+                FileKind.PDF -> "📕"
+                FileKind.ZIP -> "🗜"
                 FileKind.OTHER -> "📄"
             }
         }
@@ -331,7 +384,7 @@ private fun FileRow(file: File, onClick: () -> Unit) {
             modifier = Modifier.weight(1f),
         )
         if (!file.isDirectory) {
-            Text(formatSize(file.length()), color = Muted, fontSize = 11.sp, modifier = Modifier.width(80.dp), textAlign = TextAlign.End)
+            Text(formatFileSize(file.length()), color = Muted, fontSize = 11.sp, modifier = Modifier.width(80.dp), textAlign = TextAlign.End)
         }
         Text(
             DateFormat.getDateInstance(DateFormat.SHORT).format(Date(file.lastModified())),
@@ -356,7 +409,7 @@ fun ToolButton(label: String, enabled: Boolean = true, onClick: () -> Unit) {
     }
 }
 
-private fun formatSize(bytes: Long): String = when {
+internal fun formatFileSize(bytes: Long): String = when {
     bytes < 1024 -> "$bytes B"
     bytes < 1024 * 1024 -> "${bytes / 1024} KB"
     bytes < 1024L * 1024 * 1024 -> String.format("%.1f MB", bytes / 1024f / 1024f)
