@@ -311,6 +311,7 @@ internal class DirectInputView(context: Context) : View(context) {
     }
 
     fun unbind() {
+        connection = null
         it.brm4t.desktopmode.desktop.DesktopSession.mouse.detach(this)
         removeCallbacks(forceShowRunnable)
         imm.hideSoftInputFromWindow(windowToken, 0)
@@ -319,7 +320,44 @@ internal class DirectInputView(context: Context) : View(context) {
 
     override fun onCheckIsTextEditor() = true
 
-    override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection {
+    /** Ultima connessione data alla tastiera: i tasti fisici passano dalla sua stessa logica. */
+    private var connection: InputConnection? = null
+
+    // --- Tastiera fisica (Bluetooth/USB) ---
+    // Le lettere di solito le traduce la tastiera di Android (commitText), ma Invio, frecce,
+    // Canc, Tab e le scorciatoie Ctrl arrivano qui alla vista: senza questi metodi andavano persi.
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean =
+        physicalKey(event) || super.onKeyDown(keyCode, event)
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean =
+        physicalKey(event) || super.onKeyUp(keyCode, event)
+
+    private fun physicalKey(event: KeyEvent): Boolean {
+        val t = target ?: return false
+        // Indietro, volume, multimediali e tasti del controller restano al sistema / al pad.
+        if (event.isSystem || KeyEvent.isGamepadButton(event.keyCode)) return false
+        // Campo della pagina web: il tasto va intero (con i modificatori) al browser.
+        if (t.hardwareKey(event)) return true
+        if (event.action != KeyEvent.ACTION_DOWN) return true
+        when (event.keyCode) {
+            // Esc: chiude la tastiera (annulla la modifica in corso, es. barra indirizzi).
+            KeyEvent.KEYCODE_ESCAPE -> {
+                onClose()
+                return true
+            }
+            // Tab in un campo su una riga non deve diventare un carattere.
+            KeyEvent.KEYCODE_TAB -> if (!t.multiline) return true
+        }
+        val ic = connection ?: return false
+        ic.sendKeyEvent(event)
+        return true
+    }
+
+    override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection =
+        createConnection(outAttrs).also { connection = it }
+
+    private fun createConnection(outAttrs: EditorInfo): InputConnection {
         val t = target
         val multiline = t?.multiline == true
         outAttrs.imeOptions = (if (multiline) EditorInfo.IME_FLAG_NO_ENTER_ACTION else EditorInfo.IME_ACTION_GO) or

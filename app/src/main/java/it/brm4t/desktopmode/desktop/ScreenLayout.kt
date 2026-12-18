@@ -58,6 +58,10 @@ object ScreenLayout {
     var iconOrder by mutableStateOf<List<String>>(emptyList())
         private set
 
+    /** Popup delle notifiche in arrivo (in basso a destra, 3 s). false = "Non disturbare". */
+    var notificationPopups by mutableStateOf(true)
+        private set
+
     private var prefs: SharedPreferences? = null
 
     fun init(p: SharedPreferences) {
@@ -72,6 +76,13 @@ object ScreenLayout {
         taskbarOnBoth = p.getBoolean(KEY_TASKBAR_BOTH, true)
         wallpaperOn = enumOr(p.getString(KEY_WALLPAPER, null), ScreenChoice.BOTH)
         iconOrder = p.getString(KEY_ICON_ORDER, "").orEmpty().split('\n').filter { it.isNotBlank() }
+        notificationPopups = p.getBoolean(KEY_POPUPS, true)
+    }
+
+    fun updateNotificationPopups(value: Boolean) {
+        notificationPopups = value
+        if (!value) DesktopSession.notificationPopup = null
+        prefs?.edit()?.putBoolean(KEY_POPUPS, value)?.apply()
     }
 
     fun updateWallpaperOn(choice: ScreenChoice) {
@@ -144,4 +155,5 @@ object ScreenLayout {
     private const val KEY_TASKBAR_BOTH = "screens_taskbar_both"
     private const val KEY_WALLPAPER = "screens_wallpaper"
     private const val KEY_ICON_ORDER = "desktop_icon_order"
+    private const val KEY_POPUPS = "desktop_notification_popups"
 }

@@ -71,12 +71,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import it.brm4t.desktopmode.R
 import it.brm4t.desktopmode.desktop.CastMode
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.combinedClickable
 import it.brm4t.desktopmode.desktop.CursorController
 import it.brm4t.desktopmode.desktop.DesktopSession
 import it.brm4t.desktopmode.desktop.OpenWindow
 import it.brm4t.desktopmode.desktop.PresentationHost
 import it.brm4t.desktopmode.desktop.SystemControl
 import it.brm4t.desktopmode.desktop.TextTarget
+import it.brm4t.desktopmode.desktop.ZoomShortcuts
 import it.brm4t.desktopmode.presentation.PresentationController
 import kotlin.math.abs
 import kotlin.math.max
@@ -350,8 +353,8 @@ fun TrackpadScreen(
                                         }
                                     },
                                     onClickFeedback = { hostView.lightTick() },
-                                    // Pinch: zoom a scatti della pagina del browser o della foto in primo piano.
-                                    onPinch = presentation?.let { p -> { dir -> p.zoom(dir) } },
+                                    // Pinch: zoom continuo della pagina del browser o della foto in primo piano.
+                                    pinch = presentation,
                                 ),
                         )
                         Text(
@@ -578,11 +581,12 @@ private fun UnlockSlider(onUnlock: () -> Unit) {
 
 /**
  * Tasti multimediali: −10 s, play/pausa, +10 s (browser o Lettore interno, altrimenti
- * brano precedente/successivo dell'app musicale), volume e muto del telefono.
+ * brano precedente/successivo dell'app musicale), volume e muto del telefono, scelta dell'uscita audio.
  * [dim] = colori spenti per lo schermo bloccato.
  */
 @Composable
 internal fun MediaKeysBar(onAction: (MediaAction) -> Unit, dim: Boolean) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val bg = if (dim) Color(0xFF0E0F12) else Color(0xFF1C1E24)
     val fg = if (dim) Color(0xFF6A6E78) else Color(0xFFD5D8DE)
     Row(
@@ -609,6 +613,18 @@ internal fun MediaKeysBar(onAction: (MediaAction) -> Unit, dim: Boolean) {
                 Text(label, color = fg, fontSize = 13.sp, maxLines = 1)
             }
         }
+        // Uscita audio: apre il selettore di Android (altoparlante, cuffie, monitor...).
+        Box(
+            Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(12.dp))
+                .background(bg)
+                .clickable { it.brm4t.desktopmode.desktop.AudioOutput.showPicker(context) },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("Uscita", color = fg, fontSize = 13.sp, maxLines = 1)
+        }
     }
 }
 
@@ -626,7 +642,11 @@ internal fun ModeRow(
     onModeChange: (CastMode) -> Unit,
     thirdIsPhone: Boolean,
     onThird: () -> Unit,
+    /** false dove la pallina "Simula" c'è già (accanto a Trasmetti). */
+    showSimulate: Boolean = true,
 ) {
+    // Schermo simulato acceso: qui la pallina per spegnerlo (la pagina con Trasmetti non si vede più).
+    val simulating = showSimulate && it.brm4t.desktopmode.desktop.SimulatedDisplay.rememberIsOn()
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
@@ -660,9 +680,60 @@ internal fun ModeRow(
             ) {
                 Text("↻", color = Color.White, fontSize = 18.sp)
             }
+            if (simulating) SimulateBall(size = 40.dp)
         }
         if (appsUnavailable) {
             Text("Questo schermo non accetta app esterne: uso Internal Apps.", color = Color(0xFF8A8F99), fontSize = 12.sp)
+        }
+    }
+}
+
+/**
+ * Pallina "Simula": schermo simulato di Android (Opzioni sviluppatore → Simula display secondari),
+ * per provare il desktop senza TV. Tocco = acceso/spento (con l'ultima scelta, di serie 1080p);
+ * pressione lunga = menu con risoluzioni, schermo protetto e due schermi. Azzurra = accesa.
+ */
+@Composable
+internal fun SimulateBall(size: androidx.compose.ui.unit.Dp) {
+    val sim = it.brm4t.desktopmode.desktop.SimulatedDisplay
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val current = sim.rememberCurrent()
+    val on = current != null
+    var menuOpen by remember { mutableStateOf(false) }
+    Box {
+        Box(
+            Modifier
+                .size(size)
+                .clip(CircleShape)
+                .background(if (on) Color(0xFF3D7BE0) else Color(0xFF1C1E24))
+                .combinedClickable(
+                    onClick = { scope.launch { sim.toggle(context) } },
+                    onLongClick = { menuOpen = true },
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("Simula", color = if (on) Color.White else Color(0xFFD5D8DE), fontSize = 10.sp, maxLines = 1)
+        }
+        androidx.compose.material3.DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            sim.presets.forEach { preset ->
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text((if (preset.value == current) "✓  " else "     ") + preset.label) },
+                    onClick = {
+                        menuOpen = false
+                        scope.launch { sim.apply(context, preset.value) }
+                    },
+                )
+            }
+            if (on) {
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text("     Spegni") },
+                    onClick = {
+                        menuOpen = false
+                        scope.launch { sim.apply(context, null) }
+                    },
+                )
+            }
         }
     }
 }
@@ -819,26 +890,26 @@ enum class ThreeFingerSwipe { UP, DOWN, LEFT, RIGHT }
 /**
  * Gesture del trackpad. [onThreeFingerSwipe] = scorrimento con tre dita (null = disattivato);
  * [onClickFeedback] = vibrazione leggera a ogni clic e all'inizio di un trascinamento;
- * [onPinch] = due dita che si allargano (+1) o si stringono (-1), uno scatto alla volta (null = disattivato).
+ * [pinch] = due dita che si allargano o si stringono: zoom continuo della finestra in primo piano
+ * (null = disattivato).
  */
 fun Modifier.trackpadGestures(
     cursor: CursorController,
     onThreeFingerSwipe: ((ThreeFingerSwipe) -> Unit)? = null,
     onClickFeedback: () -> Unit = {},
-    onPinch: ((Int) -> Unit)? = null,
+    pinch: PresentationHost? = null,
 ): Modifier = composed {
     // Callback aggiornate senza riavviare il riconoscimento (che interromperebbe un gesto in corso).
     val swipeCallback = androidx.compose.runtime.rememberUpdatedState(onThreeFingerSwipe)
     val feedbackCallback = androidx.compose.runtime.rememberUpdatedState(onClickFeedback)
-    val pinchCallback = androidx.compose.runtime.rememberUpdatedState(onPinch)
+    val pinchCallback = androidx.compose.runtime.rememberUpdatedState(pinch)
     pointerInput(cursor) {
         trackpadLoop(cursor, { swipeCallback.value }, { feedbackCallback.value() }, { pinchCallback.value })
     }
 }
 
-/** Pinch: variazione della distanza fra le dita per riconoscerlo (prima che parta lo scroll) e per ogni scatto. */
+/** Pinch: variazione della distanza fra le dita per riconoscerlo (prima che parta lo scroll). */
 private const val PINCH_START_RATIO = 0.15f
-private const val PINCH_STEP_RATIO = 1.25f
 
 /**
  * Guadagno del puntatore in base alla velocità del dito (dp/ms): ~0.6 lento (precisione),
@@ -850,7 +921,7 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.trackpad
     cursor: CursorController,
     swipeHandler: () -> ((ThreeFingerSwipe) -> Unit)?,
     onClickFeedback: () -> Unit,
-    pinchHandler: () -> ((Int) -> Unit)?,
+    pinchHandler: () -> PresentationHost?,
 ) {
     var lastTapUp = 0L
     val swipeThreshold = 48.dp.toPx()
@@ -868,13 +939,20 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.trackpad
         var threeFingerSum = Offset.Zero
         /** Velocità del dito (dp/ms, smussata) per l'accelerazione del puntatore. */
         var speed = 0f
-        /** Pinch: coppia di dita seguita, distanza iniziale e distanza all'ultimo scatto. */
+        /** Pinch: coppia di dita seguita, distanza iniziale e distanza quando lo zoom è partito. */
         var pinching = false
         var pinchPair: Pair<androidx.compose.ui.input.pointer.PointerId, androidx.compose.ui.input.pointer.PointerId>? = null
         var pinchStart = 0f
-        var pinchLast = 0f
+        var pinchBase = 0f
+        /** La finestra in primo piano ha accettato il pinch (altrimenti il gesto non fa niente). */
+        var pinchActive = false
+        var pinchHost: PresentationHost? = null
         /** Quanto è cambiata la distanza fra le dita: se supera lo spostamento, non è uno scroll. */
         var pinchSpread = 0f
+        /** Scorrimento a due dita con Ctrl premuto sulla tastiera fisica = zoom a scatti (Ctrl + rotella). */
+        var ctrlZoom = false
+        var ctrlZoomSum = 0f
+        val ctrlZoomStep = 40.dp.toPx()
 
         while (true) {
             val event = awaitPointerEvent()
@@ -892,26 +970,19 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.trackpad
                 if (pair != pinchPair) {
                     pinchPair = pair
                     pinchStart = dist
-                    pinchLast = dist
                     pinchSpread = 0f
                 } else if (!pinching && pinchStart > 0f &&
                     abs(dist - pinchStart) > max(pinchStart * PINCH_START_RATIO, viewConfiguration.touchSlop * 2)
                 ) {
                     pinching = true
-                    pinchLast = pinchStart
+                    // Si parte da qui: niente salto per la soglia appena superata.
+                    pinchBase = dist
+                    pinchActive = onPinch.pinchBegin()
+                    pinchHost = onPinch.takeIf { pinchActive }
+                    if (pinchActive) onClickFeedback()
                 }
                 if (pair == pinchPair) pinchSpread = abs(dist - pinchStart)
-                if (pinching && pinchLast > 0f) {
-                    if (dist >= pinchLast * PINCH_STEP_RATIO) {
-                        pinchLast = dist
-                        onClickFeedback()
-                        onPinch(1)
-                    } else if (dist <= pinchLast / PINCH_STEP_RATIO) {
-                        pinchLast = dist
-                        onClickFeedback()
-                        onPinch(-1)
-                    }
-                }
+                if (pinchActive && pinchBase > 0f && pair == pinchPair) pinchHost?.pinchUpdate(dist / pinchBase)
             }
 
             val moving = pressed.filter { it.previousPressed }
@@ -931,9 +1002,21 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.trackpad
                     val maybePinch = onPinch != null && pressed.size == 2 && pinchSpread >= travelled
                     if (!scrolling && travelled > viewConfiguration.touchSlop && !maybePinch) {
                         scrolling = true
-                        cursor.beginScroll()
+                        ctrlZoom = onPinch != null && ZoomShortcuts.ctrlHeld
+                        if (!ctrlZoom) cursor.beginScroll()
                     }
-                    if (scrolling) cursor.scrollBy(delta)
+                    if (scrolling && ctrlZoom) {
+                        // Dita verso l'alto = rotella in su = ingrandisce.
+                        ctrlZoomSum -= delta.y
+                        while (abs(ctrlZoomSum) >= ctrlZoomStep) {
+                            val dir = if (ctrlZoomSum > 0f) 1 else -1
+                            ctrlZoomSum -= dir * ctrlZoomStep
+                            onClickFeedback()
+                            ZoomShortcuts.wheel(dir, ctrl = true)
+                        }
+                    } else if (scrolling) {
+                        cursor.scrollBy(delta)
+                    }
                 } else if (!scrolling && maxPointers == 1) {
                     if (dragArmed && !dragging && travelled > viewConfiguration.touchSlop) {
                         dragging = true
@@ -957,8 +1040,8 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.trackpad
                 cursor.endDrag()
                 lastTapUp = 0L
             }
-            scrolling -> cursor.endScroll()
-            pinching -> Unit
+            scrolling -> if (!ctrlZoom) cursor.endScroll()
+            pinching -> if (pinchActive) pinchHost?.pinchEnd()
             threeFinger -> {
                 val s = threeFingerSum
                 if (max(abs(s.x), abs(s.y)) >= swipeThreshold) {

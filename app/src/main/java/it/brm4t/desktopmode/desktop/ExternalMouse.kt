@@ -204,10 +204,13 @@ class ExternalMouse(private val cursor: CursorController) : InputManager.InputDe
 
         when (e.actionMasked) {
             MotionEvent.ACTION_MOVE, MotionEvent.ACTION_HOVER_MOVE -> move(e)
-            MotionEvent.ACTION_SCROLL -> wheel(
-                e.getAxisValue(MotionEvent.AXIS_VSCROLL),
-                e.getAxisValue(MotionEvent.AXIS_HSCROLL),
-            )
+            MotionEvent.ACTION_SCROLL -> {
+                val v = e.getAxisValue(MotionEvent.AXIS_VSCROLL)
+                // Ctrl + rotella: zoom (rotella in su = ingrandisce), come sul PC.
+                val ctrl = (e.metaState and android.view.KeyEvent.META_CTRL_ON) != 0 || ZoomShortcuts.ctrlHeld
+                val steps = if (v > 0f) 1 else if (v < 0f) -1 else 0
+                if (!ZoomShortcuts.wheel(steps, ctrl)) wheel(v, e.getAxisValue(MotionEvent.AXIS_HSCROLL))
+            }
         }
 
         if (released and MotionEvent.BUTTON_PRIMARY != 0 && leftDown) {

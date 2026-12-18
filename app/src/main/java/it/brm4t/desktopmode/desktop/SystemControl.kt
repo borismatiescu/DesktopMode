@@ -78,6 +78,13 @@ interface TextTarget {
 
     /** Sposta il cursore di un carattere (frecce). */
     fun moveCursor(forward: Boolean) {}
+
+    /**
+     * Tasto di una tastiera fisica (es. Bluetooth) che la tastiera di Android non ha gestito
+     * (Invio, frecce, Tab, scorciatoie Ctrl...). true = consegnato così com'è al campo,
+     * con i suoi modificatori; false = lo traduce la tastiera diretta.
+     */
+    fun hardwareKey(event: android.view.KeyEvent): Boolean = false
 }
 
 /** Azioni di sistema disponibili quando il servizio di accessibilità è attivo. */

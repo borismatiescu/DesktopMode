@@ -47,19 +47,25 @@ object DesktopWallpaper {
         }
     }
 
-    /** Usa [source] (una foto) come sfondo. */
-    fun set(context: Context, source: File) {
+    /**
+     * Usa [source] (una foto) come sfondo; [crop] = parte scelta in frazioni della foto (0..1),
+     * null = foto intera (poi ritagliata al centro dallo schermo).
+     */
+    fun set(context: Context, source: File, crop: android.graphics.RectF? = null) {
         val app = context.applicationContext
         scope.launch {
             val result = runCatching {
-                val bmp = ImageDecoder.decodeBitmap(ImageDecoder.createSource(source)) { decoder, info, _ ->
+                val full = ImageDecoder.decodeBitmap(ImageDecoder.createSource(source)) { decoder, info, _ ->
                     decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                    // Col ritaglio si decodifica più grande: la parte scelta resta nitida.
+                    val limit = if (crop != null) MAX_SIDE * 2 else MAX_SIDE
                     val max = maxOf(info.size.width, info.size.height)
-                    if (max > MAX_SIDE) {
-                        val scale = MAX_SIDE.toFloat() / max
+                    if (max > limit) {
+                        val scale = limit.toFloat() / max
                         decoder.setTargetSize((info.size.width * scale).toInt(), (info.size.height * scale).toInt())
                     }
                 }
+                val bmp = if (crop == null) full else cropAndFit(full, crop)
                 val out = file(app)
                 val tmp = File(out.parentFile, "$FILE_NAME.tmp")
                 tmp.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }
@@ -78,6 +84,21 @@ object DesktopWallpaper {
                 ).show()
             }
         }
+    }
+
+    /** Ritaglia la parte [crop] (frazioni 0..1) e la riduce al massimo a [MAX_SIDE] px. */
+    private fun cropAndFit(full: Bitmap, crop: android.graphics.RectF): Bitmap {
+        val x = (crop.left * full.width).toInt().coerceIn(0, full.width - 1)
+        val y = (crop.top * full.height).toInt().coerceIn(0, full.height - 1)
+        val w = (crop.width() * full.width).toInt().coerceIn(1, full.width - x)
+        val h = (crop.height() * full.height).toInt().coerceIn(1, full.height - y)
+        var out = Bitmap.createBitmap(full, x, y, w, h)
+        val max = maxOf(w, h)
+        if (max > MAX_SIDE) {
+            val scale = MAX_SIDE.toFloat() / max
+            out = Bitmap.createScaledBitmap(out, (w * scale).toInt().coerceAtLeast(1), (h * scale).toInt().coerceAtLeast(1), true)
+        }
+        return out
     }
 
     /** Torna allo sfondo nero. */

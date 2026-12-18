@@ -80,7 +80,37 @@ class DesktopNotificationListener : NotificationListenerService() {
         super.onListenerDisconnected()
     }
 
-    override fun onNotificationPosted(sbn: StatusBarNotification?) = refreshNotifications()
+    override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        refreshNotifications()
+        if (sbn != null && shouldPopup(sbn)) {
+            DesktopSession.notifications.firstOrNull { it.key == sbn.key }?.let(DesktopSession::showNotificationPopup)
+        }
+    }
+
+    /** Ultima volta che ogni notifica ha fatto il popup (gli aggiornamenti "silenziosi" non lo rifanno). */
+    private val popped = mutableMapOf<String, Long>()
+
+    /**
+     * Popup solo per notifiche che sul telefono avvisano davvero (importanza normale o alta),
+     * non per quelle in corso (download, navigatore) né per gli aggiornamenti "avvisa una volta".
+     */
+    private fun shouldPopup(sbn: StatusBarNotification): Boolean {
+        if (!shouldShow(sbn)) return false
+        val n = sbn.notification
+        if (n.flags and Notification.FLAG_ONGOING_EVENT != 0) return false
+        val seen = popped[sbn.key]
+        if (seen != null && n.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0) return false
+        if (seen == sbn.postTime) return false
+        val ranking = Ranking()
+        val alerting = runCatching {
+            currentRanking.getRanking(sbn.key, ranking) &&
+                ranking.importance >= android.app.NotificationManager.IMPORTANCE_DEFAULT
+        }.getOrDefault(true)
+        if (!alerting) return false
+        popped[sbn.key] = sbn.postTime
+        if (popped.size > 200) popped.keys.take(100).forEach(popped::remove)
+        return true
+    }
     override fun onNotificationRemoved(sbn: StatusBarNotification?) = refreshNotifications()
 
     // --- Notifiche ---
@@ -100,7 +130,8 @@ class DesktopNotificationListener : NotificationListenerService() {
 
     private fun shouldShow(sbn: StatusBarNotification): Boolean {
         val n = sbn.notification
-        if (sbn.packageName == packageName) return false
+        // Le nostre notifiche no (download, siti: hanno già il loro posto), tranne quella di prova.
+        if (sbn.packageName == packageName && n.channelId != it.brm4t.desktopmode.presentation.TestNotification.CHANNEL) return false
         if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return false
         // La musica va in "Ora in riproduzione", non nella lista.
         if (n.extras.containsKey(Notification.EXTRA_MEDIA_SESSION)) return false

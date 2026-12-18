@@ -60,6 +60,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import it.brm4t.desktopmode.ui.DesktopShell
 import it.brm4t.desktopmode.ui.NotificationPanel
+import it.brm4t.desktopmode.ui.NotificationPopupCard
 import it.brm4t.desktopmode.ui.NotificationReply
 import it.brm4t.desktopmode.ui.NowPlayingMini
 import it.brm4t.desktopmode.ui.TASKBAR_HEIGHT_DP
@@ -69,6 +70,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 
 private const val EDGE_PX = 4
+
+/** Durata del popup di una notifica nuova (senza cursore sopra). */
+private const val NOTIFICATION_POPUP_MS = 3_000L
 
 /**
  * Plancia della modalità Presentazione: funziona su qualsiasi schermo esterno
@@ -411,6 +415,58 @@ fun PresentationDesktop(
                         .background(Color.White.copy(alpha = 0.45f)),
                 )
             }
+        }
+
+        // Popup della notifica appena arrivata (come in Windows): in basso a destra sul monitor dove
+        // sta il cursore, in alto sul telefono. Sparisce dopo 3 s, ma non col cursore sopra o mentre
+        // si risponde. La ✕ chiude solo il popup: la notifica resta nel pannello.
+        val popup = DesktopSession.notificationPopup
+        if (popup != null && !notificationsHere && (!multi || cursorOn(cursor, displayId))) {
+            val replying = controller.replyingTo?.first?.key == popup.key
+            var hovered by remember(popup) { mutableStateOf(false) }
+            LaunchedEffect(popup, hovered, replying) {
+                if (hovered || replying) return@LaunchedEffect
+                delay(NOTIFICATION_POPUP_MS)
+                if (DesktopSession.notificationPopup === popup) DesktopSession.notificationPopup = null
+            }
+            NotificationPopupCard(
+                n = popup,
+                app = (DesktopSession.apps + controller.apps).firstOrNull { it.packageName == popup.packageName },
+                onOpen = {
+                    DesktopSession.notificationPopup = null
+                    if (FireWebNotifications.isWebKey(popup.key)) FireWebNotifications.click(popup.key) else openOnPhone(popup, controller)
+                },
+                onClose = {
+                    if (replying) controller.cancelReply()
+                    DesktopSession.notificationPopup = null
+                },
+                reply = NotificationReply(
+                    replyingKey = controller.replyingTo?.first?.key,
+                    text = controller.replyText,
+                    onAction = controller::notificationAction,
+                    onEdit = controller::editReply,
+                    onSend = { if (controller.sendReply()) DesktopSession.notificationPopup = null },
+                    onCancel = controller::cancelReply,
+                ),
+                modifier = Modifier
+                    .align(if (touchMode) Alignment.TopCenter else Alignment.BottomEnd)
+                    .padding(
+                        top = 12.dp,
+                        end = 12.dp,
+                        start = 12.dp,
+                        bottom = (TASKBAR_HEIGHT_DP + 12).dp,
+                    )
+                    .pointerInput(popup) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                when (awaitPointerEvent().type) {
+                                    PointerEventType.Enter -> hovered = true
+                                    PointerEventType.Exit -> hovered = false
+                                }
+                            }
+                        }
+                    },
+            )
         }
 
         if (widgets.pickerOpen && shows(ScreenLayout.widgetsOn)) {

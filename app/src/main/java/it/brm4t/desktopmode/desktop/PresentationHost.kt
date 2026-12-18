@@ -14,6 +14,45 @@ enum class CastMode {
 /** Tasti multimediali del trackpad (anche a schermo bloccato). */
 enum class MediaAction { PREVIOUS, PLAY_PAUSE, NEXT, MUTE, VOLUME_DOWN, VOLUME_UP }
 
+/**
+ * Zoom dalla tastiera fisica, come sul PC: Ctrl + / Ctrl − / Ctrl 0, e Ctrl + rotella
+ * (mouse esterno o scorrimento a due dita sul touchpad tenendo premuto Ctrl).
+ */
+object ZoomShortcuts {
+    /** Ctrl della tastiera fisica tenuto premuto. */
+    @Volatile
+    var ctrlHeld = false
+        private set
+
+    /** Da chiamare con ogni tasto della tastiera fisica. true = usato per lo zoom (non va oltre). */
+    fun onKey(event: KeyEvent): Boolean {
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_CTRL_RIGHT -> {
+                ctrlHeld = event.action == KeyEvent.ACTION_DOWN
+                return false
+            }
+        }
+        if (!event.isCtrlPressed || event.isAltPressed) return false
+        val direction = when (event.keyCode) {
+            KeyEvent.KEYCODE_PLUS, KeyEvent.KEYCODE_EQUALS, KeyEvent.KEYCODE_NUMPAD_ADD -> 1
+            KeyEvent.KEYCODE_MINUS, KeyEvent.KEYCODE_NUMPAD_SUBTRACT -> -1
+            KeyEvent.KEYCODE_0, KeyEvent.KEYCODE_NUMPAD_0 -> 0
+            else -> return false
+        }
+        val host = DesktopSession.presentationHost ?: return false
+        if (event.action != KeyEvent.ACTION_DOWN) return true
+        return host.zoom(direction)
+    }
+
+    /** Ctrl + rotella: [steps] scatti (> 0 ingrandisce). true = usata per lo zoom. */
+    fun wheel(steps: Int, ctrl: Boolean = ctrlHeld): Boolean {
+        if (!ctrl || steps == 0) return false
+        val host = DesktopSession.presentationHost ?: return false
+        host.zoom(steps)
+        return true
+    }
+}
+
 /** Comandi del trackpad quando sulla TV c'è la Presentazione. */
 interface PresentationHost {
     fun back()
@@ -38,6 +77,14 @@ interface PresentationHost {
      * per la finestra in primo piano (pagina di FireBrowser, Foto). false = niente da ingrandire.
      */
     fun zoom(direction: Int): Boolean = false
+
+    /**
+     * Pinch continuo sul touchpad: true se la finestra in primo piano lo usa (pagina del browser, Foto).
+     * Poi [pinchUpdate] riceve la scala rispetto all'inizio (1 = dita alla distanza iniziale).
+     */
+    fun pinchBegin(): Boolean = false
+    fun pinchUpdate(scale: Float) {}
+    fun pinchEnd() {}
 
     // --- Due monitor (desktop esteso) ---
 

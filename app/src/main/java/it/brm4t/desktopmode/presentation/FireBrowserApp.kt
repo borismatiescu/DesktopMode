@@ -247,8 +247,10 @@ fun FireBrowserApp(window: InternalWindow, controller: PresentationController) {
                 Modifier
                     .fillMaxSize()
                     .onGloballyPositioned {
-                        pageOrigin = it.boundsInRoot().topLeft
+                        val bounds = it.boundsInRoot()
+                        pageOrigin = bounds.topLeft
                         pageSize = it.size
+                        state.pageBounds = bounds
                     },
             ) {
             AndroidView(
@@ -268,7 +270,11 @@ fun FireBrowserApp(window: InternalWindow, controller: PresentationController) {
                 update = { view ->
                     val active = state.active
                     val session = active?.session
-                    if (session != null && view.session !== session) {
+                    // Stessa sessione ma da ricollegare (pagina rimasta grigia): vedi FireTab.viewRevision.
+                    val revision = active?.viewRevision
+                    val stale = view.session === session && view.tag != revision
+                    view.tag = revision
+                    if (session != null && (view.session !== session || stale)) {
                         // La sessione deve essere aperta prima di darla alla vista.
                         state.ensureLoaded(active)
                         view.releaseSession()

@@ -3,6 +3,8 @@ package it.brm4t.desktopmode.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -224,6 +226,27 @@ private fun NowPlayingCard(np: NowPlaying, control: NotificationControl?) {
     }
 }
 
+/** Popup di una notifica appena arrivata (sopra le finestre): la ✕ chiude solo il popup. */
+@Composable
+fun NotificationPopupCard(
+    n: DesktopNotification,
+    app: AppInfo?,
+    onOpen: () -> Unit,
+    onClose: () -> Unit,
+    reply: NotificationReply?,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier
+            .width(360.dp)
+            .shadow(16.dp, RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(12.dp))
+            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(12.dp)),
+    ) {
+        NotificationCard(n, app, onOpen, onDismiss = onClose, reply = reply, showClose = true)
+    }
+}
+
 @Composable
 private fun NotificationCard(
     n: DesktopNotification,
@@ -231,6 +254,7 @@ private fun NotificationCard(
     onOpen: () -> Unit,
     onDismiss: () -> Unit,
     reply: NotificationReply?,
+    showClose: Boolean = n.clearable,
 ) {
     Column(
         Modifier
@@ -269,7 +293,7 @@ private fun NotificationCard(
                 Text(n.text, color = Color(0xFFCDD1D8), fontSize = 12.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
         }
-        if (n.clearable) {
+        if (showClose) {
             Box(
                 Modifier
                     .size(24.dp)

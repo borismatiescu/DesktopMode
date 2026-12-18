@@ -112,6 +112,11 @@ class ShizukuInputBackend(
         fallback.hoverExit()
     }
 
+    // Pinch: sempre con i tocchi simulati nella plancia (il mouse vero ha un solo puntatore).
+    override fun beginPinch(center: Offset, span: Float): Boolean = fallback.beginPinch(center, span)
+    override fun pinchTo(span: Float) = fallback.pinchTo(span)
+    override fun endPinch() = fallback.endPinch()
+
     /** Rotella vera: [delta] come un trascinamento del contenuto (stesso verso del trackpad). */
     override fun wheel(p: Offset, delta: Offset): Boolean {
         if (!real) return false

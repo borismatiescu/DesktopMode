@@ -304,7 +304,10 @@ class MainActivity : ComponentActivity() {
     // Controller mentre la finestra principale ha il focus (es. pannello tastiera aperto).
     @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean =
-        (isTrackpadMode() && DesktopSession.gamepad.onKey(event)) || super.dispatchKeyEvent(event)
+        (isTrackpadMode() && DesktopSession.gamepad.onKey(event)) ||
+            // Tastiera fisica: Ctrl + / Ctrl − / Ctrl 0 = zoom della finestra sul monitor.
+            (isTrackpadMode() && it.brm4t.desktopmode.desktop.ZoomShortcuts.onKey(event)) ||
+            super.dispatchKeyEvent(event)
 
     override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean =
         (isTrackpadMode() && DesktopSession.gamepad.onMotion(ev)) || super.dispatchGenericMotionEvent(ev)

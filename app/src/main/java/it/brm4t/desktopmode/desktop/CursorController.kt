@@ -26,6 +26,14 @@ interface InputBackend {
 
     /** Scorrimento con la rotella nel punto [p]; [delta] nel verso del trascinamento. true = fatto. */
     fun wheel(p: Offset, delta: Offset): Boolean = false
+
+    /**
+     * Pinch con due dita simulate, orizzontali, centrate in [center] e distanti [span] pixel.
+     * true se l'ha iniziato: poi [pinchTo] cambia la distanza e [endPinch] alza le dita.
+     */
+    fun beginPinch(center: Offset, span: Float): Boolean = false
+    fun pinchTo(span: Float) {}
+    fun endPinch() {}
 }
 
 /**
@@ -255,6 +263,27 @@ class CursorController {
 
     fun endScroll() {
         if (wheelScroll) wheelScroll = false else backend?.endDrag()
+    }
+
+    /** Plancia che sta ricevendo il pinch in corso (sempre quella del monitor, mai l'accessibilità). */
+    private var pinchBackend: InputBackend? = null
+
+    /** Pinch continuo (pagina del browser): due dita simulate attorno a [center]. */
+    fun beginPinch(center: Offset, span: Float): Boolean {
+        endPinch()
+        val b = displayId?.let { displayBackends[it] } ?: viewBackend ?: return false
+        if (!b.beginPinch(center, span)) return false
+        pinchBackend = b
+        return true
+    }
+
+    fun pinchTo(span: Float) {
+        pinchBackend?.pinchTo(span)
+    }
+
+    fun endPinch() {
+        pinchBackend?.endPinch()
+        pinchBackend = null
     }
 
     private fun updatePosition(p: Offset) {

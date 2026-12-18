@@ -228,6 +228,14 @@ class FireTab(val id: Int, val session: GeckoSession) {
     var sessionState: String? = null
     /** Riaperture dopo un crash/chiusura del processo della pagina (riapplica attiva/priorità). */
     var recoveries by mutableStateOf(0)
+    /**
+     * Incrementato per ricollegare la pagina alla sua vista sul monitor: serve quando Gecko
+     * ha perso il disegno (es. il telefono apre la Fotocamera e Android chiude il processo grafico)
+     * e la finestra resterebbe grigia.
+     */
+    var viewRevision by androidx.compose.runtime.mutableIntStateOf(0)
+    /** false dopo che Gecko ha azzerato il disegno della pagina, finché non torna a disegnarla. */
+    internal var painted = true
     /** Quando sono avvenuti gli ultimi crash: troppi di fila = non si riapre da solo. */
     internal val crashTimes = mutableListOf<Long>()
     /** Manifest della web app della pagina (nome, icone grandi), se il sito ne ha uno. */
@@ -307,6 +315,9 @@ class FireState(
     val tabs = mutableStateListOf<FireTab>()
     var active by mutableStateOf<FireTab?>(null)
     var blockedNotice by mutableStateOf<BlockedNotice?>(null)
+
+    /** Area della pagina sul monitor (pixel della plancia): il pinch del touchpad la ingrandisce qui. */
+    var pageBounds: androidx.compose.ui.geometry.Rect? = null
     private var nextId = 1
 
     // --- Cerca nella pagina ---
@@ -742,6 +753,20 @@ a{display:inline-block;margin:16px 12px 0 0;padding:12px 20px;border-radius:10px
             android.util.Base64.encodeToString(html.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
     }
 
+    /** Pagina visibile rimasta senza disegno: la risveglia o (con [reattach]) la ricollega alla vista. */
+    private fun repaint(tab: FireTab, reattach: Boolean) {
+        if (tab.painted || !tab.visible || tab.unloaded || tab !in tabs) return
+        Log.w(FIRE_TAG, "Pagina ancora grigia, ${if (reattach) "ricollego la vista" else "la risveglio"}: ${tab.url}")
+        if (reattach) {
+            tab.viewRevision++
+        } else {
+            runCatching {
+                tab.session.setActive(false)
+                tab.session.setActive(true)
+            }
+        }
+    }
+
     /** Riapre la scheda dopo onCrash/onKill: stato salvato (cronologia, posizione) o indirizzo. */
     private fun recover(tab: FireTab) {
         if (tab !in tabs) return
@@ -909,6 +934,20 @@ a{display:inline-block;margin:16px 12px 0 0;padding:12px 20px;border-radius:10px
             // Il sito ha un manifest da web app: lo teniamo per "Crea web app" (nome, icone grandi).
             override fun onWebAppManifest(session: GeckoSession, manifest: JSONObject) {
                 tab.manifest = manifest
+            }
+
+            override fun onFirstComposite(session: GeckoSession) {
+                tab.painted = true
+            }
+
+            // Gecko ha perso il disegno della pagina (processo grafico chiuso da Android, es. quando
+            // sul telefono si apre la Fotocamera). Di solito ridisegna da solo; se non lo fa la
+            // finestra resta grigia: allora la risvegliamo e, se non basta, la ricolleghiamo alla vista.
+            override fun onPaintStatusReset(session: GeckoSession) {
+                Log.w(FIRE_TAG, "Disegno della pagina azzerato: ${tab.url}")
+                tab.painted = false
+                mainHandler.postDelayed({ repaint(tab, reattach = false) }, 1_500)
+                mainHandler.postDelayed({ repaint(tab, reattach = true) }, 3_500)
             }
 
             override fun onFullScreen(session: GeckoSession, fullScreen: Boolean) {
@@ -1196,6 +1235,16 @@ internal class GeckoFieldTarget(private val tab: FireTab) : TextTarget {
 
     override fun moveCursor(forward: Boolean) = onGecko {
         key(it, if (forward) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT)
+    }
+
+    // Tastiera fisica: il tasto va alla pagina intero (giù e su, con Shift/Ctrl/Alt), così
+    // funzionano Invio, Shift+Invio, Tab, frecce e scorciatoie come su un PC. Passa dalla stessa
+    // coda delle lettere, quindi resta nell'ordine giusto rispetto al testo appena scritto.
+    override fun hardwareKey(event: KeyEvent): Boolean {
+        if (currentConnection() == null) return false
+        val copy = KeyEvent(event)
+        onGecko { it.sendKeyEvent(copy) }
+        return true
     }
 }
 

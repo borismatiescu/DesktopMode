@@ -197,7 +197,11 @@ private fun HomeTouchpad(
             }
             val start: @Composable () -> Unit = {
                 // "Lancia su telefono" è il terzo pulsante del selettore qui sotto.
-                Button(onClick = onCast, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Trasmetti") }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = onCast, modifier = Modifier.weight(1f).height(48.dp)) { Text("Trasmetti") }
+                    // Schermo simulato (1080p) per provare il desktop senza TV.
+                    SimulateBall(size = 44.dp)
+                }
             }
             // Modalità per la prossima connessione e blocco in orizzontale: funzionano già senza TV.
             val modeRow: @Composable () -> Unit = {
@@ -210,6 +214,7 @@ private fun HomeTouchpad(
                     // Senza niente collegato il terzo pulsante apre la plancia sul telefono.
                     thirdIsPhone = true,
                     onThird = onLaunchOnPhone,
+                    showSimulate = false,
                 )
             }
             val apps: @Composable () -> Unit = {

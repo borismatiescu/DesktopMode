@@ -873,6 +873,55 @@ class PresentationController(private val context: Context) : PresentationHost, S
         }
     }
 
+    // --- Pinch continuo dal touchpad ---
+    /** Foto che si sta ingrandendo e il suo zoom all'inizio del pinch. */
+    private var pinchImage: ImageState? = null
+    private var pinchImageBase = 1f
+    /** Distanza iniziale delle dita simulate sulla pagina (null = nessun pinch sul browser). */
+    private var pinchSpan: Float? = null
+
+    override fun pinchBegin(): Boolean {
+        pinchEnd()
+        if (drawerOpen || notificationsOpen) return false
+        return when (val s = topWindow?.state) {
+            is FireState -> {
+                s.active?.takeIf { !it.gameMode } ?: return false
+                val b = s.pageBounds?.takeIf { it.width > 80f && it.height > 80f } ?: return false
+                // Centro dello zoom: il cursore se è sulla pagina, altrimenti il centro della pagina.
+                // Le due dita devono partire dentro la pagina.
+                val span = minOf(START_PINCH_SPAN, b.width * 0.4f)
+                val c = DesktopSession.cursor.position.takeIf { b.contains(it) } ?: b.center
+                val center = androidx.compose.ui.geometry.Offset(
+                    c.x.coerceIn(b.left + span / 2f + 2f, b.right - span / 2f - 2f),
+                    c.y.coerceIn(b.top + 2f, b.bottom - 2f),
+                )
+                if (!DesktopSession.cursor.beginPinch(center, span)) return false
+                pinchSpan = span
+                true
+            }
+            is ImageState -> {
+                pinchImage = s
+                // Scegliendo lo sfondo il pinch cambia la dimensione del riquadro.
+                pinchImageBase = if (s.cropping) s.cropScale else s.zoom
+                true
+            }
+            else -> false
+        }
+    }
+
+    override fun pinchUpdate(scale: Float) {
+        pinchSpan?.let { DesktopSession.cursor.pinchTo(it * scale) }
+        pinchImage?.let { img ->
+            if (img.cropping) img.resizeCrop(pinchImageBase / scale) else img.zoomTo(pinchImageBase * scale)
+        }
+    }
+
+    override fun pinchEnd() {
+        if (pinchSpan != null) DesktopSession.cursor.endPinch()
+        pinchSpan = null
+        pinchImage = null
+    }
+
     private fun noField() {
         android.widget.Toast.makeText(context, "Qui non c'è un campo di testo", android.widget.Toast.LENGTH_SHORT).show()
     }
@@ -1002,6 +1051,8 @@ class PresentationController(private val context: Context) : PresentationHost, S
 
     private companion object {
         const val MAX_SAVED_NOTE_CHARS = 256 * 1024
+        /** Distanza iniziale (pixel del monitor) delle due dita simulate per il pinch sulla pagina. */
+        const val START_PINCH_SPAN = 320f
         /** Pausa fra la chiusura della vista sul vecchio schermo e l'apertura sul nuovo. */
         const val TRANSFER_DELAY_MS = 80L
         /** Monitor scollegato: tempo per chiudere la sua plancia prima di mostrare le finestre altrove. */

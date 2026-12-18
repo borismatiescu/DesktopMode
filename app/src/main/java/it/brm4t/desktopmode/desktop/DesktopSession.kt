@@ -66,6 +66,15 @@ object DesktopSession {
     /** Non null quando l'accesso alle notifiche è concesso e il servizio è collegato. */
     var notificationControl by mutableStateOf<NotificationControl?>(null)
 
+    /** Notifica appena arrivata da mostrare come popup sul monitor (null = nessuno). */
+    var notificationPopup by mutableStateOf<DesktopNotification?>(null)
+
+    /** Nuova notifica (telefono o sito): popup in stile Windows, se non è attivo "Non disturbare". */
+    fun showNotificationPopup(n: DesktopNotification) {
+        if (!ScreenLayout.notificationPopups || presentationHost == null) return
+        notificationPopup = n
+    }
+
     /** Testo di ricerca del menu app, scritto dalla tastiera del telefono. */
     var searchQuery by mutableStateOf("")
     /** Cursore/selezione nella ricerca del menu app mentre si scrive dal telefono. */

@@ -81,6 +81,8 @@ object FireWebNotifications {
         entries.add(Entry(id, n, shown))
         while (entries.size > 30) entries.removeAt(0).let { cancelOnPhone(it.id) }
         postOnPhone(id, n, shown)
+        // Popup sul monitor, tranne per gli avvisi che il sito chiede senza suono.
+        if (!n.silent) DesktopSession.showNotificationPopup(shown)
     }
 
     private fun closed(n: WebNotification) {

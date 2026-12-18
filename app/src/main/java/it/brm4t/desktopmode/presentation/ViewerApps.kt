@@ -75,10 +75,48 @@ class ImageState(file: File) {
         current = list[(i + delta + list.size) % list.size]
         zoom = 1f
         pan = Offset.Zero
+        cropping = false
+    }
+
+    // --- "Usa come sfondo": riquadro con le proporzioni del monitor da spostare sulla foto ---
+
+    var cropping by mutableStateOf(false)
+        private set
+    /** Centro del riquadro, in frazioni della foto (0..1). */
+    var cropCenter by mutableStateOf(Offset(0.5f, 0.5f))
+    /** Dimensione del riquadro: 1 = il più grande che sta nella foto. */
+    var cropScale by mutableFloatStateOf(1f)
+        private set
+
+    fun startCrop() {
+        zoom = 1f
+        pan = Offset.Zero
+        cropCenter = Offset(0.5f, 0.5f)
+        cropScale = 1f
+        cropping = true
+    }
+
+    fun endCrop() {
+        cropping = false
+    }
+
+    fun resizeCrop(value: Float) {
+        cropScale = value.coerceIn(MIN_CROP_SCALE, 1f)
     }
 
     /** Pinch sul touchpad: livello successivo o precedente; il centro visto resta al centro. */
     fun zoomStep(direction: Int): Boolean {
+        if (cropping) {
+            // Ingrandire = vedere meno foto = riquadro più piccolo.
+            resizeCrop(
+                when {
+                    direction > 0 -> cropScale / CROP_STEP
+                    direction < 0 -> cropScale * CROP_STEP
+                    else -> 1f
+                },
+            )
+            return true
+        }
         val next = when {
             direction > 0 -> PHOTO_ZOOM_LEVELS.firstOrNull { it > zoom + 0.001f } ?: PHOTO_ZOOM_LEVELS.last()
             direction < 0 -> PHOTO_ZOOM_LEVELS.lastOrNull { it < zoom - 0.001f } ?: PHOTO_ZOOM_LEVELS.first()
@@ -88,9 +126,18 @@ class ImageState(file: File) {
         zoom = next
         return true
     }
+
+    /** Pinch continuo sul touchpad: zoom libero fra 100% e 600%; il centro visto resta al centro. */
+    fun zoomTo(value: Float) {
+        val next = value.coerceIn(PHOTO_ZOOM_LEVELS.first(), PHOTO_ZOOM_LEVELS.last())
+        pan = if (next <= 1f) Offset.Zero else pan * (next / zoom)
+        zoom = next
+    }
 }
 
 private val PHOTO_ZOOM_LEVELS = listOf(1f, 1.25f, 1.5f, 2f, 3f, 4f, 6f)
+private const val MIN_CROP_SCALE = 0.15f
+private const val CROP_STEP = 1.25f
 
 @Composable
 fun ImageViewerApp(window: InternalWindow) {
@@ -128,6 +175,15 @@ fun ImageViewerApp(window: InternalWindow) {
         return Offset(p.x.coerceIn(-mx, mx), p.y.coerceIn(-my, my))
     }
 
+    // Proporzioni dello sfondo = quelle del monitor principale (o di questo schermo).
+    val config = androidx.compose.ui.platform.LocalConfiguration.current
+    val screenRatio = (it.brm4t.desktopmode.desktop.DesktopSession.presentationHost as? PresentationController)?.areaSize
+        ?.takeIf { it.width > 0 && it.height > 0 }
+        ?.let { it.width.toFloat() / it.height }
+        ?: (config.screenWidthDp.toFloat() / config.screenHeightDp.coerceAtLeast(1))
+    val ratio = androidx.compose.runtime.rememberUpdatedState(screenRatio)
+    val geometry = image?.let { cropGeometry(state, boxSize, it, screenRatio) }
+
     Box(
         Modifier
             .fillMaxSize()
@@ -135,9 +191,18 @@ fun ImageViewerApp(window: InternalWindow) {
             .background(Color.Black)
             .onSizeChanged { boxSize = it }
             // Foto ingrandita: si sposta trascinando (scorrimento a due dita) o con la rotella.
+            // Scegliendo lo sfondo si sposta invece il riquadro.
             .pointerInput(state) {
                 detectDragGestures { change, drag ->
-                    if (state.zoom > 1f) {
+                    val img = image
+                    if (state.cropping && img != null) {
+                        change.consume()
+                        cropGeometry(state, boxSize, img, ratio.value)?.let { g ->
+                            state.cropCenter = g.clampCenter(
+                                state.cropCenter + Offset(drag.x / g.photo.width, drag.y / g.photo.height),
+                            )
+                        }
+                    } else if (state.zoom > 1f) {
                         change.consume()
                         state.pan = clampPan(state.pan + drag)
                     }
@@ -147,8 +212,13 @@ fun ImageViewerApp(window: InternalWindow) {
                 awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent()
-                        if (event.type == PointerEventType.Scroll && state.zoom > 1f) {
-                            val d = event.changes.fold(Offset.Zero) { acc, c -> acc + c.scrollDelta }
+                        if (event.type != PointerEventType.Scroll) continue
+                        val d = event.changes.fold(Offset.Zero) { acc, c -> acc + c.scrollDelta }
+                        if (state.cropping) {
+                            // Rotella: riquadro più grande (giù) o più piccolo (su).
+                            if (d.y != 0f) state.zoomStep(if (d.y < 0f) 1 else -1)
+                            event.changes.forEach { it.consume() }
+                        } else if (state.zoom > 1f) {
                             state.pan = clampPan(state.pan - d * 64.dp.toPx())
                             event.changes.forEach { it.consume() }
                         }
@@ -172,22 +242,61 @@ fun ImageViewerApp(window: InternalWindow) {
             )
         }
         error?.let { Text(it, color = Color(0xFFB0B4BC)) }
-        if (image != null) {
-            val context = androidx.compose.ui.platform.LocalContext.current
+        val context = androidx.compose.ui.platform.LocalContext.current
+        if (state.cropping && geometry != null) {
+            // Fuori dal riquadro la foto si scurisce: si vede subito cosa diventerà sfondo.
+            androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                val f = geometry.frame
+                val dim = Color(0xAA000000)
+                drawRect(dim, Offset.Zero, androidx.compose.ui.geometry.Size(size.width, f.top))
+                drawRect(dim, Offset(0f, f.bottom), androidx.compose.ui.geometry.Size(size.width, size.height - f.bottom))
+                drawRect(dim, Offset(0f, f.top), androidx.compose.ui.geometry.Size(f.left, f.height))
+                drawRect(dim, Offset(f.right, f.top), androidx.compose.ui.geometry.Size(size.width - f.right, f.height))
+                // Terzi, come nelle fotocamere.
+                val thin = Color.White.copy(alpha = 0.35f)
+                for (i in 1..2) {
+                    val x = f.left + f.width * i / 3f
+                    val y = f.top + f.height * i / 3f
+                    drawLine(thin, Offset(x, f.top), Offset(x, f.bottom), strokeWidth = 1.dp.toPx())
+                    drawLine(thin, Offset(f.left, y), Offset(f.right, y), strokeWidth = 1.dp.toPx())
+                }
+                drawRect(
+                    Color.White,
+                    f.topLeft,
+                    f.size,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()),
+                )
+            }
             Text(
-                "🖼 Usa come sfondo",
+                "Trascina il riquadro sulla parte da mostrare · pinch, rotella o −/+ per la dimensione",
                 color = Color.White,
-                fontSize = 13.sp,
+                fontSize = 12.sp,
                 modifier = Modifier
-                    .align(Alignment.TopStart)
+                    .align(Alignment.TopCenter)
                     .padding(12.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(Color(0x99000000))
-                    .clickable { DesktopWallpaper.set(context, state.current) }
                     .padding(horizontal = 10.dp, vertical = 4.dp),
             )
+            Row(
+                Modifier.align(Alignment.BottomCenter).padding(12.dp),
+                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+            ) {
+                PhotoButton("−") { state.zoomStep(-1) }
+                PhotoButton("+") { state.zoomStep(1) }
+                PhotoButton("Annulla") { state.endCrop() }
+                PhotoButton("✓ Usa come sfondo", primary = true) {
+                    DesktopWallpaper.set(context, state.current, geometry.normalizedCrop)
+                    state.endCrop()
+                }
+            }
+        } else if (image != null) {
+            // In basso al centro: non si sovrappone alle frecce ‹ › ai lati.
+            PhotoButton("🖼 Usa come sfondo", Modifier.align(Alignment.BottomCenter).padding(12.dp)) {
+                state.startCrop()
+            }
         }
-        if (state.zoom != 1f) {
+        if (state.zoom != 1f && !state.cropping) {
             Text(
                 "${(state.zoom * 100).toInt()}%",
                 color = Color.White,
@@ -201,11 +310,73 @@ fun ImageViewerApp(window: InternalWindow) {
                     .padding(horizontal = 10.dp, vertical = 4.dp),
             )
         }
-        if (state.siblings.size > 1) {
+        if (state.siblings.size > 1 && !state.cropping) {
             SideArrow("‹", Modifier.align(Alignment.CenterStart)) { state.step(-1) }
             SideArrow("›", Modifier.align(Alignment.CenterEnd)) { state.step(+1) }
         }
     }
+}
+
+/** Pulsante sopra la foto (semitrasparente; [primary] = azione principale, in blu). */
+@Composable
+private fun PhotoButton(label: String, modifier: Modifier = Modifier, primary: Boolean = false, onClick: () -> Unit) {
+    Text(
+        label,
+        color = Color.White,
+        fontSize = 13.sp,
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (primary) Color(0xFF3D7BE0) else Color(0x99000000))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+    )
+}
+
+/**
+ * Misure del riquadro dello sfondo: [photo] = dove sta la foto intera nella finestra,
+ * [frame] = il riquadro con le proporzioni del monitor (pixel della finestra).
+ */
+private class CropGeometry(
+    val photo: androidx.compose.ui.geometry.Rect,
+    val frame: androidx.compose.ui.geometry.Rect,
+) {
+    private val halfW = frame.width / 2f / photo.width
+    private val halfH = frame.height / 2f / photo.height
+
+    /** Centro (frazioni della foto) tenuto in modo che il riquadro resti dentro la foto. */
+    fun clampCenter(c: Offset) = Offset(c.x.coerceIn(halfW, 1f - halfW), c.y.coerceIn(halfH, 1f - halfH))
+
+    /** Parte scelta in frazioni della foto (0..1), per ritagliarla a piena risoluzione. */
+    val normalizedCrop: android.graphics.RectF
+        get() = android.graphics.RectF(
+            (frame.left - photo.left) / photo.width,
+            (frame.top - photo.top) / photo.height,
+            (frame.right - photo.left) / photo.width,
+            (frame.bottom - photo.top) / photo.height,
+        )
+}
+
+private fun cropGeometry(state: ImageState, box: IntSize, image: ImageBitmap, ratio: Float): CropGeometry? {
+    if (box.width <= 0 || box.height <= 0 || image.width <= 0 || image.height <= 0 || ratio <= 0f) return null
+    // La foto intera (zoom 1) centrata nella finestra, come la disegna ContentScale.Fit.
+    val s = minOf(box.width.toFloat() / image.width, box.height.toFloat() / image.height)
+    val pw = image.width * s
+    val ph = image.height * s
+    val photo = androidx.compose.ui.geometry.Rect(
+        Offset((box.width - pw) / 2f, (box.height - ph) / 2f),
+        androidx.compose.ui.geometry.Size(pw, ph),
+    )
+    val fw = minOf(pw, ph * ratio) * state.cropScale
+    val fh = fw / ratio
+    val halfW = fw / 2f / pw
+    val halfH = fh / 2f / ph
+    val c = Offset(state.cropCenter.x.coerceIn(halfW, 1f - halfW), state.cropCenter.y.coerceIn(halfH, 1f - halfH))
+    val center = Offset(photo.left + c.x * pw, photo.top + c.y * ph)
+    val frame = androidx.compose.ui.geometry.Rect(
+        Offset(center.x - fw / 2f, center.y - fh / 2f),
+        androidx.compose.ui.geometry.Size(fw, fh),
+    )
+    return CropGeometry(photo, frame)
 }
 
 @Composable

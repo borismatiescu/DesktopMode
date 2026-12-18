@@ -148,6 +148,14 @@ fun ScreensApp(window: InternalWindow, controller: PresentationController) {
             }
         }
 
+        // Popup delle notifiche in arrivo e notifica di prova (pulsanti + risposta rapida).
+        Section("Notifiche") {
+            val context = LocalContext.current
+            Chip("Popup per 3 s", ScreenLayout.notificationPopups) { ScreenLayout.updateNotificationPopups(true) }
+            Chip("Non disturbare", !ScreenLayout.notificationPopups) { ScreenLayout.updateNotificationPopups(false) }
+            Chip("Invia notifica di prova", selected = false) { TestNotification.send(context) }
+        }
+
         Section("Widget") {
             Chip("Schermo 1", ScreenLayout.widgetsOn == ScreenChoice.FIRST) { ScreenLayout.updateWidgetsOn(ScreenChoice.FIRST) }
             Chip("Schermo 2", ScreenLayout.widgetsOn == ScreenChoice.SECOND) { ScreenLayout.updateWidgetsOn(ScreenChoice.SECOND) }
