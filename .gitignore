@@ -7,6 +7,9 @@
 /.idea/workspace.xml
 /.idea/navEditor.xml
 /.idea/assetWizardSettings.xml
+# Preferenze di questo PC (JDK scelto, dispositivo del menu Run): cambiano a ogni aggiornamento
+/.idea/misc.xml
+/.idea/deploymentTargetSelector.xml
 .DS_Store
 /build
 /captures
