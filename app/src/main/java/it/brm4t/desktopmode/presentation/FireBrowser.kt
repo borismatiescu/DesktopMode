@@ -99,7 +99,10 @@ object FireEngine {
         context.applicationContext,
         GeckoRuntimeSettings.Builder()
             .consoleOutput(false)
-            .apply { monitorDensity(context)?.let { displayDensityOverride(it) } }
+            .apply {
+                runtimeDensity = monitorDensity(context)
+                runtimeDensity?.let { displayDensityOverride(it) }
+            }
             .build(),
     ).also {
         runtime = it
@@ -134,6 +137,22 @@ object FireEngine {
     }.getOrNull()
 
     private const val DESKTOP_CSS_WIDTH = 1320f
+
+    /** Densità con cui è partito il motore (null = quella del telefono). Gecko non la cambia più fino al riavvio. */
+    private var runtimeDensity: Float? = null
+
+    /**
+     * Il motore è partito con una densità diversa da quella che servirebbe ora sul monitor
+     * (tipico: browser aperto sulla plancia del telefono, poi collegato il monitor). Le pagine
+     * restano a layout telefono (YouTube su una colonna) finché l'app non si riavvia.
+     */
+    fun densityMismatch(context: Context): Boolean {
+        if (runtime == null) return false
+        val phone = context.applicationContext.resources.displayMetrics.density
+        val now = runtimeDensity ?: phone
+        val wanted = monitorDensity(context) ?: phone
+        return kotlin.math.abs(now - wanted) > 0.05f
+    }
 
     /** Tema chiesto ai siti (prefers-color-scheme), dal menu ⚙. */
     fun applyColorScheme() {

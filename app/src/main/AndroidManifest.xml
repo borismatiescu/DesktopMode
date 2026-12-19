@@ -189,6 +189,15 @@
             android:name=".presentation.TestNotificationReceiver"
             android:exported="false" />
 
+        <!-- Riavvio dell'app in un processo a parte (motore del browser con un'altra densità) -->
+        <activity
+            android:name=".RestartActivity"
+            android:exported="false"
+            android:process=":restart"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <!-- Tiene vivo il processo (e quelli di Gecko) finché la plancia è sui monitor -->
         <service
             android:name=".desktop.DesktopKeepAliveService"

@@ -232,6 +232,19 @@ fun FireBrowserApp(window: InternalWindow, controller: PresentationController) {
                 }
                 if (DesktopSession.bookmarksBarVisible && tab != null && state.webApp == null) BookmarksBar(tab)
                 state.blockedNotice?.let { FireNotice(it, state) }
+                // Motore partito con la densità del telefono e ora siamo sul monitor: layout telefono
+                // (YouTube su una colonna) finché non si riavvia. Un tocco e l'app riparte da sola.
+                if (!controller.touchMode) {
+                    val ctx = androidx.compose.ui.platform.LocalContext.current
+                    var mismatch by remember { mutableStateOf(false) }
+                    LaunchedEffect(Unit) {
+                        while (true) {
+                            mismatch = FireEngine.densityMismatch(ctx)
+                            delay(3_000)
+                        }
+                    }
+                    if (mismatch) DensityNotice(ctx)
+                }
                 if (state.findOpen && tab != null) FindBar(state, tab, controller)
             }
 
@@ -786,6 +799,32 @@ private fun FireMenuItem(label: String, onClick: () -> Unit) {
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
     )
+}
+
+@Composable
+private fun DensityNotice(context: android.content.Context) {
+    Row(
+        Modifier.fillMaxWidth().height(32.dp).background(Color(0xFF12303A)).padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "Browser avviato sul telefono: i siti usano il layout da telefono",
+            color = Color(0xFFBFE6F3),
+            fontSize = 12.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            "Riavvia per il layout PC",
+            color = Color(0xFF6EA8FE),
+            fontSize = 12.sp,
+            modifier = Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .clickable { it.brm4t.desktopmode.RestartActivity.restart(context) }
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+        )
+    }
 }
 
 @Composable
