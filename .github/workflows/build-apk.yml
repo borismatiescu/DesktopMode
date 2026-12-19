@@ -1,10 +1,11 @@
-# Compila l'APK debug a ogni push (e a mano da Actions → "Build APK" → Run workflow).
+# Compila l'APK a ogni push (e a mano da Actions → "Build APK" → Run workflow).
 # L'APK si scarica dagli Artifacts del run.
 #
-# Firma (facoltativa): se nei Secrets del repo ci sono
+# Se nei Secrets del repo ci sono
 #   KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD
-# l'APK viene firmato con la tua chiave (si installa sopra l'app esistente).
-# Senza secrets usa la chiave di debug di GitHub (serve disinstallare prima).
+# compila la RELEASE (R8 attivo) firmata con la tua chiave: si installa sopra l'app esistente.
+# Senza secrets ripiega sulla debug firmata con la chiave di debug di GitHub
+# (una release non firmata non si potrebbe installare).
 name: Build APK
 
 on:
@@ -47,9 +48,11 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "Nessun keystore nei secrets: firma di debug."
+            echo "Nessun keystore nei secrets: compilo la debug."
+            echo "BUILD_TYPE=debug" >> "$GITHUB_ENV"
             exit 0
           fi
+          echo "BUILD_TYPE=release" >> "$GITHUB_ENV"
           mkdir -p keystore
           echo "$KEYSTORE_BASE64" | base64 -d > keystore/fdc.jks
           {
@@ -60,13 +63,17 @@ jobs:
           } > keystore/keystore.properties
           echo "Firma con la chiave fdc."
 
-      - name: Build debug
+      - name: Build ${{ env.BUILD_TYPE }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --stacktrace
+          if [ "$BUILD_TYPE" = "release" ]; then
+            ./gradlew assembleRelease --stacktrace
+          else
+            ./gradlew assembleDebug --stacktrace
+          fi
 
       - uses: actions/upload-artifact@v4
         with:
-          name: DesktopMode-debug-${{ github.run_number }}
-          path: app/build/outputs/apk/debug/*.apk
+          name: DesktopMode-${{ env.BUILD_TYPE }}-${{ github.run_number }}
+          path: app/build/outputs/apk/${{ env.BUILD_TYPE }}/*.apk
           if-no-files-found: error
