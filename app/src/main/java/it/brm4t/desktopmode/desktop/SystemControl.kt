@@ -15,7 +15,7 @@ interface TextTarget {
     val multiline: Boolean get() = false
     /**
      * La tastiera PC può suggerire parole e imparare quelle scritte qui.
-     * false per password, indirizzi web, terminale e ricerche di app.
+     * false per password e terminale.
      */
     val wordSuggestions: Boolean get() = true
 

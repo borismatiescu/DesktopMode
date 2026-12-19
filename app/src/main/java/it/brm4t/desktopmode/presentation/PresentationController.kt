@@ -901,7 +901,6 @@ class PresentationController(private val context: Context) : PresentationHost, S
 
     val searchTarget = object : TextTarget {
         override val fullEditor: Boolean get() = true
-        override val wordSuggestions: Boolean get() = false
         override val text: String get() = searchQuery
         override fun setText(text: String): Boolean {
             searchQuery = text

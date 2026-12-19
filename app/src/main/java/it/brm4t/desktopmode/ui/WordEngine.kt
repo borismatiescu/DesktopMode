@@ -61,24 +61,26 @@ internal class WordDictionary private constructor(
     }
 
     /**
-     * Parole la cui chiave, o un suo inizio, dista da [p] al massimo [maxCost] (errori di battitura,
-     * vedi [Typos]). Si scorre l'elenco ordinato come un albero di lettere: un ramo si
-     * abbandona appena tutte le sue strade superano [maxCost], quindi si guarda poco del dizionario.
+     * Parole vicine a quanto scritto [p] (errori di battitura, vedi [Typos]) con costo fino a [maxCost].
+     * Si scorre l'elenco ordinato come un albero di lettere: un ramo si abbandona appena tutte le
+     * sue strade superano [maxCost], quindi si guarda poco del dizionario.
+     * [action] riceve il costo (con completamento) e il costo "grezzo" (0 = inizio esatto).
      */
-    fun forEachFuzzy(p: String, maxCost: Int, action: (word: String, score: Int, cost: Int) -> Unit) {
-        val row = IntArray(p.length + 1) { it * Typos.INDEL }
+    fun forEachFuzzy(p: String, maxCost: Double, action: (word: String, score: Int, cost: Double, raw: Double) -> Unit) {
+        val row = Typos.firstRow(p)
         walk(0, keys.size, 0, row, null, ' ', row[p.length], p, maxCost, action)
     }
 
     private fun walk(
-        lo: Int, hi: Int, depth: Int, row: IntArray, prevRow: IntArray?, prevCh: Char, best: Int,
-        p: String, max: Int, action: (String, Int, Int) -> Unit,
+        lo: Int, hi: Int, depth: Int, row: DoubleArray, prevRow: DoubleArray?, prevCh: Char, best: Double,
+        p: String, max: Double, action: (String, Int, Double, Double) -> Unit,
     ) {
         val n = p.length
         var i = lo
-        // Parole che finiscono qui.
+        // Parole che finiscono qui: intere (row[n]) oppure inizio già visto + completamento.
+        val here = minOf(row[n], best + Typos.COMP)
         while (i < hi && keys[i].length == depth) {
-            if (best <= max) action(words[i], scores[i].toInt(), best)
+            if (here <= max) action(words[i], scores[i].toInt(), here, minOf(row[n], best))
             i++
         }
         while (i < hi) {
@@ -91,27 +93,17 @@ internal class WordDictionary private constructor(
                 if (keys[m][depth] <= c) a = m + 1 else b = m
             }
             val end = a
-            // La prima lettera di solito è giusta: si prova solo lei, i tasti vicini e la seconda
-            // lettera (prima mancante o scambiata). Così si guarda molto meno del dizionario.
-            if (depth == 0 && n > 1 && Typos.subCost(p[0], c) > 1 && c != p[1]) {
+            // Prima lettera: giusta, un tasto accanto, oppure la seconda (prima saltata o scambiata).
+            if (depth == 0 && n > 1 && !Typos.near(p[0], c) && c != p[1]) {
                 i = end
                 continue
             }
-            val next = IntArray(n + 1)
-            next[0] = row[0] + Typos.INDEL
-            var rowMin = next[0]
-            for (j in 1..n) {
-                val pc = p[j - 1]
-                var v = minOf(row[j] + Typos.INDEL, next[j - 1] + Typos.INDEL, row[j - 1] + Typos.subCost(pc, c))
-                if (prevRow != null && j > 1 && pc == prevCh && p[j - 2] == c) v = minOf(v, prevRow[j - 2] + Typos.SWAP)
-                next[j] = v
-                if (v < rowMin) rowMin = v
-            }
+            val next = Typos.step(p, row, prevRow, c, prevCh)
             val nb = minOf(best, next[n])
-            if (rowMin <= max) {
+            if (next[n + 1] <= max) {
                 walk(i, end, depth + 1, next, row, c, nb, p, max, action)
-            } else if (nb <= max) {
-                for (k in i until end) action(words[k], scores[k].toInt(), nb)
+            } else if (nb + Typos.COMP <= max) {
+                for (k in i until end) action(words[k], scores[k].toInt(), nb + Typos.COMP, nb)
             }
             i = end
         }
@@ -155,60 +147,107 @@ internal class WordDictionary private constructor(
 }
 
 /**
- * Errori di battitura: costo di una lettera sbagliata (meno se il tasto è vicino sulla tastiera),
- * in più, in meno o scambiata con quella accanto.
+ * Modello della tastiera (come le tastiere touch, "canale rumoroso"): quanto è probabile aver
+ * battuto certe lettere volendo scrivere una parola. Costi in "nat" (−log della probabilità):
+ * un tasto accanto costa poco, uno lontano moltissimo (gaussiana attorno al centro del tasto);
+ * lettere in più, mancanti, doppie o scambiate hanno il loro costo.
  */
 internal object Typos {
-    const val INDEL = 2
-    const val SWAP = 2
-    private const val NEAR = 1
-    private const val FAR = 2
+    private const val SIG2 = 2 * 0.5 * 0.5
+    private const val SUB0 = 0.5
+    private const val INS = 4.0
+    private const val INS_NEAR = 3.0
+    private const val INS_DOUBLE = 1.5
+    private const val DEL = 3.5
+    private const val DEL_DOUBLE = 1.5
+    private const val SWAP = 2.5
+
+    /** Parola più lunga di quanto scritto (completamento di una parola sbagliata): un po' meno probabile. */
+    const val COMP = 1.5
+
+    /** La prima lettera raramente è in più o mancante: costa un po' di più. */
+    private const val LEAD = 1.5
 
     private val ROWS = listOf("qwertyuiop" to 0.0, "asdfghjkl" to 0.25, "zxcvbnm" to 0.75)
     private val pos = HashMap<Char, Pair<Double, Double>>().apply {
         ROWS.forEachIndexed { r, (keys, shift) -> keys.forEachIndexed { i, ch -> put(ch, (i + shift) to r.toDouble()) } }
     }
 
-    fun subCost(a: Char, b: Char): Int {
-        if (a == b) return 0
-        val pa = pos[a] ?: return FAR
-        val pb = pos[b] ?: return FAR
+    private fun dist2(a: Char, b: Char): Double {
+        val pa = pos[a] ?: return 99.0
+        val pb = pos[b] ?: return 99.0
         val dx = pa.first - pb.first
         val dy = pa.second - pb.second
-        return if (dx * dx + dy * dy <= 1.6) NEAR else FAR
+        return dx * dx + dy * dy
     }
 
-    /** Errori ammessi: nessuno sotto 4 lettere, uno fino a 5, due da 6 lettere in su. */
-    fun maxCost(len: Int): Int = when {
-        len < 4 -> 0
-        len < 6 -> FAR
-        else -> 2 * FAR
+    /** Tasti uguali o vicini. */
+    fun near(a: Char, b: Char) = a == b || dist2(a, b) <= 1.3
+
+    /** Costo di aver battuto [t] volendo [i]. */
+    private fun subCost(t: Char, i: Char) = if (t == i) 0.0 else SUB0 + dist2(t, i) / SIG2
+
+    /** Lettera battuta in più: meno cara se è un doppio tocco o un tasto accanto alla lettera prima. */
+    private fun insCost(p: String, k: Int) = when {
+        k > 0 && p[k] == p[k - 1] -> INS_DOUBLE
+        k > 0 && dist2(p[k], p[k - 1]) <= 1.3 -> INS_NEAR
+        else -> INS
     }
 
-    /** Distanza tra [p] e l'inizio più somigliante di [key] (stessi costi della ricerca nel dizionario). */
-    fun prefixCost(p: String, key: String, max: Int): Int {
+    /** Lettera saltata: meno cara se era una doppia ("tuto" per "tutto"). */
+    private fun delCost(c: Char, prev: Char) = if (c == prev) DEL_DOUBLE else DEL
+
+    /** Quanto errore si accetta: niente sotto 3 lettere, poi cresce con la lunghezza. */
+    fun maxCost(len: Int): Double = when {
+        len < 3 -> 0.0
+        len == 3 -> 4.5
+        len < 6 -> 6.0
+        else -> 8.5
+    }
+
+    fun firstRow(p: String): DoubleArray {
+        val r = DoubleArray(p.length + 2)
+        for (j in 1..p.length) r[j] = r[j - 1] + insCost(p, j - 1) + if (j == 1) LEAD else 0.0
+        return r
+    }
+
+    /**
+     * Riga successiva della tabella di allineamento (lettere battute [p] contro la parola fino a [c]).
+     * L'ultima cella ([p].length + 1) è il minimo della riga.
+     */
+    fun step(p: String, row: DoubleArray, prevRow: DoubleArray?, c: Char, prevCh: Char): DoubleArray {
         val n = p.length
-        var prev2: IntArray? = null
-        var prev = IntArray(n + 1) { it * INDEL }
+        val next = DoubleArray(n + 2)
+        val dc = delCost(c, prevCh)
+        next[0] = row[0] + dc + if (prevCh == ' ') LEAD else 0.0
+        var rowMin = next[0]
+        for (j in 1..n) {
+            val pc = p[j - 1]
+            var v = minOf(row[j] + dc, next[j - 1] + insCost(p, j - 1), row[j - 1] + subCost(pc, c))
+            if (prevRow != null && j > 1 && pc == prevCh && p[j - 2] == c && c != prevCh) v = minOf(v, prevRow[j - 2] + SWAP)
+            next[j] = v
+            if (v < rowMin) rowMin = v
+        }
+        next[n + 1] = rowMin
+        return next
+    }
+
+    /** Costo di [p] per la parola intera [key]: tutta, o un suo inizio più il completamento. */
+    fun prefixCost(p: String, key: String, max: Double): Double {
+        val n = p.length
+        var prev2: DoubleArray? = null
+        var prev = firstRow(p)
         var best = prev[n]
+        var full = Double.MAX_VALUE
         for (d in key.indices) {
-            val c = key[d]
-            val cur = IntArray(n + 1)
-            cur[0] = prev[0] + INDEL
-            var rowMin = cur[0]
-            for (j in 1..n) {
-                val pc = p[j - 1]
-                var v = minOf(prev[j] + INDEL, cur[j - 1] + INDEL, prev[j - 1] + subCost(pc, c))
-                if (prev2 != null && j > 1 && pc == key[d - 1] && p[j - 2] == c) v = minOf(v, prev2[j - 2] + SWAP)
-                cur[j] = v
-                if (v < rowMin) rowMin = v
-            }
+            val cur = step(p, prev, prev2, key[d], if (d > 0) key[d - 1] else ' ')
+            if (d == key.length - 1) full = cur[n]
+            if (cur[n + 1] > max) break
             best = minOf(best, cur[n])
-            if (rowMin > max) break
             prev2 = prev
             prev = cur
         }
-        return best
+        return minOf(full, best + COMP)
     }
 }
 
@@ -277,6 +316,28 @@ internal class UserWords {
         if (words.size > MAX_WORDS) prune()
     }
 
+    /** Parola aggiunta a mano: conta come usata 2 volte, così si suggerisce subito. */
+    fun add(word: String) {
+        val w = word.trim()
+        if (w.length !in 2..32 || !w.all { it.isLetter() }) return
+        tick++
+        val e = words.getOrPut(w.lowercase()) { Entry(0, tick) }
+        e.count = maxOf(e.count, 2)
+        e.last = tick
+        if (w[0].isUpperCase()) e.caps = e.count
+        changed = true
+    }
+
+    /** Dimentica una parola (e le coppie in cui compare). */
+    fun remove(word: String) {
+        val k = word.lowercase()
+        words.remove(k)
+        pairs.remove(k)
+        pairs.values.forEach { it.remove(k) }
+        pairs.entries.removeAll { it.value.isEmpty() }
+        changed = true
+    }
+
     /** Troppe parole: via quelle che pesano meno (una volta sola e vecchie). */
     private fun prune() {
         fun weight(e: Entry) = e.count * freshness(e)
@@ -335,9 +396,16 @@ internal class WordEngine(
         SuggestLang.BOTH -> listOfNotNull(italian, english)
     }
 
+    /** La parola è in uno dei dizionari (IT o EN). */
+    fun inDictionary(word: String): Boolean =
+        (italian?.scoreOf(word) ?: 0) > 0 || (english?.scoreOf(word) ?: 0) > 0
+
     private fun baseScore(word: String, lang: SuggestLang): Int = dicts(lang).maxOfOrNull { it.scoreOf(word) } ?: 0
 
-    /** Fino a [limit] parole per [ctx], già con maiuscole giuste. */
+    /**
+     * Fino a [limit] parole per [ctx], già con maiuscole giuste. Punteggio = log-probabilità della
+     * parola (frequenza + uso personale) − costo degli errori di battitura ([Typos]).
+     */
     fun suggest(ctx: WordContext, lang: SuggestLang, limit: Int = 3): List<String> {
         val prefix = ctx.prefix
         val prevKey = ctx.prev?.lowercase()
@@ -346,8 +414,8 @@ internal class WordEngine(
 
         fun userBonus(lower: String): Double {
             var b = 0.0
-            user.words[lower]?.let { b += 3.5 * ln(1.0 + it.count) * user.freshness(it) }
-            pairMap?.get(lower)?.let { b += 3.0 * ln(1.0 + it.count) * user.freshness(it) }
+            user.words[lower]?.let { b += 8.0 * ln(1.0 + it.count) * user.freshness(it) }
+            pairMap?.get(lower)?.let { b += 7.0 * ln(1.0 + it.count) * user.freshness(it) }
             return b
         }
 
@@ -358,49 +426,38 @@ internal class WordEngine(
             if (old == null || score > old) best[lower] = score
         }
 
+        fun pushTop(top: ArrayList<Pair<String, Double>>, w: String, v: Double) {
+            if (top.size < TOP || v > top[top.size - 1].second) {
+                var i = top.size
+                while (i > 0 && top[i - 1].second < v) i--
+                top.add(i, w to v)
+                if (top.size > TOP) top.removeAt(top.size - 1)
+            }
+        }
+
         if (prefix.isEmpty()) {
             // Dopo lo spazio: parole che l'utente scrive spesso dopo quella precedente.
             pairMap ?: return emptyList()
             for ((w, e) in pairMap) {
                 if (e.count < 2 && pairMap.size > limit) continue
-                offer(w, 3.0 * ln(1.0 + e.count) * user.freshness(e) + baseScore(w, lang) / 30.0)
+                offer(w, 7.0 * ln(1.0 + e.count) * user.freshness(e) + LM * baseScore(w, lang) / 3)
             }
         } else {
             val pk = foldKey(prefix)
-            // Dal dizionario bastano le più frequenti (con 1 lettera sono migliaia): le parole
-            // dell'utente arrivano comunque dal giro sotto, con il loro bonus.
-            val top = ArrayList<Pair<String, Int>>(TOP + 1)
-            for (d in dicts(lang)) {
-                d.forEachWithPrefix(pk) { w, s ->
-                    if (top.size < TOP || s > top[top.size - 1].second) {
-                        var i = top.size
-                        while (i > 0 && top[i - 1].second < s) i--
-                        top.add(i, w to s)
-                        if (top.size > TOP) top.removeAt(top.size - 1)
-                    }
-                }
-            }
-            for ((w, s) in top) offer(w, s / 10.0 + userBonus(w))
-            // Errori di battitura ("pervhe" → perché): parole vicine, con un po' di penalità
-            // (di più se quello scritto è già una parola vera, così "casa" non diventa "cosa").
+            // Dal dizionario bastano le più frequenti (con 1 lettera sono migliaia).
+            val top = ArrayList<Pair<String, Double>>(TOP + 1)
+            for (d in dicts(lang)) d.forEachWithPrefix(pk) { w, s -> pushTop(top, w, LM * s) }
+            for ((w, v) in top) offer(w, v + userBonus(w))
+            // Errori di battitura ("xaza" → casa). Se quello scritto è già una parola vera costa di
+            // più, e una parola comune scritta giusta ("domani") non si corregge.
             val maxCost = Typos.maxCost(pk.length)
             val typedScore = baseScore(prefix, lang)
             val typedKnown = typedScore > 0 || user.words.containsKey(prefix.lowercase())
-            val typoPenalty = { cost: Int -> TYPO_PENALTY * cost + if (typedKnown) KNOWN_PENALTY else 0.0 }
-            // Parola comune scritta giusta ("domani"): niente correzioni.
+            fun penalty(cost: Double) = cost + if (typedKnown) KNOWN_PENALTY else 0.0
             if (maxCost > 0 && typedScore < COMMON_WORD) {
                 val near = ArrayList<Pair<String, Double>>(TOP + 1)
                 for (d in dicts(lang)) {
-                    d.forEachFuzzy(pk, maxCost) { w, s, cost ->
-                        if (cost == 0) return@forEachFuzzy
-                        val v = s / 10.0 - typoPenalty(cost)
-                        if (near.size < TOP || v > near[near.size - 1].second) {
-                            var i = near.size
-                            while (i > 0 && near[i - 1].second < v) i--
-                            near.add(i, w to v)
-                            if (near.size > TOP) near.removeAt(near.size - 1)
-                        }
-                    }
+                    d.forEachFuzzy(pk, maxCost) { w, s, cost, raw -> if (raw > 0) pushTop(near, w, LM * s - penalty(cost)) }
                 }
                 for ((w, v) in near) offer(w, v + userBonus(w))
             }
@@ -408,11 +465,15 @@ internal class WordEngine(
             for ((w, e) in user.words) {
                 if (best.containsKey(w)) continue
                 val wk = foldKey(w)
-                val cost = if (wk.startsWith(pk)) 0 else if (maxCost > 0) Typos.prefixCost(pk, wk, maxCost) else Int.MAX_VALUE
+                val cost = when {
+                    wk.startsWith(pk) -> 0.0
+                    maxCost > 0 -> Typos.prefixCost(pk, wk, maxCost)
+                    else -> Double.MAX_VALUE
+                }
                 if (cost > maxCost) continue
                 val base = baseScore(w, lang)
                 if (base == 0 && e.count < 2) continue
-                offer(w, base / 10.0 + userBonus(w) - if (cost > 0) typoPenalty(cost) else 0.0)
+                offer(w, LM * base + userBonus(w) - if (cost > 0) penalty(cost) else 0.0)
             }
         }
         return best.entries.sortedByDescending { it.value }.take(limit).map { (w, _) ->
@@ -421,12 +482,14 @@ internal class WordEngine(
     }
 
     companion object {
-        /** Quante parole del dizionario tenere per prefisso prima di aggiungere il peso dell'utente. */
-        private const val TOP = 12
+        /** Quante parole tenere per tipo di ricerca prima di aggiungere il peso dell'utente. */
+        private const val TOP = 16
 
-        /** Penalità per ogni punto di errore di battitura (tasto vicino = 1, altro errore = 2). */
-        private const val TYPO_PENALTY = 1.5
-        private const val KNOWN_PENALTY = 2.0
+        /** Punteggio del dizionario (10·log10 delle occorrenze) → logaritmo naturale. */
+        private val LM = ln(10.0) / 10
+
+        /** Costo in più per correggere una parola che esiste già. */
+        private const val KNOWN_PENALTY = 4.0
 
         /** Da qui in su (circa 1000 volte nei testi) una parola scritta giusta non si corregge. */
         private const val COMMON_WORD = 30

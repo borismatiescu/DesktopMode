@@ -187,7 +187,12 @@ fun PcKeyboard(
     val context = LocalContext.current
 
     // --- Suggerimenti di parole ---
-    LaunchedEffect(Unit) { WordSuggestions.init(context) }
+    LaunchedEffect(Unit) {
+        WordSuggestions.init(context)
+        PcKeyboardPrefs.init(context)
+    }
+    var settings by remember { mutableStateOf(false) }
+    if (settings) PcKeyboardSettingsDialog(onDismiss = { settings = false }, onChooseKeyboard = onSwitchToSystem)
     /** Lettere scritte da qui nei campi che non ci danno il loro testo (pagine web). */
     val typed = remember { StringBuilder() }
     var suggestions by remember { mutableStateOf(emptyList<String>()) }
@@ -284,10 +289,30 @@ fun PcKeyboard(
         if (fnLatch == Latch.ONCE) fnLatch = Latch.OFF
     }
 
-    fun next(l: Latch) = when (l) {
-        Latch.OFF -> Latch.ONCE
-        Latch.ONCE -> Latch.LOCK
-        Latch.LOCK -> Latch.OFF
+    /**
+     * Pressione di Shift/Ctrl/Alt/Win/Fn. Interruttore ([PcKeyboardPrefs.modsToggle]): un tocco blocca,
+     * un altro rilascia. Altrimenti: un tocco vale per il tasto successivo, il tocco lungo blocca,
+     * e un tocco su un tasto già attivo lo rilascia. Restituisce cosa fare al rilascio del dito.
+     */
+    fun modifierDown(get: () -> Latch, set: (Latch) -> Unit): (() -> Unit)? {
+        val cur = get()
+        if (PcKeyboardPrefs.modsToggle) {
+            set(if (cur == Latch.OFF) Latch.LOCK else Latch.OFF)
+            return null
+        }
+        if (cur != Latch.OFF) {
+            set(Latch.OFF)
+            return null
+        }
+        set(Latch.ONCE)
+        val hold = scope.launch {
+            delay(LONG_PRESS_MS)
+            if (get() == Latch.ONCE) {
+                set(Latch.LOCK)
+                view.lightTick()
+            }
+        }
+        return { hold.cancel() }
     }
 
     // Tastiera chiusa: niente modificatori rimasti premuti.
@@ -389,7 +414,7 @@ fun PcKeyboard(
                 onRelease = { it.unbind() },
                 modifier = Modifier.size(1.dp),
             )
-            HeaderChip("Android", onSwitchToSystem)
+            HeaderChip("⚙") { settings = true }
             HeaderChip("✕", onClose)
         }
         val langSwipe: (Int) -> Unit = { step ->
@@ -422,14 +447,11 @@ fun PcKeyboard(
                         onDown = {
                             view.lightTick()
                             when {
-                                key.mod != null -> {
-                                    setLatch(key.mod, next(latches[key.mod] ?: Latch.OFF))
-                                    null
-                                }
-                                key.fn -> {
-                                    fnLatch = next(fnLatch)
-                                    null
-                                }
+                                key.mod != null -> modifierDown(
+                                    get = { latches[key.mod] ?: Latch.OFF },
+                                    set = { setLatch(key.mod, it) },
+                                )
+                                key.fn -> modifierDown(get = { fnLatch }, set = { fnLatch = it })
                                 else -> press(key).let { (up, again) ->
                                     refresh()
                                     val job: Job? = if (key.repeat) {
@@ -618,6 +640,9 @@ private fun KeyCap(
         )
     }
 }
+
+/** Tocco lungo su Shift/Ctrl/Alt/Win/Fn: restano premuti. */
+private const val LONG_PRESS_MS = 450L
 
 /** Quanto far scorrere il dito sulla barra spaziatrice per cambiare lingua dei suggerimenti. */
 private const val SWIPE_DP = 28

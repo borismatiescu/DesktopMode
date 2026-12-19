@@ -1378,7 +1378,6 @@ internal class FireUrlTarget(private val tab: FireTab) : TextTarget {
     }
 
     override val fullEditor: Boolean get() = true
-    override val wordSuggestions: Boolean get() = false
     override val text: String get() = tab.editingUrl.orEmpty()
 
     /** true mentre la barra indirizzi è in modifica (bordo azzurro). */

@@ -57,7 +57,11 @@ internal object WordSuggestions {
     /** Lingua successiva ([step] = +1) o precedente (−1): IT → EN → IT+EN. */
     fun cycleLang(step: Int) {
         val all = SuggestLang.entries
-        lang = all[(lang.ordinal + step).mod(all.size)]
+        setLang(all[(lang.ordinal + step).mod(all.size)])
+    }
+
+    fun setLang(value: SuggestLang) {
+        lang = value
         appContext?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)?.edit()?.putString(KEY_LANG, lang.name)?.apply()
     }
 
@@ -72,6 +76,38 @@ internal object WordSuggestions {
         e.user.learn(word, prev, sentenceStart)
         main.removeCallbacks(saveLater)
         main.postDelayed(saveLater, 4000)
+    }
+
+    /** Cambia a ogni parola aggiunta o tolta a mano (per ridisegnare l'elenco). */
+    var userVersion by mutableStateOf(0)
+        private set
+
+    /** Parole imparate che non sono nei dizionari (nomi, gergo, aggiunte a mano), le più usate prima. */
+    fun newWords(): List<Pair<String, Int>> {
+        val e = engine ?: return emptyList()
+        return e.user.words.entries
+            .filter { !e.inDictionary(it.key) }
+            .map { (w, en) -> (if (en.caps * 2 > en.count) w.replaceFirstChar { it.uppercaseChar() } else w) to en.count }
+            .sortedWith(compareByDescending<Pair<String, Int>> { it.second }.thenBy { it.first.lowercase() })
+    }
+
+    fun addWord(word: String) {
+        val e = engine ?: return
+        e.user.add(word)
+        userVersion++
+        flushSoon()
+    }
+
+    fun removeWord(word: String) {
+        val e = engine ?: return
+        e.user.remove(word)
+        userVersion++
+        flushSoon()
+    }
+
+    private fun flushSoon() {
+        main.removeCallbacks(saveLater)
+        main.postDelayed(saveLater, 1000)
     }
 
     /** Salva subito le parole imparate (tastiera chiusa). */
@@ -95,7 +131,7 @@ internal object WordSuggestions {
         }
     }
 
-    /** Tipo di campo Android adatto ai suggerimenti (no password, indirizzi web, email, numeri). */
+    /** Tipo di campo Android adatto ai suggerimenti (no password e numeri). */
     fun inputTypeAllows(inputType: Int): Boolean {
         val cls = inputType and InputType.TYPE_MASK_CLASS
         if (cls != InputType.TYPE_CLASS_TEXT) return cls == InputType.TYPE_NULL
@@ -103,9 +139,6 @@ internal object WordSuggestions {
             InputType.TYPE_TEXT_VARIATION_PASSWORD,
             InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
             InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD,
-            InputType.TYPE_TEXT_VARIATION_URI,
-            InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
-            InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS,
             -> false
             else -> true
         }

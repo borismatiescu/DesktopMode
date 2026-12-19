@@ -66,7 +66,6 @@ class DesktopShellOverlay(
     /** Testo di ricerca del menu: lo scrive il pannello tastiera del telefono. */
     val searchTarget = object : TextTarget {
         override val fullEditor: Boolean get() = true
-        override val wordSuggestions: Boolean get() = false
         override val text: String get() = DesktopSession.searchQuery
         override fun setText(text: String): Boolean {
             DesktopSession.searchQuery = text
