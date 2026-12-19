@@ -49,7 +49,7 @@ class DesktopKeepAliveService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val notification = Notification.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_app_screens)
+            .setSmallIcon(R.drawable.ic_notif_pc)
             .setContentTitle("Desktop attivo sul monitor")
             .setContentText("Browser e lettori restano attivi anche usando altre app")
             .setContentIntent(open)
