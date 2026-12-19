@@ -474,6 +474,13 @@ class MainActivity : ComponentActivity() {
             cursor.links = controller
         }
         DesktopKeepAliveService.update(this, presentations.isNotEmpty())
+        // Su Android 13+ senza il permesso delle notifiche quella del servizio non si vede:
+        // lo chiediamo (una volta) e appena concesso la ripubblichiamo.
+        if (presentations.isNotEmpty()) {
+            it.brm4t.desktopmode.presentation.DownloadNotifier.canNotify(this) {
+                DesktopKeepAliveService.repost(this)
+            }
+        }
     }
 
     private fun showPresentation(display: Display, controller: PresentationController) {
