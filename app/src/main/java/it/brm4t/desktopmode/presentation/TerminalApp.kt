@@ -169,6 +169,7 @@ private class TerminalTextTarget(
     private val scope: CoroutineScope,
 ) : TextTarget {
     override val fullEditor: Boolean get() = true
+    override val wordSuggestions: Boolean get() = false
     override val text: String get() = state.input
     override fun setText(text: String): Boolean {
         state.input = text

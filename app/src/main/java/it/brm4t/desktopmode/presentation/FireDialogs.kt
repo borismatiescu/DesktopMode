@@ -305,8 +305,11 @@ internal class DialogFieldTarget(
     private val get: () -> String,
     private val set: (String) -> Unit,
     private val onSubmit: () -> Unit,
+    /** Campo password: niente suggerimenti di parole. */
+    private val secret: Boolean = false,
 ) : TextTarget {
     override val fullEditor: Boolean get() = true
+    override val wordSuggestions: Boolean get() = !secret
     override val text: String get() = get()
     override fun setText(text: String): Boolean {
         set(text)
@@ -476,7 +479,7 @@ private fun AuthContent(dialog: AuthDialog, controller: PresentationController) 
     Heading(dialog.title ?: "Accesso richiesto")
     Message(dialog.prompt.message)
     if (dialog.previousFailed) Text("Nome utente o password errati, riprova.", color = Color(0xFFFF8A80), fontSize = 12.sp)
-    val passTarget = remember(dialog) { DialogFieldTarget({ dialog.password }, { dialog.password = it }, { dialog.ok() }) }
+    val passTarget = remember(dialog) { DialogFieldTarget({ dialog.password }, { dialog.password = it }, { dialog.ok() }, secret = true) }
     if (!dialog.onlyPassword) {
         val userTarget = remember(dialog) {
             DialogFieldTarget({ dialog.user }, { dialog.user = it }, { controller.requestKeyboard(passTarget) })

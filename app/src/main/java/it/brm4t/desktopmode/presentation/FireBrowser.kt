@@ -14,6 +14,7 @@ import androidx.compose.runtime.setValue
 import it.brm4t.desktopmode.desktop.DisplayScale
 import it.brm4t.desktopmode.desktop.DesktopSession
 import it.brm4t.desktopmode.desktop.TextTarget
+import it.brm4t.desktopmode.ui.WordSuggestions
 import org.mozilla.geckoview.AllowOrDeny
 import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.GeckoRuntime
@@ -1261,8 +1262,20 @@ a{display:inline-block;margin:16px 12px 0 0;padding:12px 20px;border-radius:10px
 internal class GeckoFieldTarget(private val tab: FireTab) : TextTarget {
     private val session: GeckoSession get() = tab.session
 
-    private fun connection(): InputConnection? =
-        session.textInput.onCreateInputConnection(EditorInfo())
+    /** Tipo del campo della pagina (password, email…), saputo da Gecko quando dà la connessione. */
+    private var fieldInputType = 0
+
+    private fun connection(): InputConnection? {
+        val info = EditorInfo()
+        return session.textInput.onCreateInputConnection(info).also { fieldInputType = info.inputType }
+    }
+
+    // Niente suggerimenti (né parole imparate) nei campi password, email e indirizzi.
+    override val wordSuggestions: Boolean
+        get() {
+            currentConnection()
+            return WordSuggestions.inputTypeAllows(fieldInputType)
+        }
 
     // Il testo non lo leggiamo (la tastiera scrive lettera per lettera): chiederlo a Gecko dal
     // thread principale apriva connessioni nuove e confondeva il campo.
@@ -1365,6 +1378,7 @@ internal class FireUrlTarget(private val tab: FireTab) : TextTarget {
     }
 
     override val fullEditor: Boolean get() = true
+    override val wordSuggestions: Boolean get() = false
     override val text: String get() = tab.editingUrl.orEmpty()
 
     /** true mentre la barra indirizzi è in modifica (bordo azzurro). */

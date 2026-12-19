@@ -262,6 +262,30 @@ internal class DirectInputView(context: Context) : View(context) {
         return true
     }
 
+    /**
+     * Testo prima del cursore per i suggerimenti di parole (al massimo [max] caratteri).
+     * null se il campo non ci dà il suo testo (pagine web): allora la tastiera ricorda da sé
+     * le lettere scritte. Con una selezione: testo vuoto (niente parola in corso).
+     */
+    fun textBeforeCursor(max: Int = 64): String? {
+        val t = target ?: return null
+        if (!t.fullEditor) return null
+        val start = selStart()
+        if (start != selEnd()) return ""
+        return buffer.substring(maxOf(0, start - max), start.coerceAtMost(buffer.length))
+    }
+
+    /** Suggerimento scelto: cancella [count] caratteri prima del cursore e scrive [text]. */
+    fun replaceBeforeCursor(count: Int, text: String): Boolean {
+        val ic = connection ?: return false
+        if (target == null) return false
+        ic.beginBatchEdit()
+        if (count > 0) ic.deleteSurroundingText(count, 0)
+        ic.commitText(text, 1)
+        ic.endBatchEdit()
+        return true
+    }
+
     fun bind(t: TextTarget, close: () -> Unit, showRequest: Int) {
         onClose = close
         systemIme = true

@@ -15,6 +15,7 @@ import android.os.Looper
 import android.os.SystemClock
 import it.brm4t.desktopmode.DesktopActivity
 import it.brm4t.desktopmode.data.AppLauncher
+import it.brm4t.desktopmode.ui.WordSuggestions
 import android.util.Log
 import android.view.Display
 import android.view.Gravity
@@ -316,6 +317,10 @@ class CursorAccessibilityService : AccessibilityService(), CursorController.List
 
 /** Scrive nel campo di testo di un'altra app tramite ACTION_SET_TEXT / ACTION_SET_SELECTION. */
 private class NodeTextTarget(private val node: AccessibilityNodeInfo) : TextTarget {
+    // Campi password, email e indirizzi delle altre app: niente suggerimenti di parole.
+    override val wordSuggestions: Boolean
+        get() = !node.isPassword && WordSuggestions.inputTypeAllows(node.inputType)
+
     override val text: String
         get() {
             node.refresh()
