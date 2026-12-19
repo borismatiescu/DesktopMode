@@ -57,10 +57,10 @@ internal object WordSuggestions {
     /** Lingua successiva ([step] = +1) o precedente (−1): IT → EN → IT+EN. */
     fun cycleLang(step: Int) {
         val all = SuggestLang.entries
-        setLang(all[(lang.ordinal + step).mod(all.size)])
+        chooseLang(all[(lang.ordinal + step).mod(all.size)])
     }
 
-    fun setLang(value: SuggestLang) {
+    fun chooseLang(value: SuggestLang) {
         lang = value
         appContext?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)?.edit()?.putString(KEY_LANG, lang.name)?.apply()
     }

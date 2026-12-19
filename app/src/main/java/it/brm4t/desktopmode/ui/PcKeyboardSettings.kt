@@ -53,7 +53,7 @@ internal object PcKeyboardPrefs {
         modsToggle = prefs()?.getBoolean(KEY_TOGGLE, false) ?: false
     }
 
-    fun setModsToggle(value: Boolean) {
+    fun chooseModsToggle(value: Boolean) {
         modsToggle = value
         prefs()?.edit()?.putBoolean(KEY_TOGGLE, value)?.apply()
     }
@@ -94,7 +94,7 @@ internal fun PcKeyboardSettingsDialog(onDismiss: () -> Unit, onChooseKeyboard: (
                     Box(
                         Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
                             .background(if (on) Color(0xFF26446E) else RowBg)
-                            .clickable { WordSuggestions.setLang(l) }
+                            .clickable { WordSuggestions.chooseLang(l) }
                             .padding(vertical = 12.dp),
                         contentAlignment = Alignment.Center,
                     ) { Text(l.label, color = Color.White, fontSize = 14.sp) }
@@ -105,12 +105,12 @@ internal fun PcKeyboardSettingsDialog(onDismiss: () -> Unit, onChooseKeyboard: (
                 "Un tocco per un tasto",
                 "Valgono per il tasto successivo. Tocco lungo: restano premuti finché non li tocchi di nuovo.",
                 selected = !PcKeyboardPrefs.modsToggle,
-            ) { PcKeyboardPrefs.setModsToggle(false) }
+            ) { PcKeyboardPrefs.chooseModsToggle(false) }
             ChoiceRow(
                 "Interruttore",
                 "Un tocco li tiene premuti, un altro tocco li rilascia.",
                 selected = PcKeyboardPrefs.modsToggle,
-            ) { PcKeyboardPrefs.setModsToggle(true) }
+            ) { PcKeyboardPrefs.chooseModsToggle(true) }
         }
     }
 }
