@@ -346,7 +346,7 @@ internal class WordEngine(
 
         fun userBonus(lower: String): Double {
             var b = 0.0
-            user.words[lower]?.let { b += 2.5 * ln(1.0 + it.count) * user.freshness(it) }
+            user.words[lower]?.let { b += 3.5 * ln(1.0 + it.count) * user.freshness(it) }
             pairMap?.get(lower)?.let { b += 3.0 * ln(1.0 + it.count) * user.freshness(it) }
             return b
         }
