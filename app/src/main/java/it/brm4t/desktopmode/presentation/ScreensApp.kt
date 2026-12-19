@@ -175,6 +175,16 @@ fun ScreensApp(window: InternalWindow, controller: PresentationController) {
 
         AdvancedSettings()
 
+        // Versione e numero di build (stesso numero dell'artifact su GitHub): per capire quale APK è installato.
+        val appContext = LocalContext.current
+        val build = remember {
+            runCatching {
+                val info = appContext.packageManager.getPackageInfo(appContext.packageName, 0)
+                "DesktopMode ${info.versionName} · build ${info.longVersionCode}"
+            }.getOrDefault("DesktopMode")
+        }
+        Text(build, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+
         Text(
             "Spostare le finestre: trascina la barra del titolo oltre il bordo, oppure usa ⇄ nella barra " +
                 "del titolo o il tasto LB del controller. Il cursore passa all'altro schermo spingendolo oltre il bordo.",
