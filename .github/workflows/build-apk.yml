@@ -30,7 +30,11 @@ jobs:
           java-version: "25"
 
       # SDK Android + licenze accettate (AGP scarica da solo la platform 37.2 mancante)
+      # (il pacchetto 'tools' di default non esiste più: installiamo solo platform-tools)
       - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
 
       - uses: gradle/actions/setup-gradle@v4
 
