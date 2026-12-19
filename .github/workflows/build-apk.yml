@@ -13,6 +13,10 @@ on:
     branches: [ "**" ]
   workflow_dispatch:
 
+# Serve per pubblicare la Release con l'APK.
+permissions:
+  contents: write
+
 concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
@@ -77,3 +81,18 @@ jobs:
           name: DesktopMode-${{ env.BUILD_TYPE }}-${{ github.run_number }}
           path: app/build/outputs/apk/${{ env.BUILD_TYPE }}/*.apk
           if-no-files-found: error
+
+      # Solo per la release firmata compilata su bench: Release "Build N" con l'APK, scaricabile
+      # con un tocco da github.com/<repo>/releases (dal telefono, senza zip).
+      - name: Pubblica la Release
+        if: env.BUILD_TYPE == 'release' && github.ref == 'refs/heads/claude_mobile_brench'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK=$(ls app/build/outputs/apk/release/*.apk | head -n 1)
+          cp "$APK" "DesktopMode-build-${{ github.run_number }}.apk"
+          gh release create "build-${{ github.run_number }}" "DesktopMode-build-${{ github.run_number }}.apk" \
+            --target "${{ github.sha }}" \
+            --title "Build ${{ github.run_number }}" \
+            --notes "APK release firmato, commit ${GITHUB_SHA::7}" \
+            --prerelease
