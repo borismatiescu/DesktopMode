@@ -74,7 +74,6 @@ class PhoneDesktopActivity : ComponentActivity() {
     private fun applyLandscapeChoice() {
         requestedOrientation = DesktopSession.orientation
     }
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
