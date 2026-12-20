@@ -26,6 +26,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import it.brm4t.desktopmode.kde.KdeConnect
 import kotlin.math.hypot
 import kotlin.math.min
 
@@ -145,9 +146,10 @@ object PhoneTouchpad {
         update()
     }
 
-    /** Mostra o nasconde il touchpad: solo fuori dall'app, con lo schermo esterno attivo. */
+    /** Mostra o nasconde il touchpad: solo fuori dall'app, con lo schermo esterno attivo o un PC collegato (KDE Connect). */
     fun update() {
-        val wanted = enabled && startedActivities == 0 && service != null && DesktopSession.cursor.displayId != null
+        val target = DesktopSession.cursor.displayId != null || KdeConnect.inputActive
+        val wanted = enabled && startedActivities == 0 && service != null && target
         if (wanted) show() else hide()
     }
 

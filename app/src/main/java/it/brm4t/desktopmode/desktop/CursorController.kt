@@ -54,12 +54,37 @@ interface ScreenLinks {
 }
 
 /**
+ * Puntatore di un altro computer (PC collegato con KDE Connect): quando c'è, il trackpad
+ * del telefono (anche quello sopra le altre app) comanda lui invece dello schermo esterno.
+ * Spostamenti in pixel già moltiplicati per la velocità.
+ */
+interface RemotePointer {
+    fun move(dx: Float, dy: Float)
+    fun click()
+    fun rightClick()
+    /** Tasto sinistro premuto / rilasciato (trascinamento). */
+    fun press()
+    fun release()
+    /** Rotella: dy < 0 = verso il basso (il contenuto sale), come trascinando col dito. */
+    fun scroll(dx: Float, dy: Float)
+}
+
+/** Chi fornisce il puntatore remoto attivo (null = niente, si comanda lo schermo esterno). */
+object RemotePointers {
+    @Volatile
+    var current: () -> RemotePointer? = { null }
+}
+
+/**
  * Stato del cursore virtuale sullo schermo esterno.
  * Il trackpad (telefono) lo muove; le azioni vanno a:
  * - [gestureBackend]: servizio di accessibilità → funziona su TUTTE le finestre
  * - [viewBackend]: fallback, solo sulla UI del nostro desktop
  */
-class CursorController {
+class CursorController(
+    /** true solo per il cursore della TV: può passare al PC collegato con KDE Connect. */
+    private val acceptsRemote: Boolean = false,
+) {
 
     interface Listener {
         fun onCursorMoved(position: Offset) {}
@@ -180,7 +205,18 @@ class CursorController {
     /** Velocità effettiva: quella di base (per la risoluzione) × quella scelta dall'utente. */
     private val speed: Float get() = pointerSpeed * DisplaySettings.pointerSpeed
 
+    /** Puntatore remoto attivo (PC con KDE Connect), null = schermo esterno. */
+    private val remote: RemotePointer? get() = if (acceptsRemote) RemotePointers.current() else null
+
+    /** Rotella accumulata per il PC: si manda a scatti, non a ogni movimento del dito. */
+    private var remoteScroll = Offset.Zero
+
     fun moveBy(delta: Offset) {
+        remote?.let {
+            val d = delta * BASE_POINTER_SPEED * DisplaySettings.pointerSpeed
+            it.move(d.x, d.y)
+            return
+        }
         if (displaySize == IntSize.Zero) return
         val raw = position + delta * speed
         val cross = edgeCross(raw)
@@ -193,6 +229,7 @@ class CursorController {
     }
 
     fun click() {
+        remote?.let { it.click(); return }
         backend?.tap(position)
         updatePressed(true)
         handler.postDelayed({ updatePressed(false) }, 120)
@@ -200,6 +237,7 @@ class CursorController {
 
     /** "Tasto destro": simulato come pressione prolungata. */
     fun secondaryClick() {
+        remote?.let { it.rightClick(); return }
         backend?.longPress(position)
         updatePressed(true)
         handler.postDelayed({ updatePressed(false) }, ViewConfiguration.getLongPressTimeout() + 150L)
@@ -207,11 +245,17 @@ class CursorController {
 
     /** Trascinamento (es. spostare una finestra dalla barra del titolo). */
     fun beginDrag() {
+        remote?.let { it.press(); return }
         updatePressed(true)
         backend?.beginDrag(position)
     }
 
     fun dragBy(delta: Offset) {
+        remote?.let {
+            val d = delta * BASE_POINTER_SPEED * DisplaySettings.pointerSpeed
+            it.move(d.x, d.y)
+            return
+        }
         val d = delta * speed
         if (carrying) {
             // La finestra è già sull'altro schermo: la muoviamo noi insieme al cursore.
@@ -237,6 +281,7 @@ class CursorController {
     }
 
     fun endDrag() {
+        remote?.let { it.release(); return }
         if (carrying) {
             carrying = false
             links?.endCarry()
@@ -250,18 +295,33 @@ class CursorController {
     private var wheelScroll = false
 
     fun beginScroll() {
+        remoteScroll = Offset.Zero
+        if (remote != null) return
         scrollPos = position
         wheelScroll = backend?.supportsWheel == true
         if (!wheelScroll) backend?.beginDrag(scrollPos)
     }
 
     fun scrollBy(delta: Offset) {
+        remote?.let {
+            remoteScroll += delta * BASE_SCROLL_SPEED
+            // Uno scatto di rotella ogni ~20 px di dito (su X11 conta solo la direzione).
+            if (kotlin.math.abs(remoteScroll.y) >= REMOTE_SCROLL_STEP || kotlin.math.abs(remoteScroll.x) >= REMOTE_SCROLL_STEP) {
+                it.scroll(remoteScroll.x, remoteScroll.y)
+                remoteScroll = Offset.Zero
+            }
+            return
+        }
         if (wheelScroll && backend?.wheel(position, delta * scrollSpeed) == true) return
         scrollPos = clamp(scrollPos + delta * scrollSpeed)
         backend?.dragTo(scrollPos)
     }
 
     fun endScroll() {
+        if (remote != null) {
+            remoteScroll = Offset.Zero
+            return
+        }
         if (wheelScroll) wheelScroll = false else backend?.endDrag()
     }
 
@@ -271,6 +331,7 @@ class CursorController {
     /** Pinch continuo (pagina del browser): due dita simulate attorno a [center]. */
     fun beginPinch(center: Offset, span: Float): Boolean {
         endPinch()
+        if (remote != null) return false
         val b = displayId?.let { displayBackends[it] } ?: viewBackend ?: return false
         if (!b.beginPinch(center, span)) return false
         pinchBackend = b
@@ -299,6 +360,7 @@ class CursorController {
     private companion object {
         const val BASE_POINTER_SPEED = 1.8f
         const val BASE_SCROLL_SPEED = 1.5f
+        const val REMOTE_SCROLL_STEP = 20f
     }
 
     private fun clamp(p: Offset) = Offset(

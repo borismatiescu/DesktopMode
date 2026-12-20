@@ -4,6 +4,8 @@
 
     <!-- Browser interno della modalità Presentazione -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- KDE Connect: trovare i PC sulla rete Wi‑Fi (Android 17 e successivi lo chiedono a parte). -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 
     <!-- FireBrowser: videochiamate e siti che chiedono la posizione (solo se l'utente consente) -->
     <uses-permission android:name="android.permission.CAMERA" />

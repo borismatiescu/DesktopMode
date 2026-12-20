@@ -1,5 +1,6 @@
 package it.brm4t.desktopmode.ui
 
+import it.brm4t.desktopmode.kde.KdeConnect
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.KeyCharacterMap
@@ -330,6 +331,17 @@ fun PcKeyboard(
         val downTime = SystemClock.uptimeMillis()
         var repeats = 0
         val text = key.text?.let { if (shift) key.shifted ?: it else it }
+        // PC collegato con KDE Connect e scelto: tutti i tasti vanno al PC.
+        if (KdeConnect.inputActive) {
+            fun held(mod: Mod) = (latches[mod] ?: Latch.OFF) != Latch.OFF
+            val ctrl = held(Mod.CTRL)
+            val alt = held(Mod.ALT)
+            val win = held(Mod.META)
+            val toPc: () -> Unit = { KdeConnect.sendKey(text, key.code, ctrl, alt, shift, win) }
+            toPc()
+            releaseOnce()
+            return {} to toPc
+        }
         // Carattere senza Ctrl/Alt/Win con un campo attivo: si scrive com'è (anche è, à, €).
         if (text != null && !combo && currentTarget != null) {
             val write = {
@@ -400,7 +412,11 @@ fun PcKeyboard(
                 }
             } else {
                 Text(
-                    if (target != null) "⌨ Tastiera PC · scrive nel campo" else "⌨ Tastiera PC · tasti alla finestra in primo piano",
+                    when {
+                        KdeConnect.inputActive -> "⌨ Tastiera PC · tasti al PC (KDE Connect)"
+                        target != null -> "⌨ Tastiera PC · scrive nel campo"
+                        else -> "⌨ Tastiera PC · tasti alla finestra in primo piano"
+                    },
                     color = Color(0xFF8A8F99),
                     fontSize = 11.sp,
                     maxLines = 1,

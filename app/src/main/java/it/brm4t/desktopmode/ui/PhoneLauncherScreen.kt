@@ -49,6 +49,7 @@ import androidx.compose.ui.platform.LocalContext
 import it.brm4t.desktopmode.data.AppInfo
 import it.brm4t.desktopmode.desktop.CastMode
 import it.brm4t.desktopmode.desktop.MediaKeys
+import it.brm4t.desktopmode.kde.KdeConnect
 
 private val HomeBorder = Color(0xFF2E3138)
 
@@ -179,6 +180,11 @@ private fun HomeTouchpad(
 ) {
     val context = LocalContext.current
     var mediaKeysOpen by rememberSaveable { mutableStateOf(false) }
+    // PC collegato con KDE Connect: il riquadro diventa il suo touchpad e la barra in basso si accende.
+    val kdePc = KdeConnect.connected
+    var pcKeyboardOpen by rememberSaveable { mutableStateOf(false) }
+    if (kdePc == null) pcKeyboardOpen = false
+    val hostView = androidx.compose.ui.platform.LocalView.current
     Column(
         Modifier
             .fillMaxSize()
@@ -190,11 +196,34 @@ private fun HomeTouchpad(
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val landscape = maxWidth > maxHeight
             val header: @Composable () -> Unit = {
-                Text("Nessun dispositivo collegato", color = Color(0xFFB0B4BC), fontSize = 14.sp)
+                if (kdePc != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "Collegato a: ${kdePc.name} (KDE Connect)",
+                            color = Color(0xFFB0B4BC),
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        androidx.compose.material3.IconButton(onClick = KdeConnect::disconnect) {
+                            androidx.compose.material3.Icon(
+                                androidx.compose.ui.res.painterResource(it.brm4t.desktopmode.R.drawable.ic_exit),
+                                contentDescription = "Scollega il PC",
+                                tint = Color(0xFFFF8A80),
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                    }
+                } else {
+                    Text("Nessun dispositivo collegato", color = Color(0xFFB0B4BC), fontSize = 14.sp)
+                }
             }
             val start: @Composable () -> Unit = {
                 // "Lancia su telefono" è il terzo pulsante del selettore qui sotto.
+                // KDE (a sinistra di Trasmetti): cerca i PC con KDE Connect e ci si collega.
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    KdeButton()
                     Button(onClick = onCast, modifier = Modifier.weight(1f).height(48.dp)) { Text("Trasmetti") }
                     // Schermo simulato (1080p) per provare il desktop senza TV.
                     SimulateBall(size = 44.dp)
@@ -227,11 +256,23 @@ private fun HomeTouchpad(
                             .weight(1f)
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(20.dp))
-                            .background(Color(0xFF07080B))
-                            .border(1.dp, HomeBorder, RoundedCornerShape(20.dp)),
+                            .background(if (kdePc != null) Color.Black else Color(0xFF07080B))
+                            .border(1.dp, HomeBorder, RoundedCornerShape(20.dp))
+                            .then(
+                                if (kdePc != null) {
+                                    // Touchpad del PC: stessi gesti di quello della TV (il cursore li manda al PC).
+                                    Modifier.trackpadGestures(
+                                        it.brm4t.desktopmode.desktop.DesktopSession.cursor,
+                                        onThreeFingerSwipe = { dir -> kdeSwipe(dir) },
+                                        onClickFeedback = { hostView.lightTick() },
+                                    )
+                                } else {
+                                    Modifier
+                                },
+                            ),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
+                        if (kdePc == null) Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
                             Text("Touchpad", color = Color(0xFF6B7180), fontSize = 18.sp)
                             Spacer(Modifier.height(8.dp))
                             Text(
@@ -256,18 +297,31 @@ private fun HomeTouchpad(
                     }
                 }
             }
-            // Barra in basso spenta: senza TV non c'è niente da comandare.
+            // Barra in basso: spenta senza TV, accesa con un PC collegato (tasti mandati al PC).
             val nav: @Composable (Boolean) -> Unit = { vertical ->
                 NavigationBar(
                     vertical = vertical,
-                    enabled = false,
+                    enabled = kdePc != null,
                     lockEnabled = false,
                     onLock = {},
-                    onKeyboard = {},
-                    onBack = {},
-                    onHome = {},
-                    onWindows = {},
+                    onKeyboard = { pcKeyboardOpen = !pcKeyboardOpen },
+                    onBack = { KdeConnect.back() },
+                    onHome = { KdeConnect.home() },
+                    onWindows = { KdeConnect.windows() },
                 )
+            }
+            // Tastiera PC per il PC collegato (i tasti vanno al PC, non a un campo del telefono).
+            val pcKeyboard: @Composable (androidx.compose.ui.unit.Dp) -> Unit = { keyHeight ->
+                if (pcKeyboardOpen && kdePc != null) {
+                    PcKeyboard(
+                        target = null,
+                        presentation = null,
+                        keyHeight = keyHeight,
+                        onTargetDone = {},
+                        onSwitchToSystem = {},
+                        onClose = { pcKeyboardOpen = false },
+                    )
+                }
             }
             if (landscape) {
                 // Orizzontale: comandi in colonna a sinistra, riquadro grande a destra (come il touchpad).
@@ -284,7 +338,10 @@ private fun HomeTouchpad(
                         }
                         nav(true)
                     }
-                    center(Modifier.weight(1f).fillMaxHeight())
+                    Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        center(Modifier.weight(1f).fillMaxWidth())
+                        pcKeyboard(32.dp)
+                    }
                 }
             } else {
                 Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -292,8 +349,9 @@ private fun HomeTouchpad(
                     start()
                     modeRow()
                     center(Modifier.weight(1f).fillMaxWidth())
-                    apps()
+                    if (!pcKeyboardOpen) apps()
                     nav(false)
+                    pcKeyboard(44.dp)
                 }
             }
         }

@@ -20,7 +20,7 @@ import java.lang.ref.WeakReference
 
 /** Stato condiviso tra trackpad (telefono), desktop (monitor) e servizio di accessibilità. */
 object DesktopSession {
-    val cursor = CursorController()
+    val cursor = CursorController(acceptsRemote = true)
 
     /** Mouse esterno collegato al telefono: muove il cursore sulla TV. */
     val mouse = ExternalMouse(cursor)

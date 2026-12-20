@@ -1,5 +1,6 @@
 package it.brm4t.desktopmode.ui
 
+import it.brm4t.desktopmode.kde.KdeConnect
 import android.os.SystemClock
 import android.widget.Toast
 import androidx.compose.foundation.Image
@@ -139,6 +140,8 @@ fun TrackpadScreen(
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
     val hostView = androidx.compose.ui.platform.LocalView.current
+    /** Opzione KDE scelta nel selettore: trackpad, tastiera e tasti in basso vanno al PC. */
+    val kdeActive = KdeConnect.inputActive
 
     // Gioco in primo piano sulla TV: al posto del touchpad i comandi di gioco (finché non si sceglie il touchpad).
     val activeGame = (presentation as? PresentationController)?.activeGame
@@ -315,6 +318,7 @@ fun TrackpadScreen(
                         if (keyboardTarget != null) closeKeyboard()
                         onMirroring()
                     },
+                    showKde = true,
                 )
             }
             val extras: @Composable () -> Unit = {
@@ -372,7 +376,10 @@ fun TrackpadScreen(
                                     cursor,
                                     // Tre dita: ↑ finestre/menu app, ↓ Home, ← Indietro, → altro monitor.
                                     onThreeFingerSwipe = { dir ->
-                                        when (dir) {
+                                        // PC collegato con KDE e scelto: i gesti vanno al PC.
+                                        val toPc = KdeConnect.inputActive
+                                        if (toPc) kdeSwipe(dir)
+                                        if (!toPc) when (dir) {
                                             ThreeFingerSwipe.UP -> if (presentation != null) {
                                                 presentation.toggleWindows()
                                             } else {
@@ -408,7 +415,7 @@ fun TrackpadScreen(
             val nav: @Composable (Boolean) -> Unit = { vertical ->
                 NavigationBar(
                     vertical = vertical,
-                    enabled = control != null || presentation != null,
+                    enabled = control != null || presentation != null || kdeActive,
                     onLock = {
                         if (keyboardTarget != null) closeKeyboard()
                         openWindows = null
@@ -419,6 +426,8 @@ fun TrackpadScreen(
                     onKeyboard = {
                         when {
                             pcKeyboardOpen -> closeKeyboard()
+                            // PC collegato con KDE: sempre la tastiera PC, i tasti vanno al PC.
+                            kdeActive -> openPcKeyboard(null)
                             // Tastiera PC: si apre anche senza un campo (i tasti vanno alla finestra).
                             DesktopSession.pcKeyboard ->
                                 openPcKeyboard(presentation?.pcKeyboardTarget() ?: control?.focusedTextField())
@@ -430,14 +439,18 @@ fun TrackpadScreen(
                             else -> openKeyboard()
                         }
                     },
-                    onBack = { presentation?.back() ?: control?.back() },
-                    onHome = { presentation?.home() ?: control?.home() },
+                    onBack = { if (kdeActive) KdeConnect.back() else presentation?.back() ?: control?.back() },
+                    onHome = { if (kdeActive) KdeConnect.home() else presentation?.home() ?: control?.home() },
                     onWindows = {
-                        closeKeyboard()
-                        if (presentation != null) {
-                            presentation.toggleWindows()
+                        if (kdeActive) {
+                            KdeConnect.windows()
                         } else {
-                            openWindows = if (openWindows == null) control?.openWindows().orEmpty() else null
+                            closeKeyboard()
+                            if (presentation != null) {
+                                presentation.toggleWindows()
+                            } else {
+                                openWindows = if (openWindows == null) control?.openWindows().orEmpty() else null
+                            }
                         }
                     },
                     // 🎮: gioco già attivo = torna ai suoi comandi; sito nel browser = modalità gioco col
@@ -730,7 +743,11 @@ internal fun ModeRow(
     onThird: () -> Unit,
     /** false dove la pallina "Simula" c'è già (accanto a Trasmetti). */
     showSimulate: Boolean = true,
+    /** Con la TV: quarta opzione KDE (trackpad e tastiera al PC collegato con KDE Connect). */
+    showKde: Boolean = false,
 ) {
+    val kdeSelected = showKde && KdeConnect.inputActive
+    val openKde = rememberKdeOpener()
     // Schermo simulato acceso: qui la pallina per spegnerlo (la pagina con Trasmetti non si vede più).
     val simulating = showSimulate && it.brm4t.desktopmode.desktop.SimulatedDisplay.rememberIsOn()
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -743,11 +760,27 @@ internal fun ModeRow(
                     .background(Color(0xFF1C1E24))
                     .padding(3.dp),
             ) {
-                ModeOption(R.drawable.ic_mode_external, "App esterne", selected = mode == CastMode.APPS, Modifier.weight(1f)) {
+                ModeOption(R.drawable.ic_mode_external, "App esterne", selected = mode == CastMode.APPS && !kdeSelected, Modifier.weight(1f)) {
+                    KdeConnect.useForInput = false
                     onModeChange(CastMode.APPS)
                 }
-                ModeOption(R.drawable.ic_mode_internal, "App interne", selected = mode == CastMode.PRESENTATION, Modifier.weight(1f)) {
+                ModeOption(R.drawable.ic_mode_internal, "App interne", selected = mode == CastMode.PRESENTATION && !kdeSelected, Modifier.weight(1f)) {
+                    KdeConnect.useForInput = false
                     onModeChange(CastMode.PRESENTATION)
+                }
+                if (showKde) {
+                    // PC collegato: trackpad e tastiera vanno a lui; altrimenti si cercano i PC.
+                    ModeOption(R.drawable.ic_mode_kde, "KDE Connect", selected = kdeSelected, Modifier.weight(1f)) {
+                        if (KdeConnect.connected != null) {
+                            if (kdeSelected) {
+                                openKde()
+                            } else {
+                                KdeConnect.useForInput = true
+                            }
+                        } else {
+                            openKde()
+                        }
+                    }
                 }
                 if (thirdIsPhone) {
                     ModeOption(R.drawable.ic_mode_phone, "Lancia su telefono", selected = false, Modifier.weight(1f), onClick = onThird)

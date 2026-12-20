@@ -99,6 +99,8 @@ class MainActivity : ComponentActivity() {
         // Ogni nuovo avvio parte in modalità desktop.
         DesktopSession.exitMirroring()
         DesktopSession.init(this)
+        // KDE Connect: il trackpad può comandare un PC sulla stessa rete Wi‑Fi.
+        it.brm4t.desktopmode.kde.KdeConnect.init(this)
         DesktopSession.mouse.register(this)
         // Modalità App col mouse esterno: il focus torna al telefono (solo se siamo in primo piano).
         DesktopSession.mouse.reclaimFocus = {
@@ -115,6 +117,10 @@ class MainActivity : ComponentActivity() {
                     if (isTrackpadMode()) DesktopSession.backFromPhone()
                 }
                 val display = externalDisplay
+                val tvOn = display != null && !DesktopSession.mirroring
+                androidx.compose.runtime.SideEffect { it.brm4t.desktopmode.kde.KdeConnect.tvConnected = tvOn }
+                // Finestra di KDE Connect (ricerca dei PC, associazione), sopra qualsiasi pagina.
+                it.brm4t.desktopmode.ui.KdeConnectDialog()
                 if (display != null && !DesktopSession.mirroring) {
                     TrackpadScreen(
                         cursor = cursor,
