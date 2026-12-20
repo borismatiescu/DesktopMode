@@ -11,6 +11,11 @@ import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import it.brm4t.desktopmode.desktop.MediaControls
+import it.brm4t.desktopmode.desktop.MediaEntry
+import it.brm4t.desktopmode.desktop.MediaKind
+import it.brm4t.desktopmode.desktop.MediaNow
+import it.brm4t.desktopmode.desktop.PhoneTouchpad
 import it.brm4t.desktopmode.desktop.RemotePointer
 import it.brm4t.desktopmode.desktop.RemotePointers
 import org.json.JSONObject
@@ -203,6 +208,9 @@ object KdeConnect {
         core = null
         if (c != null) Thread { c.stop() }.start()
         pcs = emptyList()
+        players.clear()
+        mprisAsked = null
+        pcMedia = null
         updateOverlay()
     }
 
@@ -274,12 +282,25 @@ object KdeConnect {
         }
 
         override fun onPacket(device: KdeDevice, type: String, body: JSONObject) {
-            // Fase 1-2: niente da fare con i pacchetti del PC (batteria, notifiche, mpris…).
+            // Del PC ci interessano solo i player multimediali (MPRIS); il resto (batteria,
+            // notifiche…) lo ignoriamo.
+            if (type == "kdeconnect.mpris") main.post { if (device.id == chosenId) mprisPacket(body) }
         }
     }
 
     private fun refresh() {
         val c = core
+        // PC appena collegato (anche dopo una ricaduta): chiediamo i suoi player multimediali.
+        val linked = chosenId?.let { c?.device(it) }?.takeIf { it.paired }
+        if (linked != null && linked !== mprisAsked) {
+            mprisAsked = linked
+            players.clear()
+            c?.send(linked, "kdeconnect.mpris.request", JSONObject().put("requestPlayerList", true))
+        } else if (linked == null && mprisAsked != null) {
+            mprisAsked = null
+            players.clear()
+            updatePcMedia()
+        }
         val list = c?.reachable.orEmpty().map { KdePc(it.id, it.name, it.type, it.pairState, it.verificationKey) }
         val wasConnected = connected != null
         pcs = list
@@ -304,7 +325,131 @@ object KdeConnect {
     }
 
     private fun updateOverlay() {
-        runCatching { it.brm4t.desktopmode.desktop.PhoneTouchpad.update() }
+        runCatching { PhoneTouchpad.update() }
+    }
+
+    // --- Player multimediali del PC (plugin MPRIS di KDE Connect) ---
+
+    /** Stato di un player del PC, aggiornato a pezzi dai pacchetti "kdeconnect.mpris". */
+    private class PcPlayer(val name: String) {
+        var title = ""
+        var artist = ""
+        var album = ""
+        var playing = false
+        var pos = 0L
+        var at = 0L
+        var length = 0L
+        var canSeek = false
+        var canNext = false
+        var canPrevious = false
+    }
+
+    private val players = LinkedHashMap<String, PcPlayer>()
+    private var mprisAsked: KdeDevice? = null
+    /** Player mostrato: quello che suona; se nessuno suona, l'ultimo scelto. */
+    private var pcPlayer: String? = null
+
+    /** Brano in corso sul PC (null = nessun player o PC non collegato). */
+    var pcMedia by mutableStateOf<MediaNow?>(null)
+        private set
+
+    private fun mprisRequest(body: JSONObject) {
+        val c = core ?: return
+        val d = chosenId?.let { c.device(it) } ?: return
+        c.send(d, "kdeconnect.mpris.request", body)
+    }
+
+    private fun mprisPacket(body: JSONObject) {
+        body.optJSONArray("playerList")?.let { arr ->
+            val names = (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotEmpty() }
+            players.keys.retainAll(names.toSet())
+            for (n in names) {
+                if (players[n] == null) {
+                    players[n] = PcPlayer(n)
+                    mprisRequest(JSONObject().put("player", n).put("requestNowPlaying", true))
+                }
+            }
+        }
+        val name = body.optString("player", "")
+        if (name.isNotEmpty()) {
+            val p = players.getOrPut(name) { PcPlayer(name) }
+            if (body.has("title")) p.title = body.optString("title")
+            if (body.has("artist")) p.artist = body.optString("artist")
+            if (body.has("album")) p.album = body.optString("album")
+            if (body.has("length")) p.length = body.optLong("length")
+            if (body.has("canSeek")) p.canSeek = body.optBoolean("canSeek")
+            if (body.has("canGoNext")) p.canNext = body.optBoolean("canGoNext")
+            if (body.has("canGoPrevious")) p.canPrevious = body.optBoolean("canGoPrevious")
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (body.has("isPlaying")) {
+                // La posizione riparte da dove era arrivata (il PC manda "pos" solo ogni tanto).
+                if (!body.has("pos")) {
+                    if (p.playing) p.pos += now - p.at
+                    p.at = now
+                }
+                p.playing = body.optBoolean("isPlaying")
+                if (p.playing) pcPlayer = name
+            }
+            if (body.has("pos")) {
+                p.pos = body.optLong("pos")
+                p.at = now
+            }
+        }
+        updatePcMedia()
+    }
+
+    private fun updatePcMedia() {
+        val p = players.values.firstOrNull { it.playing }
+            ?: pcPlayer?.let { players[it] }
+            ?: players.values.firstOrNull { it.title.isNotEmpty() }
+        pcPlayer = p?.name
+        pcMedia = p?.takeIf { it.title.isNotEmpty() || it.playing }?.let {
+            MediaNow(
+                kind = MediaKind.PC,
+                title = it.title.ifEmpty { it.name },
+                subtitle = listOf(it.artist, it.name).filter { s -> s.isNotEmpty() }.joinToString(" · "),
+                playing = it.playing,
+                positionMs = it.pos,
+                durationMs = it.length,
+                at = it.at,
+                canSeek = it.canSeek && it.length > 0,
+                tracks = true,
+            )
+        }
+    }
+
+    private object PcControls : MediaControls {
+        private fun action(name: String) {
+            val p = pcPlayer ?: return
+            mprisRequest(JSONObject().put("player", p).put("action", name))
+        }
+
+        override fun playPause() = action("PlayPause")
+        override fun next() = action("Next")
+        override fun previous() = action("Previous")
+
+        override fun seekTo(ms: Long) {
+            val p = pcPlayer ?: return
+            mprisRequest(JSONObject().put("player", p).put("SetPosition", ms))
+            players[p]?.let {
+                it.pos = ms
+                it.at = android.os.SystemClock.elapsedRealtime()
+            }
+            updatePcMedia()
+        }
+
+        override fun seekBy(ms: Long) {
+            val p = pcPlayer ?: return
+            // MPRIS: spostamento in microsecondi.
+            mprisRequest(JSONObject().put("player", p).put("Seek", ms * 1000))
+        }
+    }
+
+    /** Il player del PC come bersaglio multimediale (barra di avanzamento, notifica, tasti ♪). */
+    fun media(): MediaEntry? {
+        if (connected == null) return null
+        val now = pcMedia ?: return null
+        return MediaEntry(now, PcControls)
     }
 
     // --- Invio al PC ---

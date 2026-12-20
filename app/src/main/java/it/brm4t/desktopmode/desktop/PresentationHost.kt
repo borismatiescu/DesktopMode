@@ -72,6 +72,9 @@ interface PresentationHost {
      */
     fun mediaAction(action: MediaAction): Boolean = false
 
+    /** Video/audio delle app interne (browser o Lettore) per la barra di avanzamento e la notifica. */
+    fun media(): MediaEntry? = null
+
     /**
      * Pinch sul touchpad: uno scatto di zoom ([direction] > 0 ingrandisce, < 0 rimpicciolisce)
      * per la finestra in primo piano (pagina di FireBrowser, Foto). false = niente da ingrandire.

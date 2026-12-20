@@ -518,9 +518,26 @@ fun TrackpadScreen(
                         Modifier.fillMaxWidth().heightIn(max = 170.dp).verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) { extras() }
-                    center(Modifier.weight(1f).fillMaxWidth())
-                    // Sotto il touchpad, come su un portatile.
-                    if (pcKeyboardOpen) pcKeyboard(32.dp)
+                    if (pcKeyboardOpen && PcKeyboardPrefs.sideLeft) {
+                        // Tastiera alta a sinistra (impostazioni della tastiera), touchpad a destra.
+                        Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SideKeyboardBox(Modifier.fillMaxWidth(0.55f).fillMaxHeight()) { keyHeight ->
+                                PcKeyboard(
+                                    target = keyboardTarget,
+                                    presentation = presentation,
+                                    keyHeight = keyHeight,
+                                    onTargetDone = ::detachTarget,
+                                    onSwitchToSystem = { keyboardChooser = true },
+                                    onClose = ::closeKeyboard,
+                                )
+                            }
+                            center(Modifier.weight(1f).fillMaxHeight())
+                        }
+                    } else {
+                        center(Modifier.weight(1f).fillMaxWidth())
+                        // Sotto il touchpad, come su un portatile.
+                        if (pcKeyboardOpen) pcKeyboard(32.dp)
+                    }
                 }
             } else {
                 Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -686,6 +703,15 @@ private fun UnlockSlider(onUnlock: () -> Unit) {
  */
 @Composable
 internal fun MediaKeysBar(onAction: (MediaAction) -> Unit, dim: Boolean) {
+    // Sopra i tasti: titolo e barra di avanzamento del brano/video in corso (se c'è).
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        MediaProgress(dim)
+        MediaKeysRow(onAction, dim)
+    }
+}
+
+@Composable
+private fun MediaKeysRow(onAction: (MediaAction) -> Unit, dim: Boolean) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val bg = if (dim) Color(0xFF0E0F12) else Color(0xFF1C1E24)
     val fg = if (dim) Color(0xFF6A6E78) else Color(0xFFD5D8DE)

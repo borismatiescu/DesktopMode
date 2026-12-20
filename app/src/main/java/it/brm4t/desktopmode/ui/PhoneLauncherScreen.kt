@@ -163,6 +163,26 @@ fun PhoneLauncherScreen(
     }
 }
 
+/** Pulsante piccolo con icona (riga dei comandi in orizzontale). */
+@Composable
+private fun HomeIcon(icon: Int, label: String, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(40.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFF1C1E24))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        androidx.compose.material3.Icon(
+            androidx.compose.ui.res.painterResource(icon),
+            contentDescription = label,
+            tint = Color(0xFFD5D8DE),
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
 /**
  * Pagina iniziale senza TV: stessa impostazione della pagina del touchpad (sfondo nero, riquadro grande,
  * selettore External/Internal Apps con ↻, tasti multimediali ♪, barra in basso), con sopra i due modi
@@ -324,21 +344,28 @@ private fun HomeTouchpad(
                 }
             }
             if (landscape) {
-                // Orizzontale: comandi in colonna a sinistra, riquadro grande a destra (come il touchpad).
-                Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Column(Modifier.width(280.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        header()
-                        Column(
-                            Modifier.weight(1f).verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            start()
-                            modeRow()
-                            apps()
-                        }
-                        nav(true)
+                // Orizzontale: tutti i comandi in una riga in alto (icone piccole), sotto il riquadro grande.
+                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(Modifier.weight(0.8f)) { header() }
+                        KdeButton(height = 40.dp)
+                        HomeIcon(it.brm4t.desktopmode.R.drawable.ic_cast, "Trasmetti", onCast)
+                        SimulateBall(size = 40.dp)
+                        Box(Modifier.weight(1.1f)) { modeRow() }
+                        HomeIcon(it.brm4t.desktopmode.R.drawable.ic_apps, "App del telefono", onShowApps)
+                        Box(Modifier.weight(1.1f)) { nav(false) }
                     }
-                    Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (pcKeyboardOpen && kdePc != null && PcKeyboardPrefs.sideLeft) {
+                        // Tastiera alta a sinistra (impostazioni della tastiera), touchpad a destra.
+                        Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SideKeyboardBox(Modifier.fillMaxWidth(0.55f).fillMaxHeight()) { keyHeight -> pcKeyboard(keyHeight) }
+                            center(Modifier.weight(1f).fillMaxHeight())
+                        }
+                    } else {
                         center(Modifier.weight(1f).fillMaxWidth())
                         pcKeyboard(32.dp)
                     }

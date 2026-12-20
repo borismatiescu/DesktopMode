@@ -101,6 +101,10 @@ class MainActivity : ComponentActivity() {
         DesktopSession.init(this)
         // KDE Connect: il trackpad può comandare un PC sulla stessa rete Wi‑Fi.
         it.brm4t.desktopmode.kde.KdeConnect.init(this)
+        // Notifica stile media player per PC (KDE), browser e Lettore interno.
+        it.brm4t.desktopmode.desktop.MediaNotifier.init(this)
+        // Preferenze della tastiera PC (posizione in orizzontale) già pronte alla prima apertura.
+        it.brm4t.desktopmode.ui.PcKeyboardPrefs.init(this)
         DesktopSession.mouse.register(this)
         // Modalità App col mouse esterno: il focus torna al telefono (solo se siamo in primo piano).
         DesktopSession.mouse.reclaimFocus = {

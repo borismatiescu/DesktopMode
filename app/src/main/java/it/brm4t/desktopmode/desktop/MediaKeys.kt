@@ -6,7 +6,7 @@ import android.media.AudioManager
 /**
  * Tasti multimediali del trackpad:
  * - volume e muto agiscono sull'audio del telefono (che esce anche su monitor/TV)
- * - play/pausa e ±10 s vanno al browser o al Lettore interno; se non ce n'è uno,
+ * - play/pausa e ±10 s vanno al player del PC (KDE Connect), al browser o al Lettore interno; se non ce n'è uno,
  *   all'app musicale del telefono (brano precedente/successivo) tramite il servizio notifiche.
  */
 object MediaKeys {
@@ -16,6 +16,15 @@ object MediaKeys {
             MediaAction.VOLUME_UP -> adjust(context, AudioManager.ADJUST_RAISE)
             MediaAction.MUTE -> adjust(context, AudioManager.ADJUST_TOGGLE_MUTE)
             else -> {
+                // Brano/video scelto dal bersaglio unico (PC con KDE, browser, Lettore).
+                MediaHub.current()?.controls?.let { c ->
+                    when (action) {
+                        MediaAction.PREVIOUS -> c.seekBy(-10_000)
+                        MediaAction.NEXT -> c.seekBy(10_000)
+                        else -> c.playPause()
+                    }
+                    return
+                }
                 if (DesktopSession.presentationHost?.mediaAction(action) == true) return
                 val control = DesktopSession.notificationControl ?: return
                 when (action) {

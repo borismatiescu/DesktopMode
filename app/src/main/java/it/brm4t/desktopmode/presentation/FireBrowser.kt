@@ -236,6 +236,15 @@ internal fun desktopYouTubeUrl(url: String): String {
 }
 
 /** Una scheda di FireBrowser = una sessione Gecko. */
+/** Video/audio di una pagina: tempi in secondi, [at] = quando è stata letta la posizione (elapsedRealtime). */
+data class PageMedia(
+    val playing: Boolean,
+    val position: Double,
+    val duration: Double,
+    val title: String,
+    val at: Long,
+)
+
 class FireTab(val id: Int, val session: GeckoSession) {
     var url by mutableStateOf("")
     var title by mutableStateOf("")
@@ -272,6 +281,8 @@ class FireTab(val id: Int, val session: GeckoSession) {
     internal var paused = false
     /** La pagina sta suonando (musica, video): non la scarichiamo. */
     var mediaPlaying = false
+    /** Video/audio della pagina (lo manda lo script): barra di avanzamento del telefono e notifica. */
+    var pageMedia by mutableStateOf<PageMedia?>(null)
     /** true mentre nella pagina c'è un campo di testo selezionato. */
     var fieldFocused = false
     /** Incrementato quando Gecko cambia/riavvia il campo attivo, per non riusare una InputConnection vecchia. */
@@ -348,6 +359,13 @@ class FireTab(val id: Int, val session: GeckoSession) {
     fun playPause() {
         val msg = JSONObject().put("playPause", true)
         zoomPorts.toList().forEach { runCatching { it.postMessage(msg) } }
+    }
+
+    /** Salto a [seconds] secondi dall'inizio del video della pagina (barra di avanzamento). */
+    fun seekTo(seconds: Double) {
+        val msg = JSONObject().put("seekTo", seconds)
+        zoomPorts.toList().forEach { runCatching { it.postMessage(msg) } }
+        pageMedia = pageMedia?.copy(position = seconds, at = android.os.SystemClock.elapsedRealtime())
     }
 
     /** Indietro/avanti di [seconds] secondi nel video della pagina (tasti multimediali del telefono). */
@@ -1195,11 +1213,25 @@ a{display:inline-block;margin:16px 12px 0 0;padding:12px 20px;border-radius:10px
                             port.setDelegate(object : WebExtension.PortDelegate {
                                 override fun onDisconnect(port: WebExtension.Port) {
                                     tab.zoomPorts.remove(port)
+                                    // Pagina chiusa o cambiata: niente più video da comandare.
+                                    if (tab.zoomPorts.isEmpty()) tab.pageMedia = null
                                 }
 
                                 // La pagina ci dice qual è la sua icona, o che sta cercando un controller.
                                 override fun onPortMessage(message: Any, port: WebExtension.Port) {
                                     val msg = message as? JSONObject ?: return
+                                    if (msg.has("media")) {
+                                        val m = msg.optJSONObject("media")
+                                        tab.pageMedia = m?.let {
+                                            PageMedia(
+                                                playing = it.optBoolean("playing"),
+                                                position = it.optDouble("pos", 0.0),
+                                                duration = it.optDouble("dur", 0.0),
+                                                title = it.optString("title"),
+                                                at = android.os.SystemClock.elapsedRealtime(),
+                                            )
+                                        }
+                                    }
                                     val icon = msg.optString("icon")
                                     if (icon.startsWith("http")) FireIcons.fromPage(context, tab.host, icon, private)
                                     if (msg.optBoolean("gamepadPolled") && !tab.pagePollsGamepad) {

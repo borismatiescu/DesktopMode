@@ -97,7 +97,7 @@ internal fun PhoneSettingsDialog(onOrientationChanged: () -> Unit, onDismiss: ()
             Section("Touchpad sopra le altre app")
             Text(
                 "Quando esci dall'app con lo schermo esterno attivo. Tocco = clic, due tocchi = doppio clic, " +
-                    "due dita = tasto destro, tre tocchi = spostalo (bordo arancione) trascinandolo.",
+                    "due dita = tasto destro, tre tocchi = spostalo (bordo arancione) trascinandolo, cinque tocchi = nascondilo.",
                 color = Dim,
                 fontSize = 11.sp,
             )

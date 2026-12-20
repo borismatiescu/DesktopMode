@@ -186,6 +186,11 @@
             android:name=".presentation.FireNotificationReceiver"
             android:exported="false" />
 
+        <!-- Pulsanti della notifica multimediale (PC con KDE Connect, browser, Lettore) -->
+        <receiver
+            android:name=".desktop.MediaNotificationReceiver"
+            android:exported="false" />
+
         <!-- Pulsanti della notifica di prova (Impostazioni → Notifiche) -->
         <receiver
             android:name=".presentation.TestNotificationReceiver"

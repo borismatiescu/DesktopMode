@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,6 +39,7 @@ import androidx.compose.ui.window.Dialog
 internal object PcKeyboardPrefs {
     private const val PREFS = "pc_keyboard"
     private const val KEY_TOGGLE = "mods_toggle"
+    private const val KEY_SIDE = "side_left"
     private var appContext: Context? = null
 
     /**
@@ -47,10 +49,23 @@ internal object PcKeyboardPrefs {
     var modsToggle by mutableStateOf(false)
         private set
 
+    /**
+     * In orizzontale: true = tastiera alta a sinistra del touchpad (poco più di metà schermo),
+     * false = sotto il touchpad, come su un portatile.
+     */
+    var sideLeft by mutableStateOf(false)
+        private set
+
     fun init(context: Context) {
         if (appContext != null) return
         appContext = context.applicationContext
         modsToggle = prefs()?.getBoolean(KEY_TOGGLE, false) ?: false
+        sideLeft = prefs()?.getBoolean(KEY_SIDE, false) ?: false
+    }
+
+    fun chooseSideLeft(value: Boolean) {
+        sideLeft = value
+        prefs()?.edit()?.putBoolean(KEY_SIDE, value)?.apply()
     }
 
     fun chooseModsToggle(value: Boolean) {
@@ -75,7 +90,8 @@ internal fun PcKeyboardSettingsDialog(onDismiss: () -> Unit, onChooseKeyboard: (
     }
     Dialog(onDismissRequest = onDismiss) {
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(DialogBg).padding(16.dp),
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(DialogBg)
+                .verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text("Impostazioni tastiera", color = Color.White, fontSize = 17.sp)
@@ -111,6 +127,17 @@ internal fun PcKeyboardSettingsDialog(onDismiss: () -> Unit, onChooseKeyboard: (
                 "Un tocco li tiene premuti, un altro tocco li rilascia.",
                 selected = PcKeyboardPrefs.modsToggle,
             ) { PcKeyboardPrefs.chooseModsToggle(true) }
+            Text("Posizione col telefono in orizzontale", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+            ChoiceRow(
+                "Sotto il touchpad",
+                "Bassa e larga, come su un portatile.",
+                selected = !PcKeyboardPrefs.sideLeft,
+            ) { PcKeyboardPrefs.chooseSideLeft(false) }
+            ChoiceRow(
+                "A sinistra del touchpad",
+                "Alta, poco più di metà schermo: il touchpad resta a destra.",
+                selected = PcKeyboardPrefs.sideLeft,
+            ) { PcKeyboardPrefs.chooseSideLeft(true) }
         }
     }
 }

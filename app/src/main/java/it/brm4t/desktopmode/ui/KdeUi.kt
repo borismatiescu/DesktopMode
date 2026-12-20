@@ -73,15 +73,15 @@ internal fun kdeSwipe(dir: ThreeFingerSwipe) {
 
 /** Tasto KDE accanto a Trasmetti (pagina iniziale): azzurro quando un PC è collegato. */
 @Composable
-fun KdeButton(modifier: Modifier = Modifier) {
+fun KdeButton(modifier: Modifier = Modifier, height: androidx.compose.ui.unit.Dp = 48.dp) {
     val open = rememberKdeOpener()
     val on = KdeConnect.connected != null
     Box(
         modifier
-            .height(48.dp)
-            .clip(RoundedCornerShape(24.dp))
+            .height(height)
+            .clip(RoundedCornerShape(height / 2))
             .background(if (on) Accent else Color(0xFF1C1E24))
-            .border(1.dp, if (on) Accent else Color(0xFF2E3138), RoundedCornerShape(24.dp))
+            .border(1.dp, if (on) Accent else Color(0xFF2E3138), RoundedCornerShape(height / 2))
             .clickable(onClick = open)
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center,

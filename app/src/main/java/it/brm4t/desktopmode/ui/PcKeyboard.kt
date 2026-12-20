@@ -143,6 +143,20 @@ private val FN_ROWS = listOf(
     ),
 ) + BOTTOM_ROWS
 
+/**
+ * Spazio per la tastiera "a sinistra del touchpad" (impostazioni della tastiera, in orizzontale):
+ * i tasti si allungano per riempire l'altezza disponibile.
+ */
+@Composable
+internal fun SideKeyboardBox(modifier: Modifier, content: @Composable (Dp) -> Unit) {
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier) {
+        // Riga dei suggerimenti (~30 dp) + margini, poi le righe dei tasti con 4 dp fra l'una e l'altra.
+        val rows = MAIN_ROWS.size
+        val key = ((maxHeight - 46.dp) / rows - 4.dp).coerceIn(30.dp, 72.dp)
+        content(key)
+    }
+}
+
 /** Tasto da tastiera "americana" per lettere, cifre e spazio (scorciatoie e giochi nel browser). */
 private fun keyCodeFor(text: String): Int {
     if (text.length != 1) return 0

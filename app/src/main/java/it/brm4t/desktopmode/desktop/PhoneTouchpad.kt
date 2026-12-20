@@ -37,6 +37,7 @@ import kotlin.math.min
  * - Il cursore segue il dito (con accelerazione); tenere premuto senza muovere non fa nulla.
  * - Tocco = clic, due tocchi = doppio clic, tocco con due dita = tasto destro.
  * - Tre tocchi = modalità spostamento (bordo arancione): trascinandolo lo si sposta, poi torna normale.
+ * - Cinque tocchi = si nasconde finché non si torna in DesktopMode.
  *
  * Si attiva, si ridimensiona e se ne sceglie sensibilità e trasparenza nelle impostazioni (⚙).
  * Lo disegna il servizio di accessibilità (finestra sopra tutte le app, senza permessi in più).
@@ -94,6 +95,8 @@ object PhoneTouchpad {
         app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             override fun onActivityStarted(activity: Activity) {
                 startedActivities++
+                // Si torna nell'app: il touchpad nascosto con cinque tocchi potrà ricomparire.
+                hiddenByTaps = false
                 update()
             }
 
@@ -146,10 +149,23 @@ object PhoneTouchpad {
         update()
     }
 
+    /** Nascosto con cinque tocchi: torna quando si riapre DesktopMode. */
+    private var hiddenByTaps = false
+
+    private fun hideByTaps() {
+        hiddenByTaps = true
+        handler.post {
+            hide()
+            service?.let {
+                android.widget.Toast.makeText(it, "Touchpad nascosto: riapri DesktopMode per riaverlo", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     /** Mostra o nasconde il touchpad: solo fuori dall'app, con lo schermo esterno attivo o un PC collegato (KDE Connect). */
     fun update() {
         val target = DesktopSession.cursor.displayId != null || KdeConnect.inputActive
-        val wanted = enabled && startedActivities == 0 && service != null && target
+        val wanted = enabled && !hiddenByTaps && startedActivities == 0 && service != null && target
         if (wanted) show() else hide()
     }
 
@@ -254,12 +270,21 @@ object PhoneTouchpad {
         private var taps = 0
         private var lastTapAt = 0L
 
-        /** Nessun terzo tocco: clic o doppio clic. */
+        /** Tocchi finiti: 1 = clic, 2 = doppio clic, 3–4 = modalità spostamento (5 lo nasconde subito). */
         private val flushTaps = Runnable {
             val n = taps
             taps = 0
-            if (n >= 1) DesktopSession.cursor.click()
-            if (n == 2) postDelayed({ DesktopSession.cursor.click() }, 90)
+            when {
+                n >= 3 -> {
+                    moveMode = true
+                    performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    invalidate()
+                }
+                n >= 1 -> {
+                    DesktopSession.cursor.click()
+                    if (n == 2) postDelayed({ DesktopSession.cursor.click() }, 90)
+                }
+            }
         }
 
         fun stop() {
@@ -338,11 +363,11 @@ object PhoneTouchpad {
                     taps = if (now - lastTapAt <= multiTap + 120) taps + 1 else 1
                     lastTapAt = now
                     performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                    if (taps >= 3) {
+                    if (taps >= 5) {
+                        // Cinque tocchi: il touchpad si nasconde finché non si torna in DesktopMode.
                         taps = 0
-                        moveMode = true
                         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                        invalidate()
+                        hideByTaps()
                     } else {
                         postDelayed(flushTaps, multiTap)
                     }
