@@ -254,15 +254,11 @@ private fun HomeTouchpad(
                     // KDE sempre nel selettore: cerca i PC con KDE Connect e ci si collega.
                     showKde = true,
                     leading = {
-                        HomeIcon(it.brm4t.desktopmode.R.drawable.ic_cast, "Trasmetti", onCast)
+                        // Simula sempre a sinistra, come nella pagina con la TV collegata.
                         SimulateBall(size = 40.dp)
+                        HomeIcon(it.brm4t.desktopmode.R.drawable.ic_cast, "Trasmetti", onCast)
                     },
                 )
-            }
-            val apps: @Composable () -> Unit = {
-                OutlinedButton(onClick = onShowApps, modifier = Modifier.fillMaxWidth().height(44.dp)) {
-                    Text("App del telefono")
-                }
             }
             val center: @Composable (Modifier) -> Unit = { modifier ->
                 Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -350,7 +346,6 @@ private fun HomeTouchpad(
                     ) {
                         Box(Modifier.weight(0.8f)) { header() }
                         Box(Modifier.weight(1.7f)) { modeRow() }
-                        HomeIcon(it.brm4t.desktopmode.R.drawable.ic_apps, "App del telefono", onShowApps)
                         Box(Modifier.weight(1.1f)) { nav(false) }
                     }
                     if (pcKeyboardOpen && kdePc != null && PcKeyboardPrefs.sideLeft) {
@@ -369,7 +364,6 @@ private fun HomeTouchpad(
                     header()
                     modeRow()
                     center(Modifier.weight(1f).fillMaxWidth())
-                    if (!pcKeyboardOpen) apps()
                     nav(false)
                     pcKeyboard(44.dp)
                 }

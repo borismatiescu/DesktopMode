@@ -780,6 +780,8 @@ internal fun ModeRow(
     val simulating = showSimulate && it.brm4t.desktopmode.desktop.SimulatedDisplay.rememberIsOn()
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            // Simula sempre a sinistra (qui solo quando lo schermo simulato è acceso, per spegnerlo).
+            if (simulating) SimulateBall(size = 40.dp)
             leading()
             Row(
                 Modifier
@@ -830,7 +832,6 @@ internal fun ModeRow(
                 Text("⚙", color = Color.White, fontSize = 18.sp)
             }
             if (settingsOpen) PhoneSettingsDialog(onOrientationChanged = onOrientationChanged, onDismiss = { settingsOpen = false })
-            if (simulating) SimulateBall(size = 40.dp)
         }
         if (appsUnavailable) {
             Text("Questo schermo non accetta app esterne: uso Internal Apps.", color = Color(0xFF8A8F99), fontSize = 12.sp)
