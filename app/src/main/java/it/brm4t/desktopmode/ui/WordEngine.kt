@@ -168,9 +168,14 @@ internal object Typos {
     /** La prima lettera raramente è in più o mancante: costa un po' di più. */
     private const val LEAD = 1.5
 
-    private val ROWS = listOf("qwertyuiop" to 0.0, "asdfghjkl" to 0.25, "zxcvbnm" to 0.75)
+    /**
+     * Posizione dei tasti come nella tastiera PC dell'app (colonne in larghezze di tasto):
+     * anche cifre e simboli, così "c8ao" → ciao (l'8 sta sopra u/i).
+     */
+    private val ROWS = listOf("1234567890'" to -0.5, "qwertyuiop+" to 0.0, "asdfghjkl" to 0.0, "<zxcvbnm,." to 0.0)
     private val pos = HashMap<Char, Pair<Double, Double>>().apply {
         ROWS.forEachIndexed { r, (keys, shift) -> keys.forEachIndexed { i, ch -> put(ch, (i + shift) to r.toDouble()) } }
+        put('-', 11.0 to 3.0)
     }
 
     private fun dist2(a: Char, b: Char): Double {
@@ -260,7 +265,10 @@ internal class WordContext(val prefix: String, val prev: String?, val sentenceSt
          */
         fun parse(before: String, knownStart: Boolean): WordContext {
             var i = before.length
-            while (i > 0 && before[i - 1].isLetter()) i--
+            while (i > 0 && isWordChar(before[i - 1])) i--
+            // Cifre e simboli vicini alle lettere contano come errori di battitura ("c8ao"),
+            // ma da soli (un numero) non sono una parola.
+            if (before.substring(i).none { it.isLetter() }) i = before.length
             val prefix = before.substring(i)
             var j = i
             while (j > 0 && before[j - 1] == ' ') j--
@@ -275,6 +283,9 @@ internal class WordContext(val prefix: String, val prev: String?, val sentenceSt
             val sentenceStart = if (m == 0) knownStart else before[m - 1] in ".!?\n"
             return WordContext(prefix, prev, sentenceStart)
         }
+
+        /** Carattere che può stare in una parola scritta (anche per sbaglio, es. un tasto vicino). */
+        fun isWordChar(c: Char) = c.isLetter() || c.isDigit() || c == '+' || c == '<'
     }
 }
 

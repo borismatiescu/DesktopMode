@@ -94,6 +94,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Fuori dall'app, con lo schermo esterno: joystick sul telefono per muovere il cursore.
+        it.brm4t.desktopmode.desktop.PhoneJoystick.install(application)
         displayManager = getSystemService(DisplayManager::class.java)
         displayManager.registerDisplayListener(displayListener, handler)
         it.brm4t.desktopmode.desktop.DisplaySettings.addListener(displaySettingsListener)

@@ -31,7 +31,69 @@ object PhoneStatus {
         val skinTemp: Float? = null,
         val cpuTemp: Float? = null,
         val gpuTemp: Float? = null,
+        /** Livello in %. */
+        val level: Int? = null,
+        /** BatteryManager.BATTERY_STATUS_* (in carica, in scarica, carica completa…). */
+        val status: Int = BatteryManager.BATTERY_STATUS_UNKNOWN,
+        /** BatteryManager.BATTERY_PLUGGED_* (0 = a batteria). */
+        val plugged: Int = 0,
+        /** BatteryManager.BATTERY_HEALTH_*. */
+        val health: Int = BatteryManager.BATTERY_HEALTH_UNKNOWN,
+        /** Cicli di carica (Android 14+, se il telefono lo dice). */
+        val cycles: Int? = null,
+        /** Carica rimasta in mAh. */
+        val chargeMah: Int? = null,
+        /** Tempo stimato alla carica completa (ms), solo in carica. */
+        val toFullMs: Long? = null,
+        /** Potenza massima dichiarata dal caricatore (W), se il telefono la espone. */
+        val chargerMaxW: Float? = null,
     ) {
+        /** Collegato a un caricatore. */
+        val isPlugged: Boolean get() = plugged != 0
+
+        /** In carica davvero (collegato e non ancora pieno). */
+        val isCharging: Boolean
+            get() = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+                (isPlugged && status != BatteryManager.BATTERY_STATUS_FULL && status != BatteryManager.BATTERY_STATUS_NOT_CHARGING)
+
+        val pluggedLabel: String?
+            get() = when (plugged) {
+                BatteryManager.BATTERY_PLUGGED_AC -> "caricatore"
+                BatteryManager.BATTERY_PLUGGED_USB -> "USB"
+                BatteryManager.BATTERY_PLUGGED_WIRELESS -> "wireless"
+                BatteryManager.BATTERY_PLUGGED_DOCK -> "dock"
+                0 -> null
+                else -> "alimentazione"
+            }
+
+        val statusLabel: String
+            get() = when {
+                status == BatteryManager.BATTERY_STATUS_FULL -> "Carica completa"
+                isCharging -> "In carica" + (pluggedLabel?.let { " ($it)" } ?: "")
+                isPlugged -> "Collegato, non in carica" + (pluggedLabel?.let { " ($it)" } ?: "")
+                else -> "A batteria"
+            }
+
+        val healthLabel: String?
+            get() = when (health) {
+                BatteryManager.BATTERY_HEALTH_GOOD -> "buona"
+                BatteryManager.BATTERY_HEALTH_OVERHEAT -> "surriscaldata"
+                BatteryManager.BATTERY_HEALTH_DEAD -> "esaurita"
+                BatteryManager.BATTERY_HEALTH_OVER_VOLTAGE -> "tensione troppo alta"
+                BatteryManager.BATTERY_HEALTH_COLD -> "troppo fredda"
+                BatteryManager.BATTERY_HEALTH_UNSPECIFIED_FAILURE -> "guasto"
+                else -> null
+            }
+
+        /** Tempo stimato alla fine della batteria (ms), solo a batteria: carica rimasta / corrente. */
+        val toEmptyMs: Long?
+            get() {
+                val mah = chargeMah ?: return null
+                val ma = currentMa?.let { abs(it) } ?: return null
+                if (isPlugged || ma < 20) return null
+                return (mah.toDouble() / ma * 3_600_000).toLong()
+            }
+
         /** Consumo in watt (valore assoluto). */
         val powerW: Float?
             get() = if (currentMa != null && voltageMv != null) abs(currentMa * voltageMv) / 1_000_000f else null
@@ -67,11 +129,43 @@ object PhoneStatus {
         // Di norma in µA; alcuni produttori (anche Xiaomi) danno già mA.
         val currentMa = rawCurrent?.let { if (abs(it) > 20_000) it / 1000 else it }
 
+        val rawLevel = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, 100)?.takeIf { it > 0 } ?: 100
+        val status = battery?.getIntExtra(BatteryManager.EXTRA_STATUS, BatteryManager.BATTERY_STATUS_UNKNOWN)
+            ?: BatteryManager.BATTERY_STATUS_UNKNOWN
+        val plugged = battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0
+        val cycles = if (android.os.Build.VERSION.SDK_INT >= 34) {
+            battery?.getIntExtra(BatteryManager.EXTRA_CYCLE_COUNT, -1)?.takeIf { it >= 0 }
+        } else {
+            null
+        }
+        // µAh: alcuni telefoni non lo danno (0 o MIN_VALUE).
+        val chargeMah = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)
+            ?.takeIf { it > 0 && it != Int.MIN_VALUE }?.let { if (it > 100_000) it / 1000 else it }
+        val toFull = bm?.computeChargeTimeRemaining()?.takeIf { it > 0 }
+        // Extra non ufficiali ma presenti su molti telefoni: corrente (µA) e tensione (µV) massime del caricatore.
+        val maxCurrent = battery?.getIntExtra("max_charging_current", -1)?.takeIf { it > 0 }
+        val maxVoltage = battery?.getIntExtra("max_charging_voltage", -1)?.takeIf { it > 0 }
+        val chargerW = if (maxCurrent != null && maxVoltage != null && plugged != 0) {
+            (maxCurrent.toDouble() / 1_000_000 * maxVoltage.toDouble() / 1_000_000).toFloat().takeIf { it in 0.5f..300f }
+        } else {
+            null
+        }
+
         var next = Snapshot(
             batteryTemp = if (tempTenths != Int.MIN_VALUE) tempTenths / 10f else null,
             currentMa = currentMa,
             voltageMv = voltage,
             thermalStatus = pm?.currentThermalStatus ?: 0,
+            level = if (rawLevel >= 0) rawLevel * 100 / scale else null,
+            status = status,
+            plugged = plugged,
+            health = battery?.getIntExtra(BatteryManager.EXTRA_HEALTH, BatteryManager.BATTERY_HEALTH_UNKNOWN)
+                ?: BatteryManager.BATTERY_HEALTH_UNKNOWN,
+            cycles = cycles,
+            chargeMah = chargeMah,
+            toFullMs = toFull,
+            chargerMaxW = chargerW,
         )
         ShizukuShell.exec("dumpsys thermalservice", 5_000)?.takeIf { it.ok }?.let { r ->
             // Ultimo valore per nome (la sezione "Current temperatures from HAL" viene dopo la cache).

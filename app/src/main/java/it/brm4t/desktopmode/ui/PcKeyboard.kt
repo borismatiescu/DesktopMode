@@ -245,7 +245,7 @@ fun PcKeyboard(
         val wasAuto = autoSpace
         autoSpace = false
         val c = text.firstOrNull() ?: return false
-        if (c.isLetter() || !suggestOn()) return false
+        if (WordContext.isWordChar(c) || !suggestOn()) return false
         if (c != '\'') learnCurrent()
         if (wasAuto && text.length == 1 && c in ".,;:!?" && input?.replaceBeforeCursor(1, "$text ") == true) {
             typed.setLength((typed.length - 1).coerceAtLeast(0))
