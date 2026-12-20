@@ -92,7 +92,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         // Fuori dall'app, con lo schermo esterno: joystick sul telefono per muovere il cursore.
-        it.brm4t.desktopmode.desktop.PhoneJoystick.install(application)
+        it.brm4t.desktopmode.desktop.PhoneTouchpad.install(application)
         displayManager = getSystemService(DisplayManager::class.java)
         displayManager.registerDisplayListener(displayListener, handler)
         it.brm4t.desktopmode.desktop.DisplaySettings.addListener(displaySettingsListener)

@@ -184,7 +184,7 @@ class CursorAccessibilityService : AccessibilityService(), CursorController.List
         DisplaySettings.addListener(settingsListener)
         onDisplayChanged(cursor.displayId)
         // Joystick sul telefono fuori dall'app: lo disegna questo servizio.
-        PhoneJoystick.attachService(this)
+        PhoneTouchpad.attachService(this)
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
@@ -210,7 +210,7 @@ class CursorAccessibilityService : AccessibilityService(), CursorController.List
     override fun onInterrupt() = Unit
 
     override fun onDisplayChanged(displayId: Int?) {
-        PhoneJoystick.update()
+        PhoneTouchpad.update()
         teardown()
         if (displayId == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
         // In Presentazione cursore, barra e click sono gestiti dalla Presentazione stessa.
@@ -302,7 +302,7 @@ class CursorAccessibilityService : AccessibilityService(), CursorController.List
     }
 
     private fun shutdown() {
-        PhoneJoystick.attachService(null)
+        PhoneTouchpad.attachService(null)
         if (DesktopSession.systemControl === control) DesktopSession.systemControl = null
         cursor.removeListener(this)
         DisplaySettings.removeListener(settingsListener)

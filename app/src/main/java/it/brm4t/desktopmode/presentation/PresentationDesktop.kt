@@ -69,7 +69,7 @@ import it.brm4t.desktopmode.ui.WidgetPicker
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 
-private const val EDGE_PX = 4
+private const val EDGE_PX = 6
 
 /** Durata del popup di una notifica nuova (senza cursore sopra). */
 private const val NOTIFICATION_POPUP_MS = 3_000L
@@ -121,7 +121,9 @@ fun PresentationDesktop(
         val barPx = with(density) { TASKBAR_HEIGHT_DP.dp.roundToPx() }
         val screenH = constraints.maxHeight
         // Le finestre usano tutto lo schermo: la barra si nasconde e, quando c'è, sta sopra.
-        val area = IntSize(constraints.maxWidth, screenH)
+        // Con la barra sempre visibile le finestre ingrandite si fermano sopra di lei.
+        val barLocked = ScreenLayout.taskbarLocked && taskbarHere
+        val area = IntSize(constraints.maxWidth, if (barLocked) (screenH - barPx).coerceAtLeast(1) else screenH)
         val widthDp = maxWidth.value
         SideEffect {
             screenKey?.let { k -> controller.screens.firstOrNull { it.key == k }?.areaSize = area }
@@ -319,23 +321,34 @@ fun PresentationDesktop(
                 taskbarVisible = true
             }
         }
+        // Il fondo dello schermo per il cursore: se la sua altezza e quella della plancia non coincidono
+        // (es. risoluzione cambiata mentre il monitor era collegato) vale la più bassa, così il bordo
+        // si raggiunge sempre.
+        fun bottomFor(): Int {
+            val h = cursor.displaySize.height
+            return if (h > 0) minOf(screenH, h) else screenH
+        }
         LaunchedEffect(screenH, barPx, touchMode) {
             if (touchMode) return@LaunchedEffect
-            snapshotFlow { cursorOn(cursor, displayId) && cursor.position.y >= screenH - barPx }.collect { over ->
+            snapshotFlow { cursorOn(cursor, displayId) && cursor.position.y >= bottomFor() - barPx }.collect { over ->
                 cursorOverBar = over
             }
         }
+        LaunchedEffect(barLocked, immersive) {
+            if (barLocked && !immersive) taskbarVisible = true
+        }
         LaunchedEffect(screenH, touchMode, immersive) {
             if (touchMode) return@LaunchedEffect
-            snapshotFlow { cursorOn(cursor, displayId) && cursor.position.y >= screenH - EDGE_PX }
+            snapshotFlow { cursorOn(cursor, displayId) && cursor.position.y >= bottomFor() - EDGE_PX }
                 .collectLatest { atEdge ->
                     if (!atEdge) return@collectLatest
                     if (immersive && !taskbarVisible) delay(600)
                     taskbarVisible = true
                 }
         }
-        LaunchedEffect(cursorOverBar, panelsOpen, taskbarVisible, touchMode, immersive) {
+        LaunchedEffect(cursorOverBar, panelsOpen, taskbarVisible, touchMode, immersive, barLocked) {
             val hideDelay = if (immersive) 3_000L else 1_000L
+            if (barLocked && !immersive) return@LaunchedEffect
             if (taskbarVisible && !cursorOverBar && !panelsOpen && (!touchMode || immersive)) {
                 delay(hideDelay)
                 taskbarVisible = false

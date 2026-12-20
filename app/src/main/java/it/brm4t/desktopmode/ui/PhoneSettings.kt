@@ -33,7 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import it.brm4t.desktopmode.desktop.DesktopSession
-import it.brm4t.desktopmode.desktop.PhoneJoystick
+import it.brm4t.desktopmode.desktop.PhoneTouchpad
 import it.brm4t.desktopmode.desktop.SimulatedDisplay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -55,7 +55,7 @@ private val orientations = listOf(
 
 /**
  * Impostazioni del tasto ⚙ accanto alle modalità: orientamento del telefono,
- * schermo simulato e comando (joystick o touchpad) sopra le altre app.
+ * schermo simulato e touchpad sopra le altre app.
  */
 @Composable
 internal fun PhoneSettingsDialog(onOrientationChanged: () -> Unit, onDismiss: () -> Unit) {
@@ -94,47 +94,44 @@ internal fun PhoneSettingsDialog(onOrientationChanged: () -> Unit, onDismiss: ()
                 scope.launch { SimulatedDisplay.apply(context, presets.getOrNull(i)?.value) }
             }
 
-            Section("Sopra le altre app")
+            Section("Touchpad sopra le altre app")
             Text(
                 "Quando esci dall'app con lo schermo esterno attivo. Tocco = clic, due tocchi = doppio clic, " +
-                    "tre tocchi = spostalo (bordo arancione) trascinandolo.",
+                    "due dita = tasto destro, tre tocchi = spostalo (bordo arancione) trascinandolo.",
                 color = Dim,
                 fontSize = 11.sp,
             )
-            val kind = when {
-                !PhoneJoystick.enabled -> 2
-                PhoneJoystick.touchpad -> 1
-                else -> 0
+            Grid(listOf("Sì", "No"), selected = if (PhoneTouchpad.enabled) 0 else 1) { i ->
+                PhoneTouchpad.chooseEnabled(i == 0)
             }
-            Grid(listOf("Joystick", "Touchpad", "Nascosto"), selected = kind, columns = 3) { i ->
-                when (i) {
-                    0 -> { PhoneJoystick.chooseTouchpad(false); PhoneJoystick.chooseEnabled(true) }
-                    1 -> { PhoneJoystick.chooseTouchpad(true); PhoneJoystick.chooseEnabled(true) }
-                    else -> PhoneJoystick.chooseEnabled(false)
-                }
-            }
-            if (PhoneJoystick.touchpad && PhoneJoystick.enabled) {
-                Text("Touchpad: tocco con due dita = tasto destro.", color = Dim, fontSize = 11.sp)
-            }
-            if (PhoneJoystick.enabled) {
+            if (PhoneTouchpad.enabled) {
                 // Il valore si salva quando si lascia il cursore (ridisegnare a ogni passo farebbe lampeggiare).
-                var size by remember { mutableFloatStateOf(PhoneJoystick.sizeDp.toFloat()) }
+                var size by remember { mutableFloatStateOf(PhoneTouchpad.sizeDp.toFloat()) }
                 LabeledSlider(
                     "Dimensione",
                     "${size.roundToInt()} dp",
                     value = size,
-                    range = PhoneJoystick.MIN_SIZE_DP.toFloat()..PhoneJoystick.MAX_SIZE_DP.toFloat(),
+                    range = PhoneTouchpad.MIN_SIZE_DP.toFloat()..PhoneTouchpad.MAX_SIZE_DP.toFloat(),
                     onChange = { size = it },
-                    onDone = { PhoneJoystick.chooseSize(size.roundToInt()) },
+                    onDone = { PhoneTouchpad.chooseSize(size.roundToInt()) },
                 )
-                var sens by remember { mutableFloatStateOf(PhoneJoystick.sensitivity) }
+                var sens by remember { mutableFloatStateOf(PhoneTouchpad.sensitivity) }
                 LabeledSlider(
                     "Sensibilità",
                     "×" + "%.1f".format(sens),
                     value = sens,
-                    range = PhoneJoystick.MIN_SENSITIVITY..PhoneJoystick.MAX_SENSITIVITY,
+                    range = PhoneTouchpad.MIN_SENSITIVITY..PhoneTouchpad.MAX_SENSITIVITY,
                     onChange = { sens = it },
-                    onDone = { PhoneJoystick.chooseSensitivity(sens) },
+                    onDone = { PhoneTouchpad.chooseSensitivity(sens) },
+                )
+                var opacity by remember { mutableFloatStateOf(PhoneTouchpad.opacity) }
+                LabeledSlider(
+                    "Trasparenza",
+                    "${((1f - opacity) * 100).roundToInt()}%",
+                    value = 1f - opacity,
+                    range = 0f..(1f - PhoneTouchpad.MIN_OPACITY),
+                    onChange = { opacity = 1f - it },
+                    onDone = { PhoneTouchpad.chooseOpacity(opacity) },
                 )
             }
         }

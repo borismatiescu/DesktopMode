@@ -26,27 +26,22 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
-import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.min
-import kotlin.math.pow
-import kotlin.math.sign
 
 /**
- * Comando sul telefono quando si esce da DesktopMode (con lo schermo esterno collegato):
- * un joystick o un piccolo touchpad sopra le altre app.
+ * Piccolo touchpad sul telefono quando si esce da DesktopMode (con lo schermo esterno collegato),
+ * sopra le altre app.
  *
- * - Joystick: trascinando la manopola il cursore si muove (più è lontana dal centro, più va veloce).
- * - Touchpad: il cursore segue il dito, come sul touchpad della schermata principale.
- * - Tocco = clic, due tocchi = doppio clic (touchpad: tocco con due dita = tasto destro).
+ * - Il cursore segue il dito (con accelerazione); tenere premuto senza muovere non fa nulla.
+ * - Tocco = clic, due tocchi = doppio clic, tocco con due dita = tasto destro.
  * - Tre tocchi = modalità spostamento (bordo arancione): trascinandolo lo si sposta, poi torna normale.
- * - Tenere premuto senza muovere il dito non fa nulla.
  *
- * Dimensione, sensibilità e tipo si scelgono nelle impostazioni (⚙). Lo disegna il servizio
- * di accessibilità (finestra sopra tutte le app, senza permessi in più).
+ * Si attiva, si ridimensiona e se ne sceglie sensibilità e trasparenza nelle impostazioni (⚙).
+ * Lo disegna il servizio di accessibilità (finestra sopra tutte le app, senza permessi in più).
  */
-object PhoneJoystick {
-    private const val TAG = "PhoneJoystick"
+object PhoneTouchpad {
+    private const val TAG = "PhoneTouchpad"
     private const val PREFS = "phone_joystick"
     private val handler = Handler(Looper.getMainLooper())
 
@@ -54,21 +49,22 @@ object PhoneJoystick {
     const val MAX_SIZE_DP = 160
     const val MIN_SENSITIVITY = 0.3f
     const val MAX_SENSITIVITY = 3f
+    const val MIN_OPACITY = 0.15f
 
     /** Mostrarlo quando si esce dall'app. */
     var enabled by mutableStateOf(true)
         private set
 
-    /** true = touchpad, false = joystick. */
-    var touchpad by mutableStateOf(false)
-        private set
-
-    /** Lato del joystick (il touchpad è un po' più largo), in dp. */
-    var sizeDp by mutableIntStateOf(72)
+    /** Altezza del touchpad (la larghezza è 1,4 volte), in dp. */
+    var sizeDp by mutableIntStateOf(80)
         private set
 
     /** Moltiplicatore della velocità del cursore. */
     var sensitivity by mutableFloatStateOf(1f)
+        private set
+
+    /** Opacità (1 = pieno, verso 0 = quasi trasparente). */
+    var opacity by mutableFloatStateOf(1f)
         private set
 
     private var appContext: Context? = null
@@ -90,9 +86,9 @@ object PhoneJoystick {
         appContext = app
         prefs()?.let { p ->
             enabled = p.getBoolean("enabled", true)
-            touchpad = p.getBoolean("touchpad", false)
-            sizeDp = p.getInt("size", 72).coerceIn(MIN_SIZE_DP, MAX_SIZE_DP)
+            sizeDp = p.getInt("pad_size", 80).coerceIn(MIN_SIZE_DP, MAX_SIZE_DP)
             sensitivity = p.getFloat("sensitivity", 1f).coerceIn(MIN_SENSITIVITY, MAX_SENSITIVITY)
+            opacity = p.getFloat("opacity", 1f).coerceIn(MIN_OPACITY, 1f)
         }
         app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             override fun onActivityStarted(activity: Activity) {
@@ -123,21 +119,21 @@ object PhoneJoystick {
         rebuild()
     }
 
-    fun chooseTouchpad(value: Boolean) {
-        touchpad = value
-        prefs()?.edit()?.putBoolean("touchpad", value)?.apply()
-        rebuild()
-    }
-
     fun chooseSize(dp: Int) {
         sizeDp = dp.coerceIn(MIN_SIZE_DP, MAX_SIZE_DP)
-        prefs()?.edit()?.putInt("size", sizeDp)?.apply()
+        prefs()?.edit()?.putInt("pad_size", sizeDp)?.apply()
         rebuild()
     }
 
     fun chooseSensitivity(value: Float) {
         sensitivity = value.coerceIn(MIN_SENSITIVITY, MAX_SENSITIVITY)
         prefs()?.edit()?.putFloat("sensitivity", sensitivity)?.apply()
+    }
+
+    fun chooseOpacity(value: Float) {
+        opacity = value.coerceIn(MIN_OPACITY, 1f)
+        prefs()?.edit()?.putFloat("opacity", opacity)?.apply()
+        view?.alpha = opacity
     }
 
     private val updateRunnable = Runnable { update() }
@@ -149,13 +145,13 @@ object PhoneJoystick {
         update()
     }
 
-    /** Mostra o nasconde il comando: solo fuori dall'app, con lo schermo esterno attivo. */
+    /** Mostra o nasconde il touchpad: solo fuori dall'app, con lo schermo esterno attivo. */
     fun update() {
         val wanted = enabled && startedActivities == 0 && service != null && DesktopSession.cursor.displayId != null
         if (wanted) show() else hide()
     }
 
-    /** Tipo o dimensione cambiati: lo ridisegniamo (se è sullo schermo). */
+    /** Dimensione cambiata o spento: lo ridisegniamo (se è sullo schermo). */
     private fun rebuild() {
         hide()
         update()
@@ -175,9 +171,8 @@ object PhoneJoystick {
             val w = ctx.getSystemService(WindowManager::class.java)
             val metrics = ctx.resources.displayMetrics
             val density = metrics.density
-            val side = (sizeDp * density).toInt()
-            val width = if (touchpad) (side * 1.6f).toInt() else side
-            val height = if (touchpad) (side * 1.15f).toInt() else side
+            val height = (sizeDp * density).toInt()
+            val width = (height * 1.4f).toInt()
             val saved = savedPos()
             val lp = WindowManager.LayoutParams(
                 width, height,
@@ -192,13 +187,13 @@ object PhoneJoystick {
                 y = (saved?.second ?: (metrics.heightPixels * 0.6f).toInt())
                     .coerceIn(0, (metrics.heightPixels - height).coerceAtLeast(0))
             }
-            val v = PadView(ctx, touchpad)
+            val v = PadView(ctx).apply { alpha = opacity }
             w.addView(v, lp)
             view = v
             wm = w
             params = lp
         } catch (e: Exception) {
-            Log.w(TAG, "Impossibile mostrare il joystick", e)
+            Log.w(TAG, "Impossibile mostrare il touchpad", e)
         }
     }
 
@@ -212,7 +207,7 @@ object PhoneJoystick {
         params = null
     }
 
-    /** Sposta il comando sullo schermo del telefono. */
+    /** Sposta il touchpad sullo schermo del telefono. */
     private fun moveWindow(dx: Int, dy: Int) {
         val lp = params ?: return
         val v = view ?: return
@@ -227,7 +222,7 @@ object PhoneJoystick {
         prefs()?.edit()?.putInt("x", lp.x)?.putInt("y", lp.y)?.apply()
     }
 
-    private class PadView(context: Context, private val isTouchpad: Boolean) : View(context) {
+    private class PadView(context: Context) : View(context) {
         private val density = context.resources.displayMetrics.density
         private val slop = ViewConfiguration.get(context).scaledTouchSlop
         /** Attesa dopo un tocco per sapere se ne arriva un altro (doppio/triplo tocco). */
@@ -237,12 +232,8 @@ object PhoneJoystick {
             style = Paint.Style.STROKE
             strokeWidth = 2 * density
         }
-        private val knob = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(230, 61, 123, 224) }
         private val rect = RectF()
 
-        /** Spostamento della manopola dal centro (px). */
-        private var kx = 0f
-        private var ky = 0f
         private var downX = 0f
         private var downY = 0f
         private var lastX = 0f
@@ -251,33 +242,15 @@ object PhoneJoystick {
         private var lastRawX = 0f
         private var lastRawY = 0f
         private var dragging = false
-        /** Dita giù durante il tocco (touchpad: due dita = tasto destro). */
+        /** Dita giù durante il tocco (due dita = tasto destro). */
         private var maxPointers = 1
 
-        /** Dopo tre tocchi il prossimo trascinamento sposta il comando. */
+        /** Dopo tre tocchi il prossimo trascinamento sposta il touchpad. */
         private var moveMode = false
         private var relocated = false
 
         private var taps = 0
         private var lastTapAt = 0L
-
-        private val maxR get() = min(width, height) * 0.32f
-
-        /** Joystick: mentre la manopola è spostata il cursore si muove a ogni fotogramma. */
-        private val tick = object : Runnable {
-            override fun run() {
-                if (!dragging) return
-                val r = maxR
-                val nx = (kx / r).coerceIn(-1f, 1f)
-                val ny = (ky / r).coerceIn(-1f, 1f)
-                // Curva: piccoli spostamenti = precisione, in fondo = veloce.
-                val step = 22f * density / 2.6f * sensitivity
-                val dx = sign(nx) * abs(nx).pow(1.8f) * step
-                val dy = sign(ny) * abs(ny).pow(1.8f) * step
-                if (dx != 0f || dy != 0f) DesktopSession.cursor.moveBy(Offset(dx, dy))
-                postDelayed(this, 16)
-            }
-        }
 
         /** Nessun terzo tocco: clic o doppio clic. */
         private val flushTaps = Runnable {
@@ -289,16 +262,7 @@ object PhoneJoystick {
 
         fun stop() {
             dragging = false
-            removeCallbacks(tick)
             removeCallbacks(flushTaps)
-        }
-
-        private fun reset() {
-            dragging = false
-            removeCallbacks(tick)
-            kx = 0f
-            ky = 0f
-            invalidate()
         }
 
         override fun onTouchEvent(e: MotionEvent): Boolean {
@@ -330,40 +294,29 @@ object PhoneJoystick {
                         }
                         return true
                     }
-                    val dx = e.x - downX
-                    val dy = e.y - downY
                     // Finché il dito non si muove non succede nulla (nemmeno tenendo premuto).
-                    if (!dragging && hypot(dx, dy) > slop) {
+                    if (!dragging && hypot(e.x - downX, e.y - downY) > slop) {
                         dragging = true
                         taps = 0
-                        if (!isTouchpad) post(tick)
                         lastX = e.x
                         lastY = e.y
                         lastMoveAt = e.eventTime
                     }
                     if (!dragging) return true
-                    if (isTouchpad) {
-                        val mx = e.x - lastX
-                        val my = e.y - lastY
-                        val dt = (e.eventTime - lastMoveAt).coerceAtLeast(1L)
-                        // Accelerazione: movimenti veloci portano il cursore più lontano.
-                        val v = hypot(mx, my) / dt / density
-                        val gain = sensitivity * (1f + min(v, 3f) * 0.6f) * 1.4f
-                        DesktopSession.cursor.moveBy(Offset(mx * gain, my * gain))
-                        lastX = e.x
-                        lastY = e.y
-                        lastMoveAt = e.eventTime
-                    } else {
-                        val d = hypot(dx, dy)
-                        val k = if (d > maxR) maxR / d else 1f
-                        kx = dx * k
-                        ky = dy * k
-                        invalidate()
-                    }
+                    val mx = e.x - lastX
+                    val my = e.y - lastY
+                    val dt = (e.eventTime - lastMoveAt).coerceAtLeast(1L)
+                    // Accelerazione: movimenti veloci portano il cursore più lontano.
+                    val v = hypot(mx, my) / dt / density
+                    val gain = sensitivity * (1f + min(v, 3f) * 0.6f) * 1.4f
+                    DesktopSession.cursor.moveBy(Offset(mx * gain, my * gain))
+                    lastX = e.x
+                    lastY = e.y
+                    lastMoveAt = e.eventTime
                 }
                 MotionEvent.ACTION_UP -> {
                     val wasDrag = dragging
-                    reset()
+                    dragging = false
                     if (moveMode) {
                         // Spostato: torna normale. Anche un tocco senza spostarlo esce dalla modalità.
                         moveMode = false
@@ -373,7 +326,7 @@ object PhoneJoystick {
                         return true
                     }
                     if (wasDrag) return true
-                    if (isTouchpad && maxPointers >= 2) {
+                    if (maxPointers >= 2) {
                         taps = 0
                         performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                         DesktopSession.cursor.secondaryClick()
@@ -393,9 +346,10 @@ object PhoneJoystick {
                     }
                 }
                 MotionEvent.ACTION_CANCEL -> {
-                    reset()
+                    dragging = false
                     if (relocated) savePosition()
                     moveMode = false
+                    invalidate()
                 }
             }
             return true
@@ -404,19 +358,10 @@ object PhoneJoystick {
         override fun onDraw(canvas: Canvas) {
             ring.color = if (moveMode) Color.argb(240, 255, 183, 77) else Color.argb(200, 110, 168, 254)
             val inset = 2 * density
-            if (isTouchpad) {
-                rect.set(inset, inset, width - inset, height - inset)
-                val corner = 14 * density
-                canvas.drawRoundRect(rect, corner, corner, base)
-                canvas.drawRoundRect(rect, corner, corner, ring)
-                return
-            }
-            val cx = width / 2f
-            val cy = height / 2f
-            val r = min(width, height) / 2f - inset
-            canvas.drawCircle(cx, cy, r, base)
-            canvas.drawCircle(cx, cy, r, ring)
-            canvas.drawCircle(cx + kx, cy + ky, r * 0.42f, knob)
+            rect.set(inset, inset, width - inset, height - inset)
+            val corner = 14 * density
+            canvas.drawRoundRect(rect, corner, corner, base)
+            canvas.drawRoundRect(rect, corner, corner, ring)
         }
     }
 }

@@ -166,6 +166,11 @@ fun ScreensApp(window: InternalWindow, controller: PresentationController) {
             Chip("Solo sull'1", !ScreenLayout.taskbarOnBoth) { ScreenLayout.updateTaskbarOnBoth(false) }
         }
 
+        Section("Barra in basso") {
+            Chip("Si nasconde", !ScreenLayout.taskbarLocked) { ScreenLayout.updateTaskbarLocked(false) }
+            Chip("Sempre visibile", ScreenLayout.taskbarLocked) { ScreenLayout.updateTaskbarLocked(true) }
+        }
+
         // Risoluzione e dimensione dell'interfaccia di ogni monitor.
         listOfNotNull(first, second).forEach { screen ->
             MonitorSettings(screen, controller.screenNumber(screen.key), showNumber = second != null)
