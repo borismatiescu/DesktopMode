@@ -70,13 +70,10 @@ class PhoneDesktopActivity : ComponentActivity() {
     private var immersiveVideo = false
     private var controller: PresentationController? = null
 
-    /** Tasto ↻ della pagina iniziale: se il telefono è bloccato in orizzontale, lo resta anche qui. */
+    /** Orientamento scelto nelle impostazioni (⚙): vale anche qui. */
     private fun applyLandscapeChoice() {
-        requestedOrientation = if (DesktopSession.landscapeLock) {
-            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        } else {
-            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        }
+        requestedOrientation = DesktopSession.orientation
+    }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

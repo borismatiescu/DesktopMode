@@ -76,11 +76,8 @@ class MainActivity : ComponentActivity() {
             handler.post { recreatePresentation(key) }
         }
     }
-    /**
-     * Telefono bloccato in orizzontale (scelta manuale). Serve con Chromecast/Nest: lo schermo
-     * trasmesso copia l'orientamento del telefono, va attivato PRIMA di avviare la trasmissione.
-     */
-    private var landscapeLocked by mutableStateOf(false)
+    // Orientamento del telefono: DesktopSession.orientation (impostazioni ⚙). Con Chromecast/Nest
+    // lo schermo trasmesso copia l'orientamento del telefono: va scelto PRIMA di avviare la trasmissione.
     private var appliedMode: CastMode? = null
     private var appliedDisplayId: Int? = null
     private var appliedDisplayIds: Set<Int> = emptySet()
@@ -108,8 +105,8 @@ class MainActivity : ComponentActivity() {
             if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && isTrackpadMode()) focusPhoneDisplay()
         }
         widgets = WidgetController(this)
-        // Orizzontale bloccato col tasto ↻: resta anche riaprendo l'app.
-        if (DesktopSession.landscapeLock) lockLandscape(true)
+        // Orientamento scelto nelle impostazioni (⚙): resta anche riaprendo l'app.
+        applyLandscapeChoice()
 
         setContent {
             DesktopModeTheme {
@@ -144,8 +141,7 @@ class MainActivity : ComponentActivity() {
                         appsUnavailable = DesktopSession.appsRejected,
                         onModeChange = DesktopSession::setMode,
                         presentation = DesktopSession.presentationHost,
-                        landscapeLocked = landscapeLocked,
-                        onToggleLandscape = ::toggleLandscape,
+                        onOrientationChanged = ::applyLandscapeChoice,
                         onScreenLockChanged = { locked ->
                             screenLocked = locked
                             handler.removeCallbacks(dimRunnable)
@@ -168,8 +164,7 @@ class MainActivity : ComponentActivity() {
                         onLaunch = { AppLauncher.launch(this, it, null) },
                         mode = DesktopSession.effectiveMode,
                         onModeChange = DesktopSession::setMode,
-                        landscapeLocked = landscapeLocked,
-                        onToggleLandscape = ::toggleLandscape,
+                        onOrientationChanged = ::applyLandscapeChoice,
                     )
                 }
             }
@@ -551,30 +546,15 @@ class MainActivity : ComponentActivity() {
         DesktopKeepAliveService.update(this, false)
     }
 
+    /** Mirroring: il telefono torna libero di ruotare. */
     private fun releaseLandscape() {
-        if (!landscapeLocked) return
-        lockLandscape(false)
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     }
 
-    /** Tasto ↻: blocca/sblocca l'orizzontale e ricorda la scelta (anche scollegando la TV o riaprendo l'app). */
-    private fun toggleLandscape() {
-        lockLandscape(!landscapeLocked)
-        DesktopSession.landscapeLock = landscapeLocked
-    }
-
-    /** Rimette l'orientamento scelto con ↻ (dopo il mirroring, che lo libera). */
+    /** Rimette l'orientamento scelto nelle impostazioni (⚙), anche dopo il mirroring che lo libera. */
     private fun applyLandscapeChoice() {
-        val want = DesktopSession.landscapeLock
-        if (want != landscapeLocked) lockLandscape(want)
-    }
-
-    private fun lockLandscape(locked: Boolean) {
-        landscapeLocked = locked
-        requestedOrientation = if (locked) {
-            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        } else {
-            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        }
+        val want = DesktopSession.orientation
+        if (requestedOrientation != want) requestedOrientation = want
     }
 
     /**

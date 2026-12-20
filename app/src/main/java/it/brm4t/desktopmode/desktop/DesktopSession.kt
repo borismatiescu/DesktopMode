@@ -1,5 +1,6 @@
 package it.brm4t.desktopmode.desktop
 
+import android.content.pm.ActivityInfo
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
@@ -335,14 +336,24 @@ object DesktopSession {
 
     private const val KEY_MODE = "mode"
 
-    /** Tasto ↻: telefono bloccato in orizzontale (resta scelto anche scollegando la TV e riaprendo l'app). */
-    var landscapeLock: Boolean
-        get() = prefs?.getBoolean(KEY_LANDSCAPE, false) ?: false
+    /**
+     * Orientamento del telefono scelto nelle impostazioni (⚙): una costante di ActivityInfo
+     * (libero, orizzontale col sensore, oppure bloccato a 0°, 90°, 180°, 270°). Resta scelto
+     * anche scollegando la TV e riaprendo l'app. Chi aveva il vecchio tasto ↻ acceso parte in orizzontale.
+     */
+    var orientation: Int
+        get() {
+            val p = prefs ?: return ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            if (p.contains(KEY_ORIENTATION)) return p.getInt(KEY_ORIENTATION, ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED)
+            return if (p.getBoolean(KEY_LANDSCAPE, false)) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
         set(value) {
-            prefs?.edit()?.putBoolean(KEY_LANDSCAPE, value)?.apply()
+            prefs?.edit()?.putInt(KEY_ORIENTATION, value)?.apply()
         }
 
     private const val KEY_LANDSCAPE = "landscape_lock"
+    private const val KEY_ORIENTATION = "orientation"
 
     /**
      * Tastiera del trackpad: true = tastiera PC integrata (Esc, Tab, Ctrl, Alt, frecce, F1–F12),

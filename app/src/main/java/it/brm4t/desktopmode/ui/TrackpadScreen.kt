@@ -117,8 +117,7 @@ fun TrackpadScreen(
     onModeChange: (CastMode) -> Unit,
     /** Non null in modalità Presentazione: i pulsanti agiscono sulla plancia. */
     presentation: PresentationHost?,
-    landscapeLocked: Boolean,
-    onToggleLandscape: () -> Unit,
+    onOrientationChanged: () -> Unit,
     /** Schermo nero bloccato (lucchetto): la MainActivity abbassa la luminosità al minimo. */
     onScreenLockChanged: (Boolean) -> Unit = {},
 ) {
@@ -305,8 +304,7 @@ fun TrackpadScreen(
                 ModeRow(
                     mode = mode,
                     appsUnavailable = appsUnavailable,
-                    landscapeLocked = landscapeLocked,
-                    onToggleLandscape = onToggleLandscape,
+                    onOrientationChanged = onOrientationChanged,
                     onModeChange = {
                         if (keyboardTarget != null) closeKeyboard()
                         openWindows = null
@@ -718,7 +716,7 @@ internal fun MediaKeysBar(onAction: (MediaAction) -> Unit, dim: Boolean) {
 }
 
 /**
- * Selettore a tre icone + pulsante per bloccare il telefono in orizzontale:
+ * Selettore a tre icone + pulsante ⚙ delle impostazioni (orientamento, schermo simulato, joystick):
  * App esterne (app Android sul monitor) / App interne (la nostra plancia) / terzo pulsante:
  * mirroring con un monitor collegato, "Lancia su telefono" senza niente collegato ([thirdIsPhone]).
  */
@@ -726,8 +724,7 @@ internal fun MediaKeysBar(onAction: (MediaAction) -> Unit, dim: Boolean) {
 internal fun ModeRow(
     mode: CastMode,
     appsUnavailable: Boolean,
-    landscapeLocked: Boolean,
-    onToggleLandscape: () -> Unit,
+    onOrientationChanged: () -> Unit,
     onModeChange: (CastMode) -> Unit,
     thirdIsPhone: Boolean,
     onThird: () -> Unit,
@@ -758,17 +755,19 @@ internal fun ModeRow(
                     ModeOption(R.drawable.ic_mode_mirror, "Torna al mirroring", selected = false, Modifier.weight(1f), onClick = onThird)
                 }
             }
-            // Blocca/sblocca l'orientamento orizzontale.
+            // Impostazioni: orientamento, schermo simulato, joystick sopra le app.
+            var settingsOpen by remember { mutableStateOf(false) }
             Box(
                 Modifier
                     .size(40.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(if (landscapeLocked) Color(0xFF3D7BE0) else Color(0xFF1C1E24))
-                    .clickable(onClick = onToggleLandscape),
+                    .background(Color(0xFF1C1E24))
+                    .clickable { settingsOpen = true },
                 contentAlignment = Alignment.Center,
             ) {
-                Text("↻", color = Color.White, fontSize = 18.sp)
+                Text("⚙", color = Color.White, fontSize = 18.sp)
             }
+            if (settingsOpen) PhoneSettingsDialog(onOrientationChanged = onOrientationChanged, onDismiss = { settingsOpen = false })
             if (simulating) SimulateBall(size = 40.dp)
         }
         if (appsUnavailable) {

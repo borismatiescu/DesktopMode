@@ -34,6 +34,7 @@ object SimulatedDisplay {
     /** Scelte del menu (pressione lunga sulla pallina "Simula"). */
     val presets = listOf(
         Preset("1080p", "1920x1080/320"),
+        Preset("720p", "1280x720/213"),
         // Protetto: mostra anche le finestre che vietano le catture (app bancarie, video protetti).
         Preset("1080p protetto", "1920x1080/320,secure"),
         // Come i due monitor dell'hub.

@@ -75,8 +75,7 @@ fun PhoneLauncherScreen(
     /** Modalità scelta per la prossima connessione (External / Internal Apps). */
     mode: CastMode,
     onModeChange: (CastMode) -> Unit,
-    landscapeLocked: Boolean,
-    onToggleLandscape: () -> Unit,
+    onOrientationChanged: () -> Unit,
 ) {
     var showApps by rememberSaveable { mutableStateOf(false) }
     if (mirroringDisplayName == null && !showApps) {
@@ -86,8 +85,7 @@ fun PhoneLauncherScreen(
             onShowApps = { showApps = true },
             mode = mode,
             onModeChange = onModeChange,
-            landscapeLocked = landscapeLocked,
-            onToggleLandscape = onToggleLandscape,
+            onOrientationChanged = onOrientationChanged,
         )
         return
     }
@@ -177,8 +175,7 @@ private fun HomeTouchpad(
     onShowApps: () -> Unit,
     mode: CastMode,
     onModeChange: (CastMode) -> Unit,
-    landscapeLocked: Boolean,
-    onToggleLandscape: () -> Unit,
+    onOrientationChanged: () -> Unit,
 ) {
     val context = LocalContext.current
     var mediaKeysOpen by rememberSaveable { mutableStateOf(false) }
@@ -208,8 +205,7 @@ private fun HomeTouchpad(
                 ModeRow(
                     mode = mode,
                     appsUnavailable = false,
-                    landscapeLocked = landscapeLocked,
-                    onToggleLandscape = onToggleLandscape,
+                    onOrientationChanged = onOrientationChanged,
                     onModeChange = onModeChange,
                     // Senza niente collegato il terzo pulsante apre la plancia sul telefono.
                     thirdIsPhone = true,
