@@ -1,4 +1,16 @@
-<!-- KDE Connect: un portatile con accanto un telefono (comandare il PC dal telefono). -->
+<!-- KDE Connect: tastiera e touchpad senza fili (onde del segnale sopra). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-    <path android:fillColor="#FFFFFFFF" android:pathData="M3,5h13v2H5v8h9v2H0v-2h3V5zM17,8h5c0.55,0 1,0.45 1,1v10c0,0.55 -0.45,1 -1,1h-5c-0.55,0 -1,-0.45 -1,-1V9c0,-0.55 0.45,-1 1,-1zM18,10v7h3v-7h-3z" />
+    <!-- Onde wireless -->
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.6" android:strokeLineCap="round" android:fillColor="#00000000"
+        android:pathData="M9.88,8.88A3,3 0 0 1 14.12,8.88M7.76,6.76A6,6 0 0 1 16.24,6.76M5.64,4.64A9,9 0 0 1 18.36,4.64" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M12,11m-1.1,0a1.1,1.1 0 1 1 2.2,0a1.1,1.1 0 1 1 -2.2,0" />
+    <!-- Tastiera -->
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.5" android:strokeLineJoin="round" android:fillColor="#00000000"
+        android:pathData="M1.75,13.75h12.5v7h-12.5z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M3.5,15.3h1.6v1.3h-1.6zM6.1,15.3h1.6v1.3h-1.6zM8.7,15.3h1.6v1.3h-1.6zM11.3,15.3h1.2v1.3h-1.2zM5,17.9h6v1.2h-6z" />
+    <!-- Touchpad con i due tasti -->
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.5" android:strokeLineJoin="round" android:fillColor="#00000000"
+        android:pathData="M16.25,13.75h6v7h-6z" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1" android:fillColor="#00000000"
+        android:pathData="M16.25,18.4h6M19.25,18.4v2.35" />
 </vector>

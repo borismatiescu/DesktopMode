@@ -239,17 +239,8 @@ private fun HomeTouchpad(
                     Text("Nessun dispositivo collegato", color = Color(0xFFB0B4BC), fontSize = 14.sp)
                 }
             }
-            val start: @Composable () -> Unit = {
-                // "Lancia su telefono" è il terzo pulsante del selettore qui sotto.
-                // KDE (a sinistra di Trasmetti): cerca i PC con KDE Connect e ci si collega.
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    KdeButton()
-                    Button(onClick = onCast, modifier = Modifier.weight(1f).height(48.dp)) { Text("Trasmetti") }
-                    // Schermo simulato (1080p) per provare il desktop senza TV.
-                    SimulateBall(size = 44.dp)
-                }
-            }
-            // Modalità per la prossima connessione e blocco in orizzontale: funzionano già senza TV.
+            // Una sola riga: Trasmetti, Simula (schermo simulato per provare il desktop senza TV),
+            // selettore App esterne / App interne / KDE Connect / Lancia su telefono e ⚙.
             val modeRow: @Composable () -> Unit = {
                 ModeRow(
                     mode = mode,
@@ -260,6 +251,12 @@ private fun HomeTouchpad(
                     thirdIsPhone = true,
                     onThird = onLaunchOnPhone,
                     showSimulate = false,
+                    // KDE sempre nel selettore: cerca i PC con KDE Connect e ci si collega.
+                    showKde = true,
+                    leading = {
+                        HomeIcon(it.brm4t.desktopmode.R.drawable.ic_cast, "Trasmetti", onCast)
+                        SimulateBall(size = 40.dp)
+                    },
                 )
             }
             val apps: @Composable () -> Unit = {
@@ -352,10 +349,7 @@ private fun HomeTouchpad(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Box(Modifier.weight(0.8f)) { header() }
-                        KdeButton(height = 40.dp)
-                        HomeIcon(it.brm4t.desktopmode.R.drawable.ic_cast, "Trasmetti", onCast)
-                        SimulateBall(size = 40.dp)
-                        Box(Modifier.weight(1.1f)) { modeRow() }
+                        Box(Modifier.weight(1.7f)) { modeRow() }
                         HomeIcon(it.brm4t.desktopmode.R.drawable.ic_apps, "App del telefono", onShowApps)
                         Box(Modifier.weight(1.1f)) { nav(false) }
                     }
@@ -373,7 +367,6 @@ private fun HomeTouchpad(
             } else {
                 Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     header()
-                    start()
                     modeRow()
                     center(Modifier.weight(1f).fillMaxWidth())
                     if (!pcKeyboardOpen) apps()

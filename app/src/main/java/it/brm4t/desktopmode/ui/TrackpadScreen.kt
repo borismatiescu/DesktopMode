@@ -769,15 +769,18 @@ internal fun ModeRow(
     onThird: () -> Unit,
     /** false dove la pallina "Simula" c'è già (accanto a Trasmetti). */
     showSimulate: Boolean = true,
-    /** Con la TV: quarta opzione KDE (trackpad e tastiera al PC collegato con KDE Connect). */
+    /** Quarta opzione KDE (trackpad e tastiera al PC collegato con KDE Connect). */
     showKde: Boolean = false,
+    /** Tasti messi nella stessa riga, prima del selettore (es. Trasmetti e Simula nella pagina iniziale). */
+    leading: @Composable () -> Unit = {},
 ) {
     val kdeSelected = showKde && KdeConnect.inputActive
     val openKde = rememberKdeOpener()
     // Schermo simulato acceso: qui la pallina per spegnerlo (la pagina con Trasmetti non si vede più).
     val simulating = showSimulate && it.brm4t.desktopmode.desktop.SimulatedDisplay.rememberIsOn()
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            leading()
             Row(
                 Modifier
                     .weight(1f)
@@ -836,7 +839,7 @@ internal fun ModeRow(
 }
 
 /**
- * Pallina "Simula": schermo simulato di Android (Opzioni sviluppatore → Simula display secondari),
+ * Tasto "Simula": schermo simulato di Android (Opzioni sviluppatore → Simula display secondari),
  * per provare il desktop senza TV. Tocco = acceso/spento (con l'ultima scelta, di serie 1080p);
  * pressione lunga = menu con risoluzioni, schermo protetto e due schermi. Azzurra = accesa.
  */
@@ -852,7 +855,7 @@ internal fun SimulateBall(size: androidx.compose.ui.unit.Dp) {
         Box(
             Modifier
                 .size(size)
-                .clip(CircleShape)
+                .clip(RoundedCornerShape(12.dp))
                 .background(if (on) Color(0xFF3D7BE0) else Color(0xFF1C1E24))
                 .combinedClickable(
                     onClick = { scope.launch { sim.toggle(context) } },
@@ -860,7 +863,13 @@ internal fun SimulateBall(size: androidx.compose.ui.unit.Dp) {
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            Text("Simula", color = if (on) Color.White else Color(0xFFD5D8DE), fontSize = 10.sp, maxLines = 1)
+            // Icona "schermo da sviluppatore" (Simula display secondari è nelle Opzioni sviluppatore).
+            Icon(
+                painterResource(R.drawable.ic_simulate),
+                contentDescription = "Simula schermo",
+                tint = if (on) Color.White else Color(0xFFD5D8DE),
+                modifier = Modifier.size(20.dp),
+            )
         }
         androidx.compose.material3.DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
             sim.presets.forEach { preset ->
