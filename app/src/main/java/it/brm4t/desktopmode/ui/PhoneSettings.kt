@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import it.brm4t.desktopmode.desktop.DesktopSession
+import it.brm4t.desktopmode.desktop.DisplaySettings
 import it.brm4t.desktopmode.desktop.PhoneTouchpad
 import it.brm4t.desktopmode.desktop.SimulatedDisplay
 import kotlinx.coroutines.launch
@@ -94,10 +95,32 @@ internal fun PhoneSettingsDialog(onOrientationChanged: () -> Unit, onDismiss: ()
                 scope.launch { SimulatedDisplay.apply(context, presets.getOrNull(i)?.value) }
             }
 
+            Section("Touchpad nell'app")
+            // Stessa velocità del puntatore di Schermi → Puntatore: cambiandola qui cambia anche lì.
+            var speed by remember { mutableFloatStateOf(DisplaySettings.pointerSpeed) }
+            val speeds = DisplaySettings.POINTER_SPEEDS
+            LabeledSlider(
+                "Sensibilità",
+                "${(speed * 100).roundToInt()}%",
+                value = speed,
+                range = speeds.first()..speeds.last(),
+                onChange = { speed = it },
+                onDone = {
+                    // A passi di 5%, così torna a coincidere con le scelte di Schermi.
+                    speed = (speed * 20).roundToInt() / 20f
+                    DisplaySettings.setPointer(speed = speed)
+                },
+            )
+            Text(
+                "È la velocità del puntatore di Schermi → Puntatore: vale per il touchpad (anche verso il PC con KDE), il mouse e il controller.",
+                color = Dim,
+                fontSize = 11.sp,
+            )
+
             Section("Touchpad sopra le altre app")
             Text(
                 "Quando esci dall'app con lo schermo esterno attivo. Tocco = clic, due tocchi = doppio clic, " +
-                    "due dita = tasto destro, tre tocchi = spostalo (bordo arancione) trascinandolo, cinque tocchi = nascondilo.",
+                    "due dita = tasto destro, tre tocchi = spostalo (bordo arancione) trascinandolo, cinque tocchi = spegnilo (si riaccende qui).",
                 color = Dim,
                 fontSize = 11.sp,
             )

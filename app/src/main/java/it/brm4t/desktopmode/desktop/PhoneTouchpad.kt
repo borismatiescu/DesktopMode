@@ -37,7 +37,7 @@ import kotlin.math.min
  * - Il cursore segue il dito (con accelerazione); tenere premuto senza muovere non fa nulla.
  * - Tocco = clic, due tocchi = doppio clic, tocco con due dita = tasto destro.
  * - Tre tocchi = modalità spostamento (bordo arancione): trascinandolo lo si sposta, poi torna normale.
- * - Cinque tocchi = si nasconde finché non si torna in DesktopMode.
+ * - Cinque tocchi = si spegne (si riaccende dalle impostazioni ⚙).
  *
  * Si attiva, si ridimensiona e se ne sceglie sensibilità e trasparenza nelle impostazioni (⚙).
  * Lo disegna il servizio di accessibilità (finestra sopra tutte le app, senza permessi in più).
@@ -95,8 +95,6 @@ object PhoneTouchpad {
         app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             override fun onActivityStarted(activity: Activity) {
                 startedActivities++
-                // Si torna nell'app: il touchpad nascosto con cinque tocchi potrà ricomparire.
-                hiddenByTaps = false
                 update()
             }
 
@@ -149,15 +147,16 @@ object PhoneTouchpad {
         update()
     }
 
-    /** Nascosto con cinque tocchi: torna quando si riapre DesktopMode. */
-    private var hiddenByTaps = false
-
+    /** Cinque tocchi: il touchpad si spegne (come "No" nelle impostazioni ⚙) finché non lo si riaccende. */
     private fun hideByTaps() {
-        hiddenByTaps = true
         handler.post {
-            hide()
+            chooseEnabled(false)
             service?.let {
-                android.widget.Toast.makeText(it, "Touchpad nascosto: riapri DesktopMode per riaverlo", android.widget.Toast.LENGTH_SHORT).show()
+                android.widget.Toast.makeText(
+                    it,
+                    "Touchpad spento: lo riaccendi da DesktopMode → ⚙ → Touchpad sopra le altre app",
+                    android.widget.Toast.LENGTH_LONG,
+                ).show()
             }
         }
     }
@@ -165,7 +164,7 @@ object PhoneTouchpad {
     /** Mostra o nasconde il touchpad: solo fuori dall'app, con lo schermo esterno attivo o un PC collegato (KDE Connect). */
     fun update() {
         val target = DesktopSession.cursor.displayId != null || KdeConnect.inputActive
-        val wanted = enabled && !hiddenByTaps && startedActivities == 0 && service != null && target
+        val wanted = enabled && startedActivities == 0 && service != null && target
         if (wanted) show() else hide()
     }
 
@@ -364,7 +363,7 @@ object PhoneTouchpad {
                     lastTapAt = now
                     performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                     if (taps >= 5) {
-                        // Cinque tocchi: il touchpad si nasconde finché non si torna in DesktopMode.
+                        // Cinque tocchi: il touchpad si spegne, anche nelle impostazioni.
                         taps = 0
                         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                         hideByTaps()

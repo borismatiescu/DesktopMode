@@ -300,13 +300,16 @@ private fun PointerSettings() {
             }
         }
         FlowSection("Velocità") {
+            // La sensibilità si può scegliere anche col cursore nelle impostazioni ⚙ del telefono:
+            // si evidenzia la scelta più vicina.
+            val nearest = DisplaySettings.POINTER_SPEEDS.minByOrNull { kotlin.math.abs(it - DisplaySettings.pointerSpeed) }
             DisplaySettings.POINTER_SPEEDS.forEach { value ->
-                Chip("${(value * 100).roundToInt()}%", DisplaySettings.pointerSpeed == value) {
+                Chip("${(value * 100).roundToInt()}%", nearest == value) {
                     DisplaySettings.setPointer(speed = value)
                 }
             }
         }
-        Text("La velocità vale per trackpad, mouse e controller.", color = Muted, fontSize = 11.sp)
+        Text("La velocità vale per trackpad, mouse e controller (è la stessa della sensibilità nelle impostazioni ⚙ del telefono).", color = Muted, fontSize = 11.sp)
     }
 }
 
