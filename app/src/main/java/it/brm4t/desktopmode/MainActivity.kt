@@ -123,6 +123,9 @@ class MainActivity : ComponentActivity() {
                 val display = externalDisplay
                 val tvOn = display != null && !DesktopSession.mirroring
                 androidx.compose.runtime.SideEffect { it.brm4t.desktopmode.kde.KdeConnect.tvConnected = tvOn }
+                // PC scelto/collegato con KDE (anche senza monitor): il mouse esterno va catturato o rilasciato.
+                val kdeInput = it.brm4t.desktopmode.kde.KdeConnect.inputActive
+                androidx.compose.runtime.LaunchedEffect(kdeInput, tvOn) { updateExternalMouse() }
                 // Finestra di KDE Connect (ricerca dei PC, associazione), sopra qualsiasi pagina.
                 it.brm4t.desktopmode.ui.KdeConnectDialog()
                 if (display != null && !DesktopSession.mirroring) {
@@ -583,9 +586,50 @@ class MainActivity : ComponentActivity() {
         DesktopSession.mouse.update()
     }
 
+    /**
+     * Tastiera fisica prima della tastiera di Android: SwiftKey & co. si prendono i tasti (lettere,
+     * Esc, Canc...) anche senza campo di testo, e non arrivavano mai a noi. Qui: tasti al PC con
+     * KDE, Esc che toglie lo schermo intero, Alt+Tab e Win+frecce. true = tasto usato.
+     */
+    private fun preImeKey(event: KeyEvent): Boolean =
+        it.brm4t.desktopmode.kde.KdeConnect.physicalKey(event) ||
+            (isTrackpadMode() && DesktopSession.presentationHost?.windowKey(event) == true)
+
+    /** Vista invisibile che riceve i tasti (e il mouse catturato) prima della tastiera di Android. */
+    private inner class KeyCatcherView : View(this) {
+        init {
+            isFocusable = true
+            isFocusableInTouchMode = true
+        }
+
+        override fun onKeyPreIme(keyCode: Int, event: KeyEvent): Boolean =
+            preImeKey(event) || super.onKeyPreIme(keyCode, event)
+    }
+
+    /** Senza monitor, col PC scelto in KDE: questa vista cattura il mouse esterno e lo manda al PC. */
+    private var kdeMouseView: View? = null
+
+    /**
+     * Mouse esterno: catturato col trackpad (monitor collegato) e anche senza monitor se il PC è
+     * scelto con KDE Connect (il cursore lo gira già al PC).
+     */
+    private fun updateExternalMouse() {
+        val kdeOnly = !isTrackpadMode() && it.brm4t.desktopmode.kde.KdeConnect.inputActive
+        DesktopSession.mouse.enabled = isTrackpadMode() || kdeOnly
+        if (kdeOnly) {
+            val v = kdeMouseView ?: KeyCatcherView().also {
+                addContentView(it, android.view.ViewGroup.LayoutParams(1, 1))
+                kdeMouseView = it
+            }
+            v.requestFocus()
+            DesktopSession.mouse.attach(v)
+        } else {
+            kdeMouseView?.let { DesktopSession.mouse.detach(it) }
+        }
+    }
+
     private fun updateFocusability() {
-        // Mouse esterno catturato solo mentre si usa il trackpad.
-        DesktopSession.mouse.enabled = isTrackpadMode()
+        updateExternalMouse()
         val flag = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
         if (isTrackpadMode() && !keyboardOpen) {
             window.addFlags(flag)
@@ -607,9 +651,7 @@ class MainActivity : ComponentActivity() {
     private fun addFocusSink() {
         if (focusSink != null || keyboardOpen || !isTrackpadMode() || isDestroyed) return
         val token = window.decorView.windowToken ?: return
-        val view = View(this).apply {
-            isFocusable = true
-            isFocusableInTouchMode = true
+        val view = KeyCatcherView().apply {
             // Appena la finestrella ha il focus può catturare il mouse esterno.
             viewTreeObserver.addOnWindowFocusChangeListener { DesktopSession.mouse.update() }
             // Fallback per i tasti Indietro "classici" (KeyEvent).
@@ -636,7 +678,9 @@ class MainActivity : ComponentActivity() {
             1, 1,
             WindowManager.LayoutParams.TYPE_APPLICATION_PANEL,
             WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                // Niente tastiera di Android per questa finestrella: SwiftKey si mangiava i tasti fisici.
+                WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM,
             PixelFormat.TRANSPARENT,
         ).apply {
             this.token = token

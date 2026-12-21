@@ -452,6 +452,12 @@ internal class DirectInputView(context: Context) : View(context) {
      * anche senza campo collegato, e non arrivava mai a onKeyDown. Lo prendiamo prima di lei.
      */
     override fun onKeyPreIme(keyCode: Int, event: KeyEvent): Boolean {
+        // PC scelto con KDE: la tastiera fisica va al PC (prima che SwiftKey se la prenda).
+        if (it.brm4t.desktopmode.kde.KdeConnect.physicalKey(event)) return true
+        // Esc fisico: esce dallo schermo intero (se non lo è, va avanti come sempre).
+        if (keyCode == KeyEvent.KEYCODE_ESCAPE &&
+            it.brm4t.desktopmode.desktop.DesktopSession.presentationHost?.windowKey(event) == true
+        ) return true
         if (!systemIme && target != null &&
             (keyCode == KeyEvent.KEYCODE_DEL || keyCode == KeyEvent.KEYCODE_FORWARD_DEL)
         ) {
