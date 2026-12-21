@@ -577,11 +577,9 @@ class PresentationController(private val context: Context) : PresentationHost, S
         // Un monitor rimasto in elenco ma non più collegato (o lo stesso display due volte): il cursore
         // "passava" su di lui e ricompariva sul bordo opposto dello stesso monitor. Lo togliamo.
         if (target.displayId == displayId || !displayExists(target.displayId)) {
-            android.util.Log.d("FDC-Edge", "schermo fantasma tolto: ${target.key} id=${target.displayId} (da $displayId)")
             screens.remove(target)
             return null
         }
-        android.util.Log.d("FDC-Edge", "passaggio $displayId -> ${target.displayId} ($side), schermi=${screens.map { it.key to it.displayId }}")
         return target.displayId to target.size
     }
 
