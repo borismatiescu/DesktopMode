@@ -463,12 +463,9 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun realSize(display: Display): IntSize {
-        val size = Point()
-        @Suppress("DEPRECATION")
-        display.getRealSize(size)
-        return IntSize(size.x, size.y)
-    }
+    /** Dimensione della plancia: il display intero, tranne col Cast di Google (vedi CastViewport). */
+    private fun realSize(display: Display): IntSize =
+        it.brm4t.desktopmode.desktop.CastViewport.visibleSize(display)
 
     // ------------------------------------------------------------ Presentazione
 
@@ -535,8 +532,24 @@ class MainActivity : ComponentActivity() {
             p.show()
             presentations[id] = p
             controller.attachScreen(key, id, realSize(display))
+            measureCastViewport(display, key)
         } catch (e: WindowManager.InvalidDisplayException) {
             Log.w("MainActivity", "Presentazione non mostrabile", e)
+        }
+    }
+
+    /**
+     * Cast di Google: con Shizuku leggiamo la dimensione vera del video al posto della stima;
+     * se è diversa, la plancia si riapre alla misura giusta e il cursore si adegua.
+     * Non cicla: la seconda volta la misura è già quella in uso.
+     */
+    private fun measureCastViewport(display: Display, key: String) {
+        if (!it.brm4t.desktopmode.desktop.CastViewport.isGoogleCast(display)) return
+        lifecycleScope.launch {
+            if (it.brm4t.desktopmode.desktop.CastViewport.measure(display)) {
+                recreatePresentation(key)
+                refreshExternalDisplay()
+            }
         }
     }
 

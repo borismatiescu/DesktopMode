@@ -172,7 +172,7 @@ object ScreenLayout {
 
     private val uniqueIdMethod by lazy { runCatching { Display::class.java.getMethod("getUniqueId") }.getOrNull() }
 
-    private fun uniqueId(display: Display): String? =
+    fun uniqueId(display: Display): String? =
         runCatching { uniqueIdMethod?.invoke(display) as? String }.getOrNull()?.takeIf { it.isNotBlank() }
 
     private fun fingerprint(display: Display): String {
