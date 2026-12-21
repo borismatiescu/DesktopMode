@@ -51,7 +51,7 @@ object KdeConnect {
 
     private val main = Handler(Looper.getMainLooper())
     private var appContext: Context? = null
-    private var core: KdeCore? = null
+    @Volatile private var core: KdeCore? = null
 
     /** PC raggiungibili adesso. */
     var pcs by mutableStateOf<List<KdePc>>(emptyList())
@@ -106,6 +106,8 @@ object KdeConnect {
 
     private fun prefs(): SharedPreferences? = appContext?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
+    /** Crea il client (la prima volta genera la chiave RSA: lento, va chiamato fuori dal thread principale). */
+    @Synchronized
     private fun ensureCore(): KdeCore? {
         core?.let { return it }
         val p = prefs() ?: return null
@@ -148,14 +150,29 @@ object KdeConnect {
         pcs.filter { it.pairState == KdePairState.REQUESTED || it.pairState == KdePairState.REQUESTED_BY_PEER }
             .forEach { pc -> c?.device(pc.id)?.let(c::rejectPair) }
         if (connected == null && !reconnecting) chosenId = null
+        endDiscovery()
+    }
+
+    /**
+     * Finita la ricerca: niente più connessioni con PC non associati (quelle aperte si chiudono
+     * poco dopo, così l'eventuale "pair: false" fa in tempo a partire).
+     */
+    private fun endDiscovery() {
+        val c = core ?: return
+        c.acceptUnknown = false
+        main.postDelayed({ if (core === c && !dialogOpen) Thread { c.dropUnpaired() }.start() }, 1_500)
     }
 
     /** Cerca di nuovo i PC (pulsante "Cerca ancora"). */
     fun search() {
-        val c = ensureCore() ?: return
         message = null
         searching = true
-        Thread { c.start(); c.announce() }.start()
+        Thread {
+            val c = ensureCore() ?: return@Thread
+            c.acceptUnknown = true
+            c.start()
+            c.announce()
+        }.start()
         // Qualche annuncio in più: il primo pacchetto UDP a volte si perde.
         main.postDelayed({ core?.announce() }, 1_000)
         main.postDelayed({ core?.announce() }, 2_200)
@@ -169,7 +186,11 @@ object KdeConnect {
         val list = pcs
         when {
             list.size == 1 -> choose(list[0].id)
-            list.isEmpty() -> message = "Nessun PC trovato. Controlla che KDE Connect sia aperto sul PC e che telefono e PC siano sulla stessa rete Wi‑Fi."
+            list.isEmpty() -> message = if (appContext?.let(::needsLocalNetworkPermission) == true) {
+                "Manca il permesso Rete locale: Impostazioni → App → DesktopMode → Autorizzazioni."
+            } else {
+                "Nessun PC trovato. KDE Connect è aperto sul PC, sulla stessa Wi‑Fi?"
+            }
         }
     }
 
@@ -228,7 +249,8 @@ object KdeConnect {
         reconnecting = false
         useForInput = true
         main.removeCallbacks(reconnectTick)
-        appContext?.let { Toast.makeText(it, "Collegato a $name: il touchpad comanda il PC", Toast.LENGTH_SHORT).show() }
+        endDiscovery()
+        appContext?.let { Toast.makeText(it, "Collegato a $name", Toast.LENGTH_SHORT).show() }
         updateOverlay()
     }
 
@@ -243,11 +265,11 @@ object KdeConnect {
                 return
             }
             if (System.currentTimeMillis() - lostAt > RECONNECT_MS) {
-                reconnecting = false
                 val name = prefs()?.getString("name:$chosenId", null) ?: "il PC"
-                chosenId = null
+                // Ci si arrende: si spegne anche il client (server TCP, ascolto UDP, thread),
+                // altrimenti resterebbe in ascolto per sempre consumando batteria.
+                disconnect()
                 appContext?.let { Toast.makeText(it, "Connessione con $name persa", Toast.LENGTH_LONG).show() }
-                updateOverlay()
                 return
             }
             core?.announce()
@@ -299,6 +321,7 @@ object KdeConnect {
         } else if (linked == null && mprisAsked != null) {
             mprisAsked = null
             players.clear()
+            pinnedPlayer = null
             updatePcMedia()
         }
         val list = c?.reachable.orEmpty().map { KdePc(it.id, it.name, it.type, it.pairState, it.verificationKey) }
@@ -342,6 +365,8 @@ object KdeConnect {
         var canSeek = false
         var canNext = false
         var canPrevious = false
+        /** Volume MPRIS 0..100 (-1 = il player non lo dice). */
+        var volume = -1
     }
 
     private val players = LinkedHashMap<String, PcPlayer>()
@@ -352,6 +377,36 @@ object KdeConnect {
     /** Brano in corso sul PC (null = nessun player o PC non collegato). */
     var pcMedia by mutableStateOf<MediaNow?>(null)
         private set
+
+    /** Quanti player ha il PC (con più di uno la barra mostra ⇄ per passare all'altro). */
+    var pcPlayerCount by mutableStateOf(0)
+        private set
+
+    /** ⇄: passa al player successivo del PC (es. da Firefox a VLC). */
+    fun nextPcPlayer() {
+        val names = players.keys.toList()
+        if (names.size < 2) return
+        val i = names.indexOf(pcPlayer)
+        pcPlayer = names[(i + 1).mod(names.size)]
+        pinnedPlayer = pcPlayer
+        updatePcMedia()
+    }
+
+    /** Player scelto con ⇄: resta mostrato anche se un altro inizia a suonare, finché non si cambia. */
+    private var pinnedPlayer: String? = null
+    private var playerListAt = 0L
+
+    /**
+     * Chiede di nuovo al PC l'elenco dei player (barra ♪ aperta): la prima richiesta può perdersi
+     * o arrivare prima che il player (es. VLC) sia aperto sul PC.
+     */
+    fun refreshPcPlayers() {
+        if (connected == null) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - playerListAt < 3_000) return
+        playerListAt = now
+        mprisRequest(JSONObject().put("requestPlayerList", true))
+    }
 
     private fun mprisRequest(body: JSONObject) {
         val c = core ?: return
@@ -380,6 +435,7 @@ object KdeConnect {
             if (body.has("canSeek")) p.canSeek = body.optBoolean("canSeek")
             if (body.has("canGoNext")) p.canNext = body.optBoolean("canGoNext")
             if (body.has("canGoPrevious")) p.canPrevious = body.optBoolean("canGoPrevious")
+            if (body.has("volume")) p.volume = body.optInt("volume", -1)
             val now = android.os.SystemClock.elapsedRealtime()
             if (body.has("isPlaying")) {
                 // La posizione riparte da dove era arrivata (il PC manda "pos" solo ogni tanto).
@@ -399,11 +455,18 @@ object KdeConnect {
     }
 
     private fun updatePcMedia() {
-        val p = players.values.firstOrNull { it.playing }
+        if (pinnedPlayer != null && players[pinnedPlayer] == null) pinnedPlayer = null
+        // Prima quello scelto con ⇄, poi quello che suona, poi l'ultimo mostrato, poi il primo.
+        // Ogni player dell'elenco si mostra anche senza titolo (VLC fermo o con un flusso di rete):
+        // al posto del titolo c'è il nome del player.
+        val p = pinnedPlayer?.let { players[it] }
+            ?: players.values.firstOrNull { it.playing }
             ?: pcPlayer?.let { players[it] }
             ?: players.values.firstOrNull { it.title.isNotEmpty() }
+            ?: players.values.firstOrNull()
         pcPlayer = p?.name
-        pcMedia = p?.takeIf { it.title.isNotEmpty() || it.playing }?.let {
+        pcPlayerCount = players.size
+        pcMedia = p?.let {
             MediaNow(
                 kind = MediaKind.PC,
                 title = it.title.ifEmpty { it.name },
@@ -414,6 +477,7 @@ object KdeConnect {
                 at = it.at,
                 canSeek = it.canSeek && it.length > 0,
                 tracks = true,
+                volume = it.volume.takeIf { v -> v >= 0 }?.let { v -> v / 100f },
             )
         }
     }
@@ -442,6 +506,18 @@ object KdeConnect {
             val p = pcPlayer ?: return
             // MPRIS: spostamento in microsecondi.
             mprisRequest(JSONObject().put("player", p).put("Seek", ms * 1000))
+        }
+
+        // Volume del player sul PC (MPRIS 0..100), se il player lo comunica.
+        override val volume: Float?
+            get() = pcPlayer?.let { players[it] }?.volume?.takeIf { it >= 0 }?.let { it / 100f }
+
+        override fun setVolume(volume: Float) {
+            val p = pcPlayer ?: return
+            val v = (volume.coerceIn(0f, 1f) * 100).toInt()
+            mprisRequest(JSONObject().put("player", p).put("setVolume", v))
+            players[p]?.volume = v
+            updatePcMedia()
         }
     }
 

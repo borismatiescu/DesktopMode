@@ -299,6 +299,9 @@ internal class UserWords {
     /** Parola precedente (minuscolo) → parola successiva (minuscolo) → uso. */
     val pairs = HashMap<String, HashMap<String, Entry>>()
 
+    /** Coppie in tutto (per potarle anche quando le parole restano poche). */
+    private var pairCount = 0
+
     /** Parole finite in tutto: serve a far pesare meno quelle non usate da tempo. */
     var tick = 0L
         private set
@@ -319,12 +322,13 @@ internal class UserWords {
         if (!sentenceStart && word[0].isUpperCase()) e.caps = (e.caps + 1).coerceAtMost(MAX_COUNT) else if (e.caps > 0 && !sentenceStart) e.caps--
         if (prev != null && prev.length in 1..32) {
             val p = pairs.getOrPut(prev.lowercase()) { HashMap() }
-            val pe = p.getOrPut(key) { Entry(0, tick) }
+            val pe = p.getOrPut(key) { pairCount++; Entry(0, tick) }
             pe.count = (pe.count + 1).coerceAtMost(MAX_COUNT)
             pe.last = tick
         }
         changed = true
-        if (words.size > MAX_WORDS) prune()
+        if (words.size > MAX_WORDS) pruneWords()
+        if (pairCount > MAX_PAIRS) prunePairs()
     }
 
     /** Parola aggiunta a mano: conta come usata 2 volte, così si suggerisce subito. */
@@ -346,13 +350,19 @@ internal class UserWords {
         pairs.remove(k)
         pairs.values.forEach { it.remove(k) }
         pairs.entries.removeAll { it.value.isEmpty() }
+        pairCount = pairs.values.sumOf { it.size }
         changed = true
     }
 
+    private fun weight(e: Entry) = e.count * freshness(e)
+
     /** Troppe parole: via quelle che pesano meno (una volta sola e vecchie). */
-    private fun prune() {
-        fun weight(e: Entry) = e.count * freshness(e)
+    private fun pruneWords() {
         words.entries.sortedBy { weight(it.value) }.take(words.size - MAX_WORDS * 4 / 5).forEach { words.remove(it.key) }
+    }
+
+    /** Troppe coppie: via quelle che pesano meno (indipendente dal numero di parole). */
+    private fun prunePairs() {
         val all = pairs.flatMap { (p, m) -> m.map { Triple(p, it.key, it.value) } }
         if (all.size > MAX_PAIRS) {
             all.sortedBy { weight(it.third) }.take(all.size - MAX_PAIRS * 4 / 5).forEach { (p, w, _) ->
@@ -362,6 +372,7 @@ internal class UserWords {
                 }
             }
         }
+        pairCount = pairs.values.sumOf { it.size }
     }
 
     fun save(out: Writer) {
@@ -384,6 +395,9 @@ internal class UserWords {
                 }
             }
         }
+        pairCount = pairs.values.sumOf { it.size }
+        // File già cresciuto oltre il limite (versioni precedenti): si pota subito.
+        if (pairCount > MAX_PAIRS) prunePairs()
         changed = false
     }
 

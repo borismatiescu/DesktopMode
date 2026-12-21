@@ -26,6 +26,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -210,11 +212,34 @@ fun PcKeyboard(
     if (settings) PcKeyboardSettingsDialog(onDismiss = { settings = false }, onChooseKeyboard = onSwitchToSystem)
     /** Lettere scritte da qui nei campi che non ci danno il loro testo (pagine web). */
     val typed = remember { StringBuilder() }
+    /**
+     * Cursore del campo ([TextTarget.caret]) quando [typed] era vuoto: le lettere ricordate valgono
+     * solo se il cursore è ancora a typedAnchor + typed.length (niente clic, frecce, incolla o
+     * completamenti della pagina nel frattempo). -1 = non noto.
+     */
+    var typedAnchor by remember { mutableIntStateOf(-1) }
+    var typedAt by remember { mutableLongStateOf(0L) }
     var suggestions by remember { mutableStateOf(emptyList<String>()) }
     /** Spazio aggiunto da un suggerimento: la punteggiatura subito dopo lo sostituisce. */
     var autoSpace by remember { mutableStateOf(false) }
 
     fun suggestOn(): Boolean = currentTarget?.wordSuggestions == true
+
+    fun typedReset() {
+        typed.setLength(0)
+        typedAnchor = -1
+    }
+
+    /**
+     * Le lettere ricordate sono ancora quelle subito prima del cursore?
+     * Se il campo non dice dov'è il cursore (-1) ci fidiamo; con una selezione no.
+     */
+    fun typedValid(): Boolean {
+        if (typed.isEmpty()) return true
+        val caret = currentTarget?.caret ?: return true
+        if (caret == -1) return true
+        return caret >= 0 && typedAnchor >= 0 && caret == typedAnchor + typed.length
+    }
 
     /** Testo prima del cursore e se il suo inizio è davvero l'inizio del campo. */
     fun before(): Pair<String, Boolean>? {
@@ -235,12 +260,24 @@ fun PcKeyboard(
     }
 
     fun typedAppend(s: String) {
+        if (typed.isEmpty()) typedAnchor = currentTarget?.caret?.takeIf { it >= 0 } ?: -1
         typed.append(s)
-        if (typed.length > 64) typed.delete(0, typed.length - 64)
+        typedAt = SystemClock.uptimeMillis()
+        if (typed.length > 64) {
+            val cut = typed.length - 64
+            typed.delete(0, cut)
+            if (typedAnchor >= 0) typedAnchor += cut
+        }
     }
 
     /** Suggerimento toccato: completa la parola e aggiunge lo spazio. */
     fun accept(word: String) {
+        // Il cursore non è più dopo le lettere ricordate: sostituendo si cancellerebbe altro testo.
+        if (!typedValid()) {
+            typedReset()
+            refresh()
+            return
+        }
         val (b, start) = before() ?: return
         val ctx = WordContext.parse(b, start)
         if (input?.replaceBeforeCursor(ctx.prefix.length, "$word ") != true) return
@@ -262,7 +299,9 @@ fun PcKeyboard(
         val c = text.firstOrNull() ?: return false
         if (WordContext.isWordChar(c) || !suggestOn()) return false
         if (c != '\'') learnCurrent()
-        if (wasAuto && text.length == 1 && c in ".,;:!?" && input?.replaceBeforeCursor(1, "$text ") == true) {
+        if (wasAuto && text.length == 1 && c in ".,;:!?" && typedValid() &&
+            input?.replaceBeforeCursor(1, "$text ") == true
+        ) {
             typed.setLength((typed.length - 1).coerceAtLeast(0))
             typedAppend("$text ")
             return true
@@ -272,8 +311,21 @@ fun PcKeyboard(
 
     // Campo nuovo: si riparte da zero; lingua cambiata o dizionari pronti: si ricalcola.
     LaunchedEffect(target) {
-        typed.setLength(0)
+        typedReset()
         autoSpace = false
+    }
+    // Il cursore del campo si è mosso: se non torna con le lettere ricordate (clic, incolla,
+    // completamento della pagina) si riparte da zero. Si controlla a cursore fermo, perché la
+    // posizione arriva da Gecko con un attimo di ritardo rispetto a quello che scriviamo.
+    val caretNow = target?.caret
+    LaunchedEffect(target, caretNow) {
+        delay(CARET_SETTLE_MS)
+        if (SystemClock.uptimeMillis() - typedAt < CARET_SETTLE_MS) return@LaunchedEffect
+        if (!typedValid()) {
+            typedReset()
+            autoSpace = false
+            refresh()
+        }
     }
     LaunchedEffect(target, WordSuggestions.engine, WordSuggestions.lang) { refresh() }
     DisposableEffect(Unit) { onDispose { WordSuggestions.flush() } }
@@ -372,14 +424,20 @@ fun PcKeyboard(
         // Parola in corso nei campi delle pagine web: Canc indietro toglie una lettera, Invio la
         // chiude (e la impara), gli altri tasti (frecce, Tab, scorciatoie) ricominciano da capo.
         autoSpace = false
-        val trackBack = { if (typed.isNotEmpty()) typed.setLength(typed.length - 1) }
+        val trackBack = {
+            if (typed.isNotEmpty()) {
+                typed.setLength(typed.length - 1)
+                typedAt = SystemClock.uptimeMillis()
+                if (typed.isEmpty()) typedAnchor = -1
+            }
+        }
         when {
             code == KeyEvent.KEYCODE_DEL && !combo -> trackBack()
             code == KeyEvent.KEYCODE_ENTER && !combo -> {
-                learnCurrent()
-                typed.setLength(0)
+                if (typedValid()) learnCurrent()
+                typedReset()
             }
-            else -> typed.setLength(0)
+            else -> typedReset()
         }
         if (code == 0) {
             // Simbolo senza un tasto "americano" e senza campo: lo proviamo come sequenza di tasti.
@@ -499,7 +557,8 @@ fun PcKeyboard(
                                     {
                                         job?.cancel()
                                         up()
-                                        refresh()
+                                        // Gia' ricalcolati alla pressione: di nuovo solo per i tasti ripetuti.
+                                        if (job != null) refresh()
                                     }
                                 }
                             }
@@ -576,6 +635,9 @@ private fun ChooserOption(title: String, detail: String, selected: Boolean, onCl
 }
 
 private const val REPEAT_DELAY_MS = 420L
+
+/** Attesa a cursore fermo prima di confrontarlo con le lettere ricordate (campi delle pagine web). */
+private const val CARET_SETTLE_MS = 300L
 private const val REPEAT_INTERVAL_MS = 55L
 
 @Composable

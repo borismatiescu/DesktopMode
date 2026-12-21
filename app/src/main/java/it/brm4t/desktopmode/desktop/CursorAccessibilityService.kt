@@ -183,8 +183,14 @@ class CursorAccessibilityService : AccessibilityService(), CursorController.List
         cursor.addListener(this)
         DisplaySettings.addListener(settingsListener)
         onDisplayChanged(cursor.displayId)
-        // Joystick sul telefono fuori dall'app: lo disegna questo servizio.
+        // Touchpad sul telefono fuori dall'app: lo disegna questo servizio. install() anche da qui:
+        // se il processo riparte solo per il servizio (MainActivity mai aperta) servono comunque
+        // le preferenze e il conteggio delle schermate dell'app.
+        PhoneTouchpad.install(application)
         PhoneTouchpad.attachService(this)
+        // Preferenze caricate anche se il servizio parte prima dell'app: la dimensione
+        // dell'interfaccia scelta per ogni monitor (DisplayScale) vale da subito.
+        DesktopSession.init(this)
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
@@ -323,7 +329,7 @@ class CursorAccessibilityService : AccessibilityService(), CursorController.List
 private class NodeTextTarget(private val node: AccessibilityNodeInfo) : TextTarget {
     // Campi password, email e indirizzi delle altre app: niente suggerimenti di parole.
     override val wordSuggestions: Boolean
-        get() = !node.isPassword && WordSuggestions.inputTypeAllows(node.inputType)
+        get() = !node.isPassword && WordSuggestions.inputTypeAllows(node.inputType, unknownAllowed = true)
 
     override val text: String
         get() {

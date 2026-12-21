@@ -8,6 +8,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -61,10 +62,11 @@ private const val BLANK_URL = "about:blank"
 private const val UNLOAD_AFTER_MS = 10 * 60_000L
 /**
  * Una scheda nascosta (dietro un'altra scheda, o con la finestra ridotta a icona) resta attiva
- * per questo tempo prima di andare in pausa. Le finestre aperte sul monitor restano sempre
- * attive, anche senza focus.
+ * per questo tempo prima di andare in pausa (se suona non va in pausa). Le finestre aperte sul
+ * monitor restano sempre attive, anche senza focus. Era 5 minuti: con molte schede aperte o
+ * ripristinate ognuna teneva CPU e rete occupate per tutto quel tempo.
  */
-private const val PAUSE_AFTER_MS = 5 * 60_000L
+private const val PAUSE_AFTER_MS = 60_000L
 /** Unico per tutte le finestre: una scheda può passare da una finestra all'altra con la pausa in attesa. */
 private val pauseHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
@@ -243,6 +245,8 @@ data class PageMedia(
     val duration: Double,
     val title: String,
     val at: Long,
+    /** Volume del video della pagina (0..1, 0 anche se è muto). */
+    val volume: Float = 1f,
 )
 
 class FireTab(val id: Int, val session: GeckoSession) {
@@ -287,6 +291,11 @@ class FireTab(val id: Int, val session: GeckoSession) {
     var fieldFocused = false
     /** Incrementato quando Gecko cambia/riavvia il campo attivo, per non riusare una InputConnection vecchia. */
     var inputRevision = 0
+    /**
+     * Cursore nel campo della pagina come lo dice Gecko ([TextTarget.caret]):
+     * -1 = non ancora noto, -2 = c'è una selezione.
+     */
+    var fieldCaret by mutableIntStateOf(-1)
     /**
      * Un solo bersaglio per i campi della pagina: se Gecko richiede la tastiera più volte
      * il telefono riconosce lo stesso campo e non riparte da capo.
@@ -372,6 +381,14 @@ class FireTab(val id: Int, val session: GeckoSession) {
     fun seekBy(seconds: Int) {
         val msg = JSONObject().put("seek", seconds)
         zoomPorts.toList().forEach { runCatching { it.postMessage(msg) } }
+    }
+
+    /** Volume del video della pagina (0..1; 0 = muto), dal menu volume del telefono. */
+    fun setVolume(volume: Float) {
+        val v = volume.coerceIn(0f, 1f)
+        val msg = JSONObject().put("volume", v.toDouble())
+        zoomPorts.toList().forEach { runCatching { it.postMessage(msg) } }
+        pageMedia = pageMedia?.copy(volume = v)
     }
 
     fun sendZoom() {
@@ -1229,6 +1246,7 @@ a{display:inline-block;margin:16px 12px 0 0;padding:12px 20px;border-radius:10px
                                                 duration = it.optDouble("dur", 0.0),
                                                 title = it.optString("title"),
                                                 at = android.os.SystemClock.elapsedRealtime(),
+                                                volume = it.optDouble("vol", 1.0).toFloat().coerceIn(0f, 1f),
                                             )
                                         }
                                     }
@@ -1281,9 +1299,22 @@ a{display:inline-block;margin:16px 12px 0 0;padding:12px 20px;border-radius:10px
                         GeckoSession.TextInputDelegate.RESTART_REASON_FOCUS -> {
                             tab.fieldFocused = true
                             tab.inputRevision++
+                            tab.fieldCaret = -1
                         }
                         GeckoSession.TextInputDelegate.RESTART_REASON_BLUR -> tab.fieldFocused = false
                     }
+                }
+
+                // Cursore spostato (scrittura, clic, frecce, completamento della pagina): serve alla
+                // tastiera PC per capire se le lettere che ricorda sono ancora quelle prima del cursore.
+                override fun updateSelection(
+                    session: GeckoSession,
+                    selStart: Int,
+                    selEnd: Int,
+                    compositionStart: Int,
+                    compositionEnd: Int,
+                ) {
+                    tab.fieldCaret = if (selStart == selEnd && selStart >= 0) selStart else -2
                 }
             })
         }
@@ -1312,6 +1343,8 @@ internal class GeckoFieldTarget(private val tab: FireTab) : TextTarget {
     // Il testo non lo leggiamo (la tastiera scrive lettera per lettera): chiederlo a Gecko dal
     // thread principale apriva connessioni nuove e confondeva il campo.
     override val text: String get() = ""
+
+    override val caret: Int get() = tab.fieldCaret
 
     override fun setText(text: String): Boolean {
         val ic = currentConnection() ?: return false

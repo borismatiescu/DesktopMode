@@ -155,7 +155,8 @@ class MainActivity : ComponentActivity() {
                         onScreenLockChanged = { locked ->
                             screenLocked = locked
                             handler.removeCallbacks(dimRunnable)
-                            dimmed = locked
+                            // Blocco finto: schermo nero senza barre ma luminosità normale.
+                            dimmed = false
                             applyScreenLook()
                             if (!locked) scheduleDim()
                         },
@@ -251,7 +252,7 @@ class MainActivity : ComponentActivity() {
 
     // --- Risparmio batteria: col trackpad inutilizzato lo schermo del telefono si abbassa al minimo ---
     private var dimmed = false
-    /** Schermo nero col lucchetto: resta al minimo anche toccandolo. */
+    /** Schermo nero col lucchetto (barre nascoste, luminosità normale). */
     private var screenLocked = false
     private val dimRunnable = Runnable {
         // Mentre si scrive con la tastiera (finestra a parte) non abbassiamo.
@@ -270,8 +271,9 @@ class MainActivity : ComponentActivity() {
      */
     private fun applyScreenLook() {
         val brightness = when {
-            // Bloccato: minimo assoluto (su molti telefoni retroilluminazione quasi spenta).
-            screenLocked -> WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_OFF
+            // Bloccato: luminosità normale (lo schermo è già nero; abbassarla rendeva illeggibili
+            // barra di avanzamento e tasti ♪ mostrati nel blocco).
+            screenLocked -> WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
             dimmed -> DIM_BRIGHTNESS
             else -> WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
         }

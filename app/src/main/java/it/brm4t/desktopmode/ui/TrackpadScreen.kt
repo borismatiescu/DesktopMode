@@ -131,7 +131,9 @@ fun TrackpadScreen(
     }
     var keyboardTarget by remember { mutableStateOf<TextTarget?>(null) }
     /** Riga dei tasti multimediali sopra il touchpad (tasto ♪). */
-    var mediaKeysOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    // Aperta o chiusa resta salvata (anche riavviando l'app). Aprendola si richiedono i player del PC.
+    val mediaKeysOpen = it.brm4t.desktopmode.desktop.DesktopSession.mediaKeysOpen
+    LaunchedEffect(mediaKeysOpen, KdeConnect.connected?.id) { if (mediaKeysOpen) KdeConnect.refreshPcPlayers() }
     val sendMedia: (MediaAction) -> Unit = { MediaKeys.send(context, it) }
     var openWindows by remember { mutableStateOf<List<OpenWindow>?>(null) }
     /** Incrementato per rimostrare la tastiera di Android (pannello già aperto ma tastiera abbassata). */
@@ -404,7 +406,7 @@ fun TrackpadScreen(
                                 .padding(8.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(if (mediaKeysOpen) Color(0xFF3D7BE0) else Color(0xFF1C1E24))
-                                .clickable { mediaKeysOpen = !mediaKeysOpen }
+                                .clickable { it.brm4t.desktopmode.desktop.DesktopSession.chooseMediaKeysOpen(!mediaKeysOpen) }
                                 .padding(horizontal = 14.dp, vertical = 6.dp),
                         )
                         // Pad e comandi del gioco: icona 🎮 nella barra dei tasti (Blocca, Tastiera…).
@@ -715,16 +717,24 @@ private fun MediaKeysRow(onAction: (MediaAction) -> Unit, dim: Boolean) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val bg = if (dim) Color(0xFF0E0F12) else Color(0xFF1C1E24)
     val fg = if (dim) Color(0xFF6A6E78) else Color(0xFFD5D8DE)
+    // Il volume comanda il player in corso: al posto di "Muto" si vede il suo volume.
+    val media = it.brm4t.desktopmode.desktop.MediaHub.current()?.now
+    val playerVolume = media?.volume
+    val tracks = media?.tracks == true
     Row(
         Modifier.fillMaxWidth().height(44.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         listOf(
-            "« 10" to MediaAction.PREVIOUS,
+            (if (tracks) "⏮" else "« 10") to MediaAction.PREVIOUS,
             "▶❚❚" to MediaAction.PLAY_PAUSE,
-            "10 »" to MediaAction.NEXT,
+            (if (tracks) "⏭" else "10 »") to MediaAction.NEXT,
             "Vol −" to MediaAction.VOLUME_DOWN,
-            "Muto" to MediaAction.MUTE,
+            when {
+                playerVolume == null -> "Muto"
+                playerVolume <= 0f -> "🔇"
+                else -> "${kotlin.math.round(playerVolume * 100).toInt()}%"
+            } to MediaAction.MUTE,
             "Vol +" to MediaAction.VOLUME_UP,
         ).forEach { (label, action) ->
             Box(

@@ -148,6 +148,15 @@
           m.currentTime = Math.max(0, t);
         }
       }
+      // Menu volume del telefono: volume del video della pagina (0..1, 0 = muto).
+      if (msg && typeof msg.volume === "number") {
+        const m = pickMedia();
+        if (m) {
+          const v = Math.max(0, Math.min(1, msg.volume));
+          m.muted = v === 0;
+          if (v > 0) m.volume = v;
+        }
+      }
       // Barra di avanzamento del telefono / notifica: salto a un punto preciso (secondi).
       if (msg && typeof msg.seekTo === "number") {
         const m = pickMedia();
@@ -177,9 +186,12 @@
           pos: isFinite(m.currentTime) ? m.currentTime : 0,
           dur: isFinite(m.duration) ? m.duration : 0,
           title: document.title || location.hostname,
+          vol: m.muted ? 0 : m.volume,
         }
       : null;
-    const key = state ? state.playing + "|" + Math.round(state.dur) + "|" + state.title : "none";
+    const key = state
+      ? state.playing + "|" + Math.round(state.dur) + "|" + state.title + "|" + state.vol.toFixed(2)
+      : "none";
     const now = performance.now();
     if (!force && key === lastMedia && now - lastMediaAt < 2000) return;
     if (!force && key === lastMedia && !(state && state.playing)) return;
@@ -190,7 +202,7 @@
     } catch (e) {}
   }
   if (isTop) {
-    for (const ev of ["play", "pause", "ended", "seeked", "durationchange", "emptied"]) {
+    for (const ev of ["play", "pause", "ended", "seeked", "durationchange", "emptied", "volumechange"]) {
       document.addEventListener(ev, () => sendMedia(true), true);
     }
     document.addEventListener("timeupdate", () => sendMedia(false), true);

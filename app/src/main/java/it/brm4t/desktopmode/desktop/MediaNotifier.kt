@@ -88,7 +88,12 @@ object MediaNotifier {
         if (context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) ==
             android.content.pm.PackageManager.PERMISSION_GRANTED
         ) return true
-        if (!askedPermission) {
+        // La richiesta apre una schermata: solo con l'app in primo piano (un brano partito sul PC
+        // mentre si usa un'altra app non deve far comparire DesktopMode). Si riprova al prossimo brano.
+        val me = android.app.ActivityManager.RunningAppProcessInfo()
+        android.app.ActivityManager.getMyMemoryState(me)
+        val foreground = me.importance == android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+        if (!askedPermission && foreground) {
             askedPermission = true
             it.brm4t.desktopmode.presentation.PermissionRequestActivity.request(
                 context,

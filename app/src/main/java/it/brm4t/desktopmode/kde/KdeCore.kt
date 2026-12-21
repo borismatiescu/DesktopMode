@@ -13,8 +13,11 @@ import java.net.Socket
 import java.security.KeyStore
 import java.security.SecureRandom
 import java.security.cert.X509Certificate
+import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
@@ -53,6 +56,8 @@ class KdeDevice internal constructor(
         internal set
     @Volatile internal var pairTimestamp = 0L
     @Volatile internal var closed = false
+    /** Quando è stata aperta la connessione (per riconoscere i doppioni, vedi KdeCore.secure). */
+    internal val connectedAt = System.currentTimeMillis()
     internal val writer = Executors.newSingleThreadExecutor { r -> Thread(r, "kde-send-$name").apply { isDaemon = true } }
 
     val paired: Boolean get() = pairState == KdePairState.PAIRED
@@ -87,11 +92,36 @@ class KdeCore(
     var incomingCapabilities = listOf("kdeconnect.mousepad.keyboardstate", "kdeconnect.mpris", "kdeconnect.ping")
     var outgoingCapabilities = listOf("kdeconnect.mousepad.request", "kdeconnect.mpris.request", "kdeconnect.ping")
 
+    /**
+     * true = ci colleghiamo anche ai PC non ancora associati (finestra KDE aperta: ricerca e
+     * associazione). false = solo ai PC fidati: un PC sconosciuto sulla rete non apre connessioni.
+     */
+    @Volatile var acceptUnknown = false
+
     private val devices = ConcurrentHashMap<String, KdeDevice>()
+    /** PC con un collegamento in uscita in corso: niente secondo tentativo in parallelo. */
+    private val connecting = ConcurrentHashMap.newKeySet<String>()
     @Volatile private var tcpServer: ServerSocket? = null
     @Volatile private var udpServer: DatagramSocket? = null
     @Volatile private var running = false
-    private val timers = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "kde-timer").apply { isDaemon = true } }
+    @Volatile private var timers: ScheduledExecutorService? = null
+
+    /**
+     * Lavori brevi di rete (connessioni in arrivo, annunci ricevuti e mandati): pochi thread fissi
+     * e coda limitata, così una raffica di pacchetti dalla rete non crea thread senza fine
+     * (quelli in più si scartano: il PC riprova da solo).
+     */
+    private val workers = ThreadPoolExecutor(
+        4, 4, 30, TimeUnit.SECONDS, ArrayBlockingQueue(16),
+        { r -> Thread(r, "kde-work").apply { isDaemon = true } },
+        ThreadPoolExecutor.DiscardPolicy(),
+    ).apply { allowCoreThreadTimeOut(true) }
+
+    private fun schedule(delaySec: Long, block: () -> Unit) {
+        runCatching { timers?.schedule(block, delaySec, TimeUnit.SECONDS) }
+    }
+
+    private fun isKnown(id: String) = acceptUnknown || store.certificate(id) != null
 
     val reachable: List<KdeDevice> get() = devices.values.filter { !it.closed }.sortedBy { it.name.lowercase() }
 
@@ -103,6 +133,7 @@ class KdeCore(
     fun start() {
         if (running) return
         running = true
+        timers = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "kde-timer").apply { isDaemon = true } }
         openTcpServer()
         openUdpListener()
     }
@@ -114,6 +145,8 @@ class KdeCore(
         runCatching { udpServer?.close() }
         tcpServer = null
         udpServer = null
+        timers?.shutdownNow()
+        timers = null
         devices.values.toList().forEach { close(it) }
         devices.clear()
         listener.onDevicesChanged()
@@ -122,7 +155,7 @@ class KdeCore(
     /** Manda il nostro annuncio in broadcast e agli ultimi indirizzi dei PC associati. */
     fun announce(extra: List<InetAddress> = emptyList()) {
         val port = tcpServer?.localPort ?: return
-        Thread({
+        workers.execute {
             val packet = packet("kdeconnect.identity", identityBody().put("tcpPort", port)).toByteArray()
             val targets = ArrayList<InetAddress>()
             runCatching { targets.add(InetAddress.getByName("255.255.255.255")) }
@@ -139,7 +172,19 @@ class KdeCore(
                     }
                 }
             }.onFailure { log("annuncio UDP non riuscito: $it") }
-        }, "kde-announce").apply { isDaemon = true }.start()
+        }
+    }
+
+    /** Chiude le connessioni con i PC non associati (finita la ricerca). */
+    fun dropUnpaired() {
+        devices.values.filter { it.pairState == KdePairState.NOT_PAIRED }.forEach { disconnect(it) }
+    }
+
+    /** Dopo un errore di accept/receive: si esce se il socket è chiuso, altrimenti una pausa. */
+    private fun keepListening(closed: Boolean): Boolean {
+        if (!running || closed) return false
+        runCatching { Thread.sleep(500) }
+        return true
     }
 
     private fun openTcpServer() {
@@ -156,8 +201,19 @@ class KdeCore(
         log("server TCP sulla porta ${server.localPort}")
         Thread({
             while (running && !server.isClosed) {
-                val s = runCatching { server.accept() }.getOrNull() ?: continue
-                Thread({ runCatching { incomingTcp(s) }.onFailure { log("connessione in arrivo fallita: $it"); runCatching { s.close() } } }, "kde-in").apply { isDaemon = true }.start()
+                val s = runCatching { server.accept() }.getOrNull()
+                if (s == null) {
+                    if (!keepListening(server.isClosed)) break
+                    continue
+                }
+                // Coda piena: la connessione si chiude subito (scartata in silenzio resterebbe aperta).
+                if (workers.queue.remainingCapacity() == 0) {
+                    runCatching { s.close() }
+                    continue
+                }
+                workers.execute {
+                    runCatching { incomingTcp(s) }.onFailure { log("connessione in arrivo fallita: $it"); runCatching { s.close() } }
+                }
             }
         }, "kde-tcp").apply { isDaemon = true }.start()
     }
@@ -179,10 +235,13 @@ class KdeCore(
             val buf = ByteArray(64 * 1024)
             while (running && !udp.isClosed) {
                 val p = DatagramPacket(buf, buf.size)
-                if (runCatching { udp.receive(p) }.isFailure) continue
+                if (runCatching { udp.receive(p) }.isFailure) {
+                    if (!keepListening(udp.isClosed)) break
+                    continue
+                }
                 val text = String(p.data, 0, p.length, Charsets.UTF_8)
                 val address = p.address
-                Thread({ runCatching { udpAnnounce(text, address) }.onFailure { log("annuncio UDP ricevuto non gestito: $it") } }, "kde-udp-in").apply { isDaemon = true }.start()
+                workers.execute { runCatching { udpAnnounce(text, address) }.onFailure { log("annuncio UDP ricevuto non gestito: $it") } }
             }
         }, "kde-udp").apply { isDaemon = true }.start()
     }
@@ -203,6 +262,7 @@ class KdeCore(
         if (target.isNotEmpty() && target != identity.deviceId) return socket.close()
         val version = body.optInt("protocolVersion", 0)
         if (version < MIN_PROTOCOL_VERSION) return socket.close()
+        if (!isKnown(id)) return socket.close()
         secure(socket, id, clientMode = true, version.coerceAtMost(PROTOCOL_VERSION), body)
     }
 
@@ -216,8 +276,10 @@ class KdeCore(
         val version = body.optInt("protocolVersion", 0)
         if (version < MIN_PROTOCOL_VERSION) return
         if (devices[id]?.closed == false) return
+        if (!isKnown(id)) return
         val port = body.optInt("tcpPort", MIN_PORT)
         if (port !in MIN_PORT..MAX_PORT) return
+        if (!connecting.add(id)) return
         val socket = Socket()
         try {
             socket.connect(InetSocketAddress(address, port), 5_000)
@@ -234,6 +296,8 @@ class KdeCore(
         } catch (e: Exception) {
             log("collegamento a $address non riuscito: $e")
             runCatching { socket.close() }
+        } finally {
+            connecting.remove(id)
         }
     }
 
@@ -274,8 +338,17 @@ class KdeCore(
                 device.pairState = KdePairState.PAIRED
                 store.trust(deviceId, name, cert.encoded)
             }
+            // Chiuso nel frattempo (Scollega): niente PC rimesso in elenco con un socket orfano.
+            if (!running) throw IllegalStateException("client fermato")
+            // Due connessioni quasi insieme (la nostra e quella del PC): teniamo la prima, così non
+            // si azzera lo stato (player, associazione). Se la vecchia ha più di qualche secondo,
+            // il PC si sta ricollegando perché per lui è caduta: vince la nuova.
+            val old = devices[deviceId]
+            if (old != null && !old.closed && System.currentTimeMillis() - old.connectedAt < DUPLICATE_MS) {
+                throw IllegalStateException("connessione doppia con $name")
+            }
             store.saveAddress(deviceId, address.hostAddress ?: "")
-            devices.put(deviceId, device)?.let { old -> if (old !== device) close(old) }
+            devices.put(deviceId, device)?.let { prev -> if (prev !== device) close(prev) }
             log("collegato a $name ($deviceId, protocollo $version) come ${if (clientMode) "client" else "server"} TLS")
             startReading(device)
             listener.onDevicesChanged()
@@ -349,7 +422,11 @@ class KdeCore(
 
     // --- Associazione ---
 
+    // Lo stato dell'associazione cambia da più thread (lettura dal PC, interfaccia, timer):
+    // tutte le funzioni che lo toccano sono @Synchronized sullo stesso oggetto.
+
     /** Chiede al PC di associarsi: sul PC compare la richiesta con il codice di verifica. */
+    @Synchronized
     fun requestPair(device: KdeDevice) {
         when (device.pairState) {
             KdePairState.PAIRED, KdePairState.REQUESTED -> return
@@ -364,23 +441,33 @@ class KdeCore(
         if (device.protocolVersion >= 8) request.put("timestamp", ts)
         send(device, "kdeconnect.pair", request)
         listener.onDevicesChanged()
-        timers.schedule({
-            if (device.pairState == KdePairState.REQUESTED && device.pairTimestamp == ts) {
-                device.pairState = KdePairState.NOT_PAIRED
-                device.verificationKey = null
-                send(device, "kdeconnect.pair", JSONObject().put("pair", false))
-                listener.onPairResult(device, false, "Nessuna risposta dal PC")
-                listener.onDevicesChanged()
-            }
-        }, 30, TimeUnit.SECONDS)
+        schedule(30) { pairTimeout(device, ts) }
     }
 
+    @Synchronized
+    private fun pairTimeout(device: KdeDevice, ts: Long) {
+        if (device.pairState == KdePairState.REQUESTED && device.pairTimestamp == ts) {
+            device.pairState = KdePairState.NOT_PAIRED
+            device.verificationKey = null
+            send(device, "kdeconnect.pair", JSONObject().put("pair", false))
+            listener.onPairResult(device, false, "Nessuna risposta dal PC")
+            listener.onDevicesChanged()
+        }
+    }
+
+    @Synchronized
+    private fun peerRequestTimeout(device: KdeDevice, ts: Long) {
+        if (device.pairState == KdePairState.REQUESTED_BY_PEER && device.pairTimestamp == ts) rejectPair(device)
+    }
+
+    @Synchronized
     fun acceptPair(device: KdeDevice) {
         if (device.pairState != KdePairState.REQUESTED_BY_PEER) return
         send(device, "kdeconnect.pair", JSONObject().put("pair", true))
         paired(device)
     }
 
+    @Synchronized
     fun rejectPair(device: KdeDevice) {
         if (device.pairState == KdePairState.PAIRED) return
         device.pairState = KdePairState.NOT_PAIRED
@@ -390,6 +477,7 @@ class KdeCore(
     }
 
     /** Toglie l'associazione (anche sul PC). */
+    @Synchronized
     fun unpair(device: KdeDevice) {
         val was = device.pairState
         device.pairState = KdePairState.NOT_PAIRED
@@ -399,6 +487,7 @@ class KdeCore(
         listener.onDevicesChanged()
     }
 
+    @Synchronized
     private fun paired(device: KdeDevice) {
         device.pairState = KdePairState.PAIRED
         device.verificationKey = null
@@ -408,6 +497,7 @@ class KdeCore(
         listener.onDevicesChanged()
     }
 
+    @Synchronized
     private fun pairPacket(device: KdeDevice, body: JSONObject) {
         if (body.optBoolean("pair", false)) {
             when (device.pairState) {
@@ -431,11 +521,7 @@ class KdeCore(
                     if (listener.onPairRequest(device)) {
                         acceptPair(device)
                     } else {
-                        timers.schedule({
-                            if (device.pairState == KdePairState.REQUESTED_BY_PEER && device.pairTimestamp == ts) {
-                                rejectPair(device)
-                            }
-                        }, 25, TimeUnit.SECONDS)
+                        schedule(25) { peerRequestTimeout(device, ts) }
                     }
                 }
             }
@@ -496,6 +582,8 @@ class KdeCore(
         const val UDP_PORT = 1716
         const val MIN_PORT = 1716
         const val MAX_PORT = 1764
+        /** Due connessioni con lo stesso PC entro questo tempo sono un doppione (vedi secure). */
+        private const val DUPLICATE_MS = 5_000L
         private const val MAX_PACKET = 4 * 1024 * 1024
         private const val MAX_IDENTITY = 512 * 1024
 

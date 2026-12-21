@@ -5,10 +5,19 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
-// Numero di build: su GitHub Actions è il numero del run (sale a ogni compilazione, è lo stesso
-// del nome dell'artifact "DesktopMode-release-N"); in locale (Android Studio) resta 1 / "dev".
+// Numero di build = 100 + numero di commit, uguale su GitHub Actions (checkout con fetch-depth 0)
+// e in locale: le APK di GitHub e quelle compilate qui si installano una sopra l'altra.
+// (100 di partenza: le vecchie build di GitHub usavano il numero del run, fino a 29.)
+val gitCommitCount: Int = runCatching {
+    providers.exec { commandLine("git", "rev-list", "--count", "HEAD") }
+        .standardOutput.asText.get().trim().toInt()
+}.getOrDefault(0)
+val gitShortSha: String = runCatching {
+    providers.exec { commandLine("git", "rev-parse", "--short=7", "HEAD") }
+        .standardOutput.asText.get().trim()
+}.getOrDefault("?")
+val buildNumber = 100 + gitCommitCount
 val ciBuildNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
-val ciCommit = System.getenv("GITHUB_SHA")?.take(7)
 
 android {
     namespace = "it.brm4t.desktopmode"
@@ -23,8 +32,8 @@ android {
         applicationId = "it.brm4t.desktopmode"
         minSdk = 29
         targetSdk = 37
-        versionCode = ciBuildNumber ?: 1
-        versionName = if (ciBuildNumber != null) "1.0.$ciBuildNumber (${ciCommit ?: "?"})" else "1.0.dev"
+        versionCode = buildNumber
+        versionName = "1.0.$buildNumber ($gitShortSha${if (ciBuildNumber == null) " locale" else ""})"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

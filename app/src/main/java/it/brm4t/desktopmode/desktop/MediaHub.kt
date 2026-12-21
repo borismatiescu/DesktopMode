@@ -21,6 +21,8 @@ data class MediaNow(
     val canSeek: Boolean,
     /** ⏮ ⏭ cambiano brano (player del PC); altrimenti saltano di 10 secondi. */
     val tracks: Boolean,
+    /** Volume del player (0..1, 0 = muto); null = non ne ha uno suo. */
+    val volume: Float? = null,
 ) {
     fun positionNow(now: Long = SystemClock.elapsedRealtime()): Long {
         val p = if (playing) positionMs + (now - at) else positionMs
@@ -37,6 +39,10 @@ interface MediaControls {
     fun next()
     /** Brano precedente (PC) o −10 s. */
     fun previous()
+
+    /** Volume del player (0..1, 0 = muto); null = il player non ha un volume suo (si usa quello del telefono). */
+    val volume: Float? get() = null
+    fun setVolume(volume: Float) {}
 }
 
 class MediaEntry(val now: MediaNow, val controls: MediaControls)

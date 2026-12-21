@@ -199,7 +199,11 @@ private fun HomeTouchpad(
     onOrientationChanged: () -> Unit,
 ) {
     val context = LocalContext.current
-    var mediaKeysOpen by rememberSaveable { mutableStateOf(false) }
+    // Aperta o chiusa resta salvata (stessa scelta del trackpad). Aprendola si richiedono i player del PC.
+    val mediaKeysOpen = it.brm4t.desktopmode.desktop.DesktopSession.mediaKeysOpen
+    androidx.compose.runtime.LaunchedEffect(mediaKeysOpen, KdeConnect.connected?.id) {
+        if (mediaKeysOpen) KdeConnect.refreshPcPlayers()
+    }
     // PC collegato con KDE Connect: il riquadro diventa il suo touchpad e la barra in basso si accende.
     val kdePc = KdeConnect.connected
     var pcKeyboardOpen by rememberSaveable { mutableStateOf(false) }
@@ -304,7 +308,7 @@ private fun HomeTouchpad(
                                 .padding(8.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(if (mediaKeysOpen) Color(0xFF3D7BE0) else Color(0xFF1C1E24))
-                                .clickable { mediaKeysOpen = !mediaKeysOpen }
+                                .clickable { it.brm4t.desktopmode.desktop.DesktopSession.chooseMediaKeysOpen(!mediaKeysOpen) }
                                 .padding(horizontal = 14.dp, vertical = 6.dp),
                         )
                     }

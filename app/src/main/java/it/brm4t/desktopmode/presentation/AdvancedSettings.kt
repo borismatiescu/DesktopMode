@@ -83,11 +83,7 @@ fun AdvancedSettings() {
             Dot(if (ready) Good else if (status == ShizukuShell.Status.CONNECTING) Warn else Off)
             Text(status.label, color = Color.White, fontSize = 13.sp)
         }
-        Text(
-            "Facoltative: senza Shizuku l'app funziona lo stesso, con le alternative indicate sotto.",
-            color = Muted,
-            fontSize = 11.sp,
-        )
+        Text("Facoltative", color = Muted, fontSize = 11.sp)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             when (status) {
                 ShizukuShell.Status.NO_PERMISSION -> Button("Concedi il permesso (sul telefono)") { ShizukuShell.requestPermission() }
@@ -110,9 +106,7 @@ fun AdvancedSettings() {
                 Choice("Tocchi simulati", !AdvancedPrefs.realInput || !ready) { AdvancedPrefs.updateRealInput(false) }
             }
             Note(
-                if (ready) "Con Shizuku clic, passaggio del mouse e trascinamenti arrivano come da un mouse USB, " +
-                    "e lo scorrimento a due dita diventa una rotella vera (pagine e liste scorrono in modo nativo)."
-                else "Richiede Shizuku. Senza: tocchi simulati nella plancia (come sempre).",
+                if (ready) "Clic, passaggio e rotella come un mouse USB" else "Richiede Shizuku",
             )
         }
 
@@ -136,7 +130,7 @@ fun AdvancedSettings() {
                     }
                 }
             } else if (!secure) {
-                Note("Senza Shizuku: dal PC, una volta sola, poi l'accessibilità si riattiva da sé quando MIUI la spegne:")
+                Note("Dal PC, una volta sola (riattiva l'accessibilità da sé):")
                 Text(
                     AutoPermissions.adbCommand(context),
                     color = Color(0xFFE6E8EC),
@@ -179,39 +173,34 @@ fun AdvancedSettings() {
                 }
                 if (AntiKill.isXiaomi) Button("Avvio automatico Xiaomi") { AntiKill.openXiaomiAutostart(context) }
             }
-            if (!ready) Note("Con Shizuku si sbloccano anche Doze, il lavoro in background e lo standby delle app.")
+            if (!ready) Note("Con Shizuku: anche Doze e standby")
         }
 
         // --- Punto 3: risoluzione ---
         Feature("Risoluzione dei monitor") {
             Note(
-                if (ready) "Scegli la risoluzione nelle impostazioni di ogni schermo, qui sopra: l'interfaccia viene " +
-                    "disegnata a quella risoluzione e il monitor la adatta (segnale e Hz restano quelli nativi)."
-                else "Richiede Shizuku. Senza: solo frequenza (Hz) e dimensione dell'interfaccia.",
+                if (ready) "Si sceglie in ogni schermo, qui sopra" else "Richiede Shizuku (senza: solo dimensione dell'interfaccia)",
             )
         }
 
         // --- Punto 8: installazione APK ---
         Feature("Installazione di APK") {
             Note(
-                if (ready) "Apri un file .apk dall'app File: si installa direttamente, senza conferme sul telefono."
-                else "Apri un file .apk dall'app File: si apre l'installer di Android sul telefono.",
+                if (ready) "Apri un .apk da File: si installa senza conferme" else "Apri un .apk da File: conferma sul telefono",
             )
         }
 
         // --- Punto 10: stato del telefono (dettagli nell'app Attività) ---
         Feature("Stato del telefono") {
             Note(
-                if (ready) "Temperature (scocca, CPU, GPU, batteria) e consumi nell'app Attività; la scocca anche nella taskbar."
-                else "Temperatura della batteria e consumi nell'app Attività e nella taskbar. Con Shizuku anche scocca, CPU e GPU.",
+                if (ready) "Temperature e consumi in Attività" else "Batteria in Attività (con Shizuku anche CPU e GPU)",
             )
         }
 
         // --- Punto 6: attività ---
         Feature("Gestione attività") {
             Note(
-                if (ready) "App \"Attività\" nel menu: memoria, finestre e app Android in esecuzione con chiusura forzata."
-                else "App \"Attività\" nel menu: memoria e finestre della plancia. Con Shizuku anche le app Android in esecuzione.",
+                if (ready) "In Attività: app in esecuzione e chiusura forzata" else "In Attività: memoria e finestre (con Shizuku anche le app)",
             )
         }
 

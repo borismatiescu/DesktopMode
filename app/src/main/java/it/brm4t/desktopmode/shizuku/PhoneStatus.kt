@@ -6,7 +6,7 @@ import android.content.IntentFilter
 import android.os.BatteryManager
 import android.os.PowerManager
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -114,8 +114,15 @@ object PhoneStatus {
     var snapshot by mutableStateOf(Snapshot())
         private set
 
-    /** Utenti attivi del polling (taskbar su più monitor + app Schermi): uno solo legge davvero. */
-    private var users = 0
+    /**
+     * Intervalli chiesti dagli utenti attivi del polling (taskbar su più monitor, app Attività):
+     * c'è un solo lettore condiviso, che usa il più breve e si ferma quando non resta nessuno.
+     */
+    private val periods = mutableListOf<Long>()
+    private var reader: kotlinx.coroutines.Job? = null
+    private val scope = kotlinx.coroutines.MainScope()
+    /** Ultima lettura con Shizuku (dumpsys thermalservice: costosa, si fa di rado). */
+    private var lastThermalRead = 0L
 
     suspend fun refresh(context: Context) {
         val app = context.applicationContext
@@ -167,7 +174,16 @@ object PhoneStatus {
             toFullMs = toFull,
             chargerMaxW = chargerW,
         )
-        ShizukuShell.exec("dumpsys thermalservice", 5_000)?.takeIf { it.ok }?.let { r ->
+        // Temperature di scocca/CPU/GPU: un processo dumpsys ogni volta, quindi al massimo ogni
+        // minuto, o a ogni giro se il telefono è caldo. In mezzo restano le ultime lette.
+        val nowMs = android.os.SystemClock.elapsedRealtime()
+        val thermalDue = next.thermalStatus > 0 || nowMs - lastThermalRead >= THERMAL_EVERY_MS
+        if (!thermalDue) {
+            val old = snapshot
+            next = next.copy(skinTemp = old.skinTemp, cpuTemp = old.cpuTemp, gpuTemp = old.gpuTemp)
+        }
+        if (thermalDue) ShizukuShell.exec("dumpsys thermalservice", 5_000)?.takeIf { it.ok }?.let { r ->
+            lastThermalRead = nowMs
             // Ultimo valore per nome (la sezione "Current temperatures from HAL" viene dopo la cache).
             val byName = LinkedHashMap<String, Pair<Int, Float>>()
             TEMP_REGEX.findAll(r.output).forEach { m ->
@@ -185,20 +201,27 @@ object PhoneStatus {
         snapshot = next
     }
 
-    /** Aggiorna [snapshot] ogni [periodMs] finché il composable è visibile. */
+    /** Aggiorna [snapshot] ogni [periodMs] finché il composable è visibile (lettore condiviso). */
     @Composable
-    fun Poll(periodMs: Long = 10_000) {
+    fun Poll(periodMs: Long = 15_000) {
         val context = LocalContext.current
-        LaunchedEffect(Unit) {
-            users++
-            try {
-                // Il primo utente fa il lavoro; gli altri leggono soltanto lo stato condiviso.
-                while (true) {
-                    if (users > 0) refresh(context)
-                    delay(periodMs * users.coerceAtLeast(1))
+        androidx.compose.runtime.DisposableEffect(periodMs) {
+            periods.add(periodMs)
+            if (reader == null) {
+                val app = context.applicationContext
+                reader = scope.launch {
+                    while (periods.isNotEmpty()) {
+                        runCatching { refresh(app) }
+                        delay(periods.minOrNull() ?: break)
+                    }
                 }
-            } finally {
-                users--
+            }
+            onDispose {
+                periods.remove(periodMs)
+                if (periods.isEmpty()) {
+                    reader?.cancel()
+                    reader = null
+                }
             }
         }
     }
@@ -207,4 +230,5 @@ object PhoneStatus {
     private const val TYPE_CPU = 0
     private const val TYPE_GPU = 1
     private const val TYPE_SKIN = 3
+    private const val THERMAL_EVERY_MS = 60_000L
 }

@@ -1,6 +1,9 @@
 package it.brm4t.desktopmode.desktop
 
+import android.content.Context
 import android.content.SharedPreferences
+import android.hardware.display.DisplayManager
+import android.os.Build
 import android.view.Display
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -67,6 +70,12 @@ object ScreenLayout {
         private set
 
     private var prefs: SharedPreferences? = null
+    private var displayManager: DisplayManager? = null
+
+    /** Serve a [keyOf] per distinguere due monitor identici quando l'uniqueId non è leggibile. */
+    fun attach(context: Context) {
+        if (displayManager == null) displayManager = context.applicationContext.getSystemService(DisplayManager::class.java)
+    }
 
     fun init(p: SharedPreferences) {
         if (prefs != null) return
@@ -146,13 +155,36 @@ object ScreenLayout {
 
     /**
      * Identificativo stabile del monitor: uniqueId ("local:<porta>…"), che Android non espone
-     * fra le API pubbliche. Se non è leggibile ripieghiamo su nome + displayId.
+     * fra le API pubbliche. Se non è leggibile (API nascosta bloccata) ripieghiamo su nome,
+     * modello (EDID) e risoluzione fisica: NON sul displayId, che cambia a ogni ricollegamento
+     * (le scelte come la dimensione dell'interfaccia si perdevano). Due monitor identici si
+     * distinguono per ordine di collegamento.
      */
-    fun keyOf(display: Display): String =
-        runCatching { Display::class.java.getMethod("getUniqueId").invoke(display) as? String }
-            .getOrNull()
-            ?.takeIf { it.isNotBlank() }
-            ?: "display:${display.name}:${display.displayId}"
+    fun keyOf(display: Display): String {
+        uniqueId(display)?.let { return it }
+        val fp = fingerprint(display)
+        val twins = runCatching { displayManager?.displays }.getOrNull().orEmpty()
+            .filter { it.displayId != Display.DEFAULT_DISPLAY && fingerprint(it) == fp }
+            .sortedBy { it.displayId }
+        val index = twins.indexOfFirst { it.displayId == display.displayId }.coerceAtLeast(0)
+        return "display:$fp" + if (index > 0) "#$index" else ""
+    }
+
+    private val uniqueIdMethod by lazy { runCatching { Display::class.java.getMethod("getUniqueId") }.getOrNull() }
+
+    private fun uniqueId(display: Display): String? =
+        runCatching { uniqueIdMethod?.invoke(display) as? String }.getOrNull()?.takeIf { it.isNotBlank() }
+
+    private fun fingerprint(display: Display): String {
+        val product = if (Build.VERSION.SDK_INT >= 31) {
+            display.deviceProductInfo?.let { listOfNotNull(it.manufacturerPnpId, it.productId) }
+        } else {
+            null
+        }
+        val mode = display.mode
+        return (listOf(display.name) + product.orEmpty() + "${mode.physicalWidth}x${mode.physicalHeight}")
+            .joinToString(":")
+    }
 
     private inline fun <reified T : Enum<T>> enumOr(name: String?, default: T): T =
         runCatching { enumValueOf<T>(name ?: "") }.getOrDefault(default)

@@ -122,8 +122,10 @@ object DesktopSession {
         prefs = p
         pinned = p.getString(KEY_PINNED, "").orEmpty().split('\n').filter { it.isNotBlank() }
         pcKeyboard = p.getBoolean(KEY_PC_KEYBOARD, false)
+        mediaKeysOpen = p.getBoolean(KEY_MEDIA_KEYS_OPEN, false)
         loadWidgets()
         ScreenLayout.init(p)
+        ScreenLayout.attach(context)
         DisplaySettings.init(p)
         preferredMode = runCatching { CastMode.valueOf(p.getString(KEY_MODE, null) ?: "") }
             .getOrDefault(CastMode.APPS)
@@ -368,6 +370,17 @@ object DesktopSession {
     }
 
     private const val KEY_PC_KEYBOARD = "pc_keyboard"
+
+    /** Riga del lettore/tasti multimediali (♪) aperta sopra il touchpad: resta come la si lascia. */
+    var mediaKeysOpen by mutableStateOf(false)
+        private set
+
+    fun chooseMediaKeysOpen(value: Boolean) {
+        mediaKeysOpen = value
+        prefs?.edit()?.putBoolean(KEY_MEDIA_KEYS_OPEN, value)?.apply()
+    }
+
+    private const val KEY_MEDIA_KEYS_OPEN = "media_keys_open"
 
     // --- Browser interno: riapre l'ultima pagina visitata ---
 
@@ -649,9 +662,13 @@ object DesktopSession {
         savedPresentation?.detachAllScreens()
     }
 
-    fun savePresentation() {
-        val json = savedPresentation?.saveState() ?: return
-        prefs?.edit()?.putString(KEY_PRESENTATION_STATE, json)?.apply()
+    /** [sync] = scrive su disco prima di tornare (prima di chiudere il processo, vedi RestartActivity). */
+    fun savePresentation(sync: Boolean = false) {
+        val json = savedPresentation?.saveState()
+        val editor = prefs?.edit() ?: return
+        if (json != null) editor.putString(KEY_PRESENTATION_STATE, json)
+        // commit() riscrive tutto il file "desktop", comprese le modifiche ancora in coda con apply().
+        if (sync) editor.commit() else if (json != null) editor.apply()
     }
 
     private const val KEY_PRESENTATION_STATE = "presentation_state"

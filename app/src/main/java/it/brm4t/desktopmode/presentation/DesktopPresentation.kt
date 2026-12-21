@@ -82,4 +82,11 @@ class DesktopPresentation(
         owner.stop()
         super.onStop()
     }
+
+    // Plancia chiusa per sempre (dismiss, cambio di dimensione dell'interfaccia): il ciclo di vita
+    // finisce, così Compose libera la composizione e i suoi osservatori.
+    override fun onDetachedFromWindow() {
+        owner.destroy()
+        super.onDetachedFromWindow()
+    }
 }

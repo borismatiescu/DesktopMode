@@ -35,6 +35,7 @@ class OverlayLifecycleOwner : LifecycleOwner, SavedStateRegistryOwner {
     }
 
     fun destroy() {
-        registry.currentState = Lifecycle.State.DESTROYED
+        // Da INITIALIZED non si può passare a DESTROYED (LifecycleRegistry lancia un'eccezione).
+        if (registry.currentState.isAtLeast(Lifecycle.State.CREATED)) registry.currentState = Lifecycle.State.DESTROYED
     }
 }

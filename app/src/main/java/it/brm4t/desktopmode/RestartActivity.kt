@@ -29,8 +29,9 @@ class RestartActivity : Activity() {
         private const val EXTRA_PID = "pid"
 
         fun restart(context: Context) {
-            // Finestre e schede salvate subito: dopo il riavvio si riaprono uguali.
-            runCatching { DesktopSession.savePresentation() }
+            // Finestre e schede salvate su disco subito (commit, non apply): il processo sta per
+            // essere chiuso e una scrittura asincrona andrebbe persa.
+            runCatching { DesktopSession.savePresentation(sync = true) }
             context.startActivity(
                 Intent(context, RestartActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

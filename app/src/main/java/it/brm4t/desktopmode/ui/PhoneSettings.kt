@@ -95,12 +95,13 @@ internal fun PhoneSettingsDialog(onOrientationChanged: () -> Unit, onDismiss: ()
                 scope.launch { SimulatedDisplay.apply(context, presets.getOrNull(i)?.value) }
             }
 
-            Section("Touchpad nell'app")
-            // Stessa velocità del puntatore di Schermi → Puntatore: cambiandola qui cambia anche lì.
+            // Sensibilità separate: ognuna vale solo per la sua cosa.
+            Section("Sensibilità sulla TV")
+            // Il puntatore è lo stesso valore di Schermi → Puntatore (trackpad, mouse, controller).
             var speed by remember { mutableFloatStateOf(DisplaySettings.pointerSpeed) }
             val speeds = DisplaySettings.POINTER_SPEEDS
             LabeledSlider(
-                "Sensibilità",
+                "Puntatore",
                 "${(speed * 100).roundToInt()}%",
                 value = speed,
                 range = speeds.first()..speeds.last(),
@@ -111,16 +112,15 @@ internal fun PhoneSettingsDialog(onOrientationChanged: () -> Unit, onDismiss: ()
                     DisplaySettings.setPointer(speed = speed)
                 },
             )
-            Text(
-                "È la velocità del puntatore di Schermi → Puntatore: vale per il touchpad (anche verso il PC con KDE), il mouse e il controller.",
-                color = Dim,
-                fontSize = 11.sp,
-            )
+            SpeedSlider("Scorrimento", DisplaySettings.scrollSpeed) { DisplaySettings.setSensitivity(scroll = it) }
+
+            Section("Sensibilità sul PC (KDE)")
+            SpeedSlider("Puntatore", DisplaySettings.kdePointerSpeed) { DisplaySettings.setSensitivity(kdePointer = it) }
+            SpeedSlider("Scorrimento", DisplaySettings.kdeScrollSpeed) { DisplaySettings.setSensitivity(kdeScroll = it) }
 
             Section("Touchpad sopra le altre app")
             Text(
-                "Quando esci dall'app con lo schermo esterno attivo. Tocco = clic, due tocchi = doppio clic, " +
-                    "due dita = tasto destro, tre tocchi = spostalo (bordo arancione) trascinandolo, cinque tocchi = spegnilo (si riaccende qui).",
+                "2 tocchi: doppio clic · 2 dita: destro · 3 tocchi: sposta · 5 tocchi: spegni",
                 color = Dim,
                 fontSize = 11.sp,
             )
@@ -159,6 +159,23 @@ internal fun PhoneSettingsDialog(onOrientationChanged: () -> Unit, onDismiss: ()
             }
         }
     }
+}
+
+/** Slider di una sensibilità (moltiplicatore, a passi di 5%): si salva quando si lascia il cursore. */
+@Composable
+private fun SpeedSlider(title: String, initial: Float, onDone: (Float) -> Unit) {
+    var v by remember { mutableFloatStateOf(initial) }
+    LabeledSlider(
+        title,
+        "${(v * 100).roundToInt()}%",
+        value = v,
+        range = DisplaySettings.MIN_SPEED..DisplaySettings.MAX_SPEED,
+        onChange = { v = it },
+        onDone = {
+            v = (v * 20).roundToInt() / 20f
+            onDone(v)
+        },
+    )
 }
 
 @Composable

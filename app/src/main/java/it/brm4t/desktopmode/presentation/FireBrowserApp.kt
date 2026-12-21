@@ -236,12 +236,18 @@ fun FireBrowserApp(window: InternalWindow, controller: PresentationController) {
                 // (YouTube su una colonna) finché non si riavvia. Un tocco e l'app riparte da sola.
                 if (!controller.touchMode) {
                     val ctx = androidx.compose.ui.platform.LocalContext.current
-                    var mismatch by remember { mutableStateOf(false) }
-                    LaunchedEffect(Unit) {
-                        while (true) {
-                            mismatch = FireEngine.densityMismatch(ctx)
-                            delay(3_000)
+                    var mismatch by remember { mutableStateOf(FireEngine.densityMismatch(ctx)) }
+                    // Si ricalcola solo quando un monitor si collega, si scollega o cambia risoluzione
+                    // (prima: controllo ogni 3 secondi per sempre, anche a schermo spento).
+                    androidx.compose.runtime.DisposableEffect(ctx) {
+                        val dm = ctx.getSystemService(android.hardware.display.DisplayManager::class.java)
+                        val listener = object : android.hardware.display.DisplayManager.DisplayListener {
+                            override fun onDisplayAdded(displayId: Int) { mismatch = FireEngine.densityMismatch(ctx) }
+                            override fun onDisplayRemoved(displayId: Int) { mismatch = FireEngine.densityMismatch(ctx) }
+                            override fun onDisplayChanged(displayId: Int) { mismatch = FireEngine.densityMismatch(ctx) }
                         }
+                        dm?.registerDisplayListener(listener, android.os.Handler(android.os.Looper.getMainLooper()))
+                        onDispose { dm?.unregisterDisplayListener(listener) }
                     }
                     if (mismatch) DensityNotice(ctx)
                 }

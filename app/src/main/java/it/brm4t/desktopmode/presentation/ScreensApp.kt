@@ -72,8 +72,7 @@ fun ScreensApp(window: InternalWindow, controller: PresentationController) {
     ) {
         if (second == null) {
             Text(
-                "Un solo monitor collegato. Collega il secondo monitor (es. hub con due uscite video) " +
-                    "per usarli come un unico desktop esteso.",
+                "Un solo monitor collegato.",
                 color = Muted,
                 fontSize = 14.sp,
             )
@@ -190,12 +189,6 @@ fun ScreensApp(window: InternalWindow, controller: PresentationController) {
         }
         Text(build, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
 
-        Text(
-            "Spostare le finestre: trascina la barra del titolo oltre il bordo, oppure usa ⇄ nella barra " +
-                "del titolo o il tasto LB del controller. Il cursore passa all'altro schermo spingendolo oltre il bordo.",
-            color = Muted,
-            fontSize = 12.sp,
-        )
     }
 }
 
@@ -309,7 +302,7 @@ private fun PointerSettings() {
                 }
             }
         }
-        Text("La velocità vale per trackpad, mouse e controller (è la stessa della sensibilità nelle impostazioni ⚙ del telefono).", color = Muted, fontSize = 11.sp)
+        Text("Scorrimento e PC (KDE): ⚙ sul telefono", color = Muted, fontSize = 11.sp)
     }
 }
 

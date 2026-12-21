@@ -131,14 +131,23 @@ internal object WordSuggestions {
         }
     }
 
-    /** Tipo di campo Android adatto ai suggerimenti (no password e numeri). */
-    fun inputTypeAllows(inputType: Int): Boolean {
+    /**
+     * Tipo di campo Android adatto ai suggerimenti e alle parole imparate: niente password, email,
+     * indirizzi web e numeri (non devono finire in `suggest_user.tsv`).
+     * [unknownAllowed]: il tipo 0 (sconosciuto) va bene. Sì per i campi delle app lette con
+     * l'accessibilità (molte non lo dichiarano e le password si riconoscono a parte), no per le
+     * pagine web, dove 0 vuol dire che Gecko non ha detto che campo è.
+     */
+    fun inputTypeAllows(inputType: Int, unknownAllowed: Boolean = false): Boolean {
         val cls = inputType and InputType.TYPE_MASK_CLASS
-        if (cls != InputType.TYPE_CLASS_TEXT) return cls == InputType.TYPE_NULL
+        if (cls != InputType.TYPE_CLASS_TEXT) return unknownAllowed && inputType == InputType.TYPE_NULL
         return when (inputType and InputType.TYPE_MASK_VARIATION) {
             InputType.TYPE_TEXT_VARIATION_PASSWORD,
             InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
             InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD,
+            InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
+            InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS,
+            InputType.TYPE_TEXT_VARIATION_URI,
             -> false
             else -> true
         }

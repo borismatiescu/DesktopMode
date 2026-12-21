@@ -211,14 +211,18 @@ class CursorController(
     /** Rotella accumulata per il PC: si manda a scatti, non a ogni movimento del dito. */
     private var remoteScroll = Offset.Zero
 
-    fun moveBy(delta: Offset) {
+    /**
+     * Sposta il cursore. [userSpeed] = sensibilità da usare al posto di quella scelta per il
+     * trackpad (il touchpad sopra le altre app ha la sua e non deve sommarsi a questa).
+     */
+    fun moveBy(delta: Offset, userSpeed: Float? = null) {
         remote?.let {
-            val d = delta * BASE_POINTER_SPEED * DisplaySettings.pointerSpeed
+            val d = delta * BASE_POINTER_SPEED * (userSpeed ?: DisplaySettings.kdePointerSpeed)
             it.move(d.x, d.y)
             return
         }
         if (displaySize == IntSize.Zero) return
-        val raw = position + delta * speed
+        val raw = position + delta * (if (userSpeed != null) pointerSpeed * userSpeed else speed)
         val cross = edgeCross(raw)
         if (cross != null) {
             jumpTo(cross.first, cross.second, cross.third)
@@ -252,7 +256,7 @@ class CursorController(
 
     fun dragBy(delta: Offset) {
         remote?.let {
-            val d = delta * BASE_POINTER_SPEED * DisplaySettings.pointerSpeed
+            val d = delta * BASE_POINTER_SPEED * DisplaySettings.kdePointerSpeed
             it.move(d.x, d.y)
             return
         }
@@ -304,7 +308,7 @@ class CursorController(
 
     fun scrollBy(delta: Offset) {
         remote?.let {
-            remoteScroll += delta * BASE_SCROLL_SPEED
+            remoteScroll += delta * BASE_SCROLL_SPEED * DisplaySettings.kdeScrollSpeed
             // Uno scatto di rotella ogni ~20 px di dito (su X11 conta solo la direzione).
             if (kotlin.math.abs(remoteScroll.y) >= REMOTE_SCROLL_STEP || kotlin.math.abs(remoteScroll.x) >= REMOTE_SCROLL_STEP) {
                 it.scroll(remoteScroll.x, remoteScroll.y)
@@ -312,8 +316,9 @@ class CursorController(
             }
             return
         }
-        if (wheelScroll && backend?.wheel(position, delta * scrollSpeed) == true) return
-        scrollPos = clamp(scrollPos + delta * scrollSpeed)
+        val s = scrollSpeed * DisplaySettings.scrollSpeed
+        if (wheelScroll && backend?.wheel(position, delta * s) == true) return
+        scrollPos = clamp(scrollPos + delta * s)
         backend?.dragTo(scrollPos)
     }
 

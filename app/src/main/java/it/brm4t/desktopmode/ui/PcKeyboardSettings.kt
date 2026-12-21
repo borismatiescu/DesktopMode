@@ -95,12 +95,12 @@ internal fun PcKeyboardSettingsDialog(onDismiss: () -> Unit, onChooseKeyboard: (
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text("Impostazioni tastiera", color = Color.White, fontSize = 17.sp)
-            SettingRow("Scegli la tastiera", "Tastiera PC, tastiera di Android o un'altra installata.") {
+            SettingRow("Scegli la tastiera", "PC, Android o un'altra") {
                 onDismiss()
                 onChooseKeyboard()
             }
             val n = remember(WordSuggestions.userVersion, WordSuggestions.engine) { WordSuggestions.newWords().size }
-            SettingRow("Parole imparate ($n)", "Nomi e parole nuove che la tastiera ha imparato: aggiungi o elimina.") {
+            SettingRow("Parole imparate ($n)", "Aggiungi o elimina") {
                 words = true
             }
             Text("Lingua dei suggerimenti", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
@@ -119,25 +119,32 @@ internal fun PcKeyboardSettingsDialog(onDismiss: () -> Unit, onChooseKeyboard: (
             Text("Shift, Ctrl, Alt, Win e Fn", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
             ChoiceRow(
                 "Un tocco per un tasto",
-                "Valgono per il tasto successivo. Tocco lungo: restano premuti finché non li tocchi di nuovo.",
+                "Tocco lungo: restano premuti",
                 selected = !PcKeyboardPrefs.modsToggle,
             ) { PcKeyboardPrefs.chooseModsToggle(false) }
             ChoiceRow(
                 "Interruttore",
-                "Un tocco li tiene premuti, un altro tocco li rilascia.",
+                "Tocca per premere e rilasciare",
                 selected = PcKeyboardPrefs.modsToggle,
             ) { PcKeyboardPrefs.chooseModsToggle(true) }
             Text("Posizione col telefono in orizzontale", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
             ChoiceRow(
                 "Sotto il touchpad",
-                "Bassa e larga, come su un portatile.",
+                "Come su un portatile",
                 selected = !PcKeyboardPrefs.sideLeft,
             ) { PcKeyboardPrefs.chooseSideLeft(false) }
             ChoiceRow(
                 "A sinistra del touchpad",
-                "Alta, poco più di metà schermo: il touchpad resta a destra.",
+                "Touchpad a destra",
                 selected = PcKeyboardPrefs.sideLeft,
             ) { PcKeyboardPrefs.chooseSideLeft(true) }
+            // Licenza delle liste di parole (CC BY-SA): l'attribuzione va mostrata nell'app.
+            Text(
+                "Dizionari: liste di frequenza da OpenSubtitles (hermitdave/FrequencyWords), CC BY-SA 4.0",
+                color = Muted,
+                fontSize = 10.sp,
+                modifier = Modifier.padding(top = 6.dp),
+            )
         }
     }
 }
@@ -196,7 +203,7 @@ private fun LearnedWordsDialog(onDismiss: () -> Unit) {
             }
             if (list.isEmpty()) {
                 Text(
-                    "Ancora nessuna parola nuova. Le parole fuori dal dizionario si imparano scrivendole due volte, o aggiungendole qui.",
+                    "Nessuna parola. Si imparano scrivendole due volte.",
                     color = Muted,
                     fontSize = 13.sp,
                 )

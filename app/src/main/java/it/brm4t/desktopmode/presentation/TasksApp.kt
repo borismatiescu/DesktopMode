@@ -199,8 +199,7 @@ fun TasksApp(window: InternalWindow, controller: PresentationController) {
             }
             if (!ready) {
                 Text(
-                    "Richiede Shizuku: elenco delle app in esecuzione con la memoria usata e chiusura forzata. " +
-                        "Senza Shizuku: solo memoria e finestre della plancia.",
+                    "App in esecuzione: richiede Shizuku",
                     color = Muted,
                     fontSize = 12.sp,
                 )

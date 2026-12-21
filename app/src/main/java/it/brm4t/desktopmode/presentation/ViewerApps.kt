@@ -436,6 +436,9 @@ class MediaState(val file: File) {
     var resumeMs = 0
     /** Alla ripresa riparte da solo (false dopo un riavvio dell'app: resta in pausa). */
     var resumePlaying = true
+
+    /** Volume del lettore (0..1, 0 = muto), dal menu volume del telefono. */
+    var volume by mutableFloatStateOf(1f)
 }
 
 @Composable
@@ -444,6 +447,11 @@ fun MediaPlayerApp(window: InternalWindow) {
     val file = state.file
     SideEffect { window.title = file.name + " — Lettore" }
     var player by remember { mutableStateOf<VideoView?>(null) }
+    // Il MediaPlayer dentro la VideoView (serve per il volume): cambia se la vista lo ricrea.
+    var mediaPlayer by remember { mutableStateOf<android.media.MediaPlayer?>(null) }
+    LaunchedEffect(mediaPlayer, state.volume) {
+        runCatching { mediaPlayer?.setVolume(state.volume, state.volume) }
+    }
     var playing by remember { mutableStateOf(false) }
     var duration by remember { mutableIntStateOf(0) }
     var position by remember { mutableFloatStateOf(0f) }
@@ -468,8 +476,9 @@ fun MediaPlayerApp(window: InternalWindow) {
         if (p.duration > 0) duration = p.duration
         if (!seeking) position = p.currentPosition.toFloat()
         report()
-        while (playing && visible) {
-            delay(500)
+        // Ridotta a icona: si continua ad aggiornare il telefono, ma più di rado.
+        while (playing) {
+            delay(if (visible) 500 else 2_000)
             playing = p.isPlaying
             if (!seeking) position = p.currentPosition.toFloat()
             if (p.duration > 0) duration = p.duration
@@ -523,6 +532,7 @@ fun MediaPlayerApp(window: InternalWindow) {
                     VideoView(ctx).apply {
                         setVideoPath(file.absolutePath)
                         setOnPreparedListener {
+                            mediaPlayer = it
                             if (it.duration > 0) duration = it.duration
                             if (state.resumeMs > 0) {
                                 seekTo(state.resumeMs)
@@ -549,6 +559,7 @@ fun MediaPlayerApp(window: InternalWindow) {
                         pos > 0 -> state.resumeMs = pos
                     }
                     state.resumePlaying = it.isPlaying
+                    mediaPlayer = null
                     it.stopPlayback()
                 },
                 // Click sul video = play/pausa.

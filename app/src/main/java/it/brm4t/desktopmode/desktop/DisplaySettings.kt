@@ -53,8 +53,41 @@ object DisplaySettings {
         private set
     var pointerColor by mutableIntStateOf(0xFFFFFFFF.toInt())
         private set
+    /** Velocità del cursore sullo schermo esterno (trackpad, mouse, controller). */
     var pointerSpeed by mutableFloatStateOf(1f)
         private set
+
+    // Sensibilità separate (moltiplicatori, 1 = normale). Il touchpad sopra le altre app ha la sua
+    // (PhoneTouchpad.sensitivity), che non si somma a queste.
+
+    /** Scorrimento a due dita sullo schermo esterno. */
+    var scrollSpeed by mutableFloatStateOf(1f)
+        private set
+    /** Cursore del PC comandato con KDE Connect. */
+    var kdePointerSpeed by mutableFloatStateOf(1f)
+        private set
+    /** Scorrimento sul PC comandato con KDE Connect. */
+    var kdeScrollSpeed by mutableFloatStateOf(1f)
+        private set
+
+    /** Limiti degli slider delle sensibilità. */
+    const val MIN_SPEED = 0.3f
+    const val MAX_SPEED = 3f
+
+    fun setSensitivity(
+        scroll: Float = scrollSpeed,
+        kdePointer: Float = kdePointerSpeed,
+        kdeScroll: Float = kdeScrollSpeed,
+    ) {
+        scrollSpeed = scroll.coerceIn(MIN_SPEED, MAX_SPEED)
+        kdePointerSpeed = kdePointer.coerceIn(MIN_SPEED, MAX_SPEED)
+        kdeScrollSpeed = kdeScroll.coerceIn(MIN_SPEED, MAX_SPEED)
+        prefs?.edit()
+            ?.putFloat(KEY_SCROLL_SPEED, scrollSpeed)
+            ?.putFloat(KEY_KDE_POINTER_SPEED, kdePointerSpeed)
+            ?.putFloat(KEY_KDE_SCROLL_SPEED, kdeScrollSpeed)
+            ?.apply()
+    }
 
     /** Bordo del puntatore: chiaro sui colori scuri, scuro su quelli chiari (si vede su ogni sfondo). */
     val pointerOutline: Int
@@ -96,6 +129,10 @@ object DisplaySettings {
             .getOrDefault(PointerStyle.CLASSIC)
         pointerColor = p.getInt(KEY_POINTER_COLOR, 0xFFFFFFFF.toInt())
         pointerSpeed = p.getFloat(KEY_POINTER_SPEED, 1f)
+        scrollSpeed = p.getFloat(KEY_SCROLL_SPEED, 1f)
+        // Prima il PC usava la velocità del puntatore: si parte da quella, poi è indipendente.
+        kdePointerSpeed = p.getFloat(KEY_KDE_POINTER_SPEED, pointerSpeed)
+        kdeScrollSpeed = p.getFloat(KEY_KDE_SCROLL_SPEED, 1f)
     }
 
     // --- Monitor ---
@@ -158,4 +195,7 @@ object DisplaySettings {
     private const val DEFAULT_POINTER_SIZE = 0.55f
     private const val KEY_POINTER_COLOR = "pointer_color"
     private const val KEY_POINTER_SPEED = "pointer_speed"
+    private const val KEY_SCROLL_SPEED = "scroll_speed"
+    private const val KEY_KDE_POINTER_SPEED = "kde_pointer_speed"
+    private const val KEY_KDE_SCROLL_SPEED = "kde_scroll_speed"
 }

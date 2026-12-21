@@ -15,6 +15,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -30,7 +31,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import it.brm4t.desktopmode.desktop.MediaHub
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import it.brm4t.desktopmode.desktop.MediaKind
+import it.brm4t.desktopmode.kde.KdeConnect
 import kotlinx.coroutines.delay
 
 /**
@@ -43,11 +47,22 @@ internal fun MediaProgress(dim: Boolean) {
     val media = entry.now
     val fg = if (dim) Color(0xFF6A6E78) else Color(0xFFD5D8DE)
     val sub = if (dim) Color(0xFF4A4E56) else Color(0xFF8A8F99)
+    // Schermata visibile (non in background né a schermo spento): solo allora il tempo avanza.
+    @Suppress("DEPRECATION")
+    val lifecycle = androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
+    var started by remember { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) }
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, _ ->
+            started = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
     // Posizione che avanza da sola mentre suona (ridisegno ogni mezzo secondo).
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
-    LaunchedEffect(media.playing, media.at) {
+    LaunchedEffect(media.playing, media.at, started) {
         now = SystemClock.elapsedRealtime()
-        while (media.playing) {
+        while (media.playing && started) {
             delay(500)
             now = SystemClock.elapsedRealtime()
         }
@@ -83,6 +98,20 @@ internal fun MediaProgress(dim: Boolean) {
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(start = 8.dp).weight(0.6f, fill = false),
+                )
+            }
+            // Più player aperti sul PC (es. VLC e il browser): si passa da uno all'altro.
+            if (media.kind == MediaKind.PC && KdeConnect.pcPlayerCount > 1) {
+                Text(
+                    "⇄",
+                    color = fg,
+                    fontSize = 13.sp,
+                    modifier = Modifier
+                        .padding(start = 6.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (dim) Color(0xFF0E0F12) else Color(0xFF1C1E24))
+                        .clickable { KdeConnect.nextPcPlayer() }
+                        .padding(horizontal = 10.dp, vertical = 2.dp),
                 )
             }
             // Brano precedente/successivo: solo per il player del PC (gli altri saltano di 10 s).

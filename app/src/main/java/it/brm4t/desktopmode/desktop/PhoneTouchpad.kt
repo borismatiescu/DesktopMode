@@ -154,7 +154,7 @@ object PhoneTouchpad {
             service?.let {
                 android.widget.Toast.makeText(
                     it,
-                    "Touchpad spento: lo riaccendi da DesktopMode → ⚙ → Touchpad sopra le altre app",
+                    "Touchpad spento (riaccendilo da ⚙)",
                     android.widget.Toast.LENGTH_LONG,
                 ).show()
             }
@@ -335,7 +335,8 @@ object PhoneTouchpad {
                     // Accelerazione: movimenti veloci portano il cursore più lontano.
                     val v = hypot(mx, my) / dt / density
                     val gain = sensitivity * (1f + min(v, 3f) * 0.6f) * 1.4f
-                    DesktopSession.cursor.moveBy(Offset(mx * gain, my * gain))
+                    // Solo la sensibilità di questo touchpad (non moltiplicata per quella del trackpad).
+                    DesktopSession.cursor.moveBy(Offset(mx * gain, my * gain), userSpeed = 1f)
                     lastX = e.x
                     lastY = e.y
                     lastMoveAt = e.eventTime

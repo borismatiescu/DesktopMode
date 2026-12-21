@@ -26,7 +26,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
+      # Tutta la storia: il versionCode è 100 + numero di commit (vedi app/build.gradle.kts)
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       # Il progetto usa la toolchain JDK 25 (gradle-daemon-jvm.properties)
       - uses: actions/setup-java@v4

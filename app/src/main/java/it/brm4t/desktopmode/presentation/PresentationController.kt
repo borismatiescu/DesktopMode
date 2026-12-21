@@ -1149,6 +1149,7 @@ class PresentationController(private val context: Context) : PresentationHost, S
             at = m.at,
             canSeek = m.duration > 0,
             tracks = false,
+            volume = m.volume,
         )
         return MediaEntry(now, object : MediaControls {
             override fun playPause() = tab.playPause()
@@ -1156,6 +1157,8 @@ class PresentationController(private val context: Context) : PresentationHost, S
             override fun seekBy(ms: Long) = tab.seekBy((ms / 1000).toInt())
             override fun next() = tab.seekBy(10)
             override fun previous() = tab.seekBy(-10)
+            override val volume: Float get() = m.volume
+            override fun setVolume(volume: Float) = tab.setVolume(volume)
         })
     }
 
@@ -1171,6 +1174,7 @@ class PresentationController(private val context: Context) : PresentationHost, S
             at = s.positionAt,
             canSeek = s.durationMs > 0,
             tracks = false,
+            volume = s.volume,
         )
         return MediaEntry(now, object : MediaControls {
             override fun playPause() {
@@ -1180,6 +1184,10 @@ class PresentationController(private val context: Context) : PresentationHost, S
             override fun seekBy(ms: Long) = s.seekBy((ms / 1000).toInt())
             override fun next() = s.seekBy(10)
             override fun previous() = s.seekBy(-10)
+            override val volume: Float get() = s.volume
+            override fun setVolume(volume: Float) {
+                s.volume = volume.coerceIn(0f, 1f)
+            }
         })
     }
 

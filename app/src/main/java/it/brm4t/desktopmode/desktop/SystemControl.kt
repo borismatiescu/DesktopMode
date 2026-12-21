@@ -19,6 +19,14 @@ interface TextTarget {
      */
     val wordSuggestions: Boolean get() = true
 
+    /**
+     * Per i campi che non danno il loro testo (pagine web): posizione del cursore secondo il campo,
+     * letta da uno stato Compose (chi la legge si aggiorna quando cambia).
+     * -1 = non nota, -2 = c'è una selezione. Serve a capire se le lettere ricordate dalla
+     * tastiera PC sono ancora quelle subito prima del cursore.
+     */
+    val caret: Int get() = -1
+
     // --- Tastiera diretta: i tasti del telefono arrivano uno per uno nel campo sulla TV ---
 
     /** Scrive [s] alla posizione del cursore (di serie: in fondo al testo). */

@@ -133,7 +133,7 @@ private fun SearchPanel() {
                 }
                 Text(
                     when {
-                        KdeConnect.searching -> "Cerco i PC con KDE Connect sulla rete…"
+                        KdeConnect.searching -> "Cerco i PC…"
                         pcs.isEmpty() -> "Nessun PC trovato"
                         pcs.size == 1 -> "PC trovato:"
                         else -> "Scegli il PC da comandare:"
@@ -149,12 +149,7 @@ private fun SearchPanel() {
         }
     }
     KdeConnect.message?.let { Text(it, color = Color(0xFFFFB4A9), fontSize = 13.sp) }
-    Text(
-        "Serve KDE Connect sul PC (Linux, Windows o Mac), con telefono e PC sulla stessa rete Wi‑Fi. " +
-            "La prima volta va accettata l'associazione sul PC.",
-        color = Color(0xFF6B7180),
-        fontSize = 11.sp,
-    )
+    Text("KDE Connect aperto sul PC, stessa Wi‑Fi", color = Color(0xFF6B7180), fontSize = 11.sp)
 }
 
 @Composable
@@ -162,11 +157,7 @@ private fun ConnectedPanel(pc: KdePc) {
     Text("Collegato a", color = Dim, fontSize = 13.sp)
     PcRow(pc, onClick = null)
     Text(
-        if (KdeConnect.tvConnected) {
-            "Scegli KDE nel selettore delle modalità per comandare il PC con il touchpad e la tastiera."
-        } else {
-            "Il touchpad (anche quello sopra le altre app) e la tastiera PC comandano il PC."
-        },
+        if (KdeConnect.tvConnected) "Scegli KDE nel selettore per comandarlo" else "Touchpad e tastiera comandano il PC",
         color = Dim,
         fontSize = 12.sp,
     )
@@ -183,7 +174,7 @@ private fun PairingPanel(pc: KdePc) {
         Text("Accetta la richiesta su ${pc.name}", color = Color.White, fontSize = 14.sp)
     }
     pc.code?.let { CodeBox(it) }
-    Text("Sul PC deve comparire lo stesso codice.", color = Dim, fontSize = 12.sp)
+    Text("Stesso codice sul PC", color = Dim, fontSize = 12.sp)
     SmallAction("Annulla", onClick = KdeConnect::closeDialog)
 }
 
