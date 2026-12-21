@@ -235,7 +235,16 @@ internal class DirectInputView(context: Context) : View(context) {
     /** Collega la tastiera PC integrata al campo [t] (senza la tastiera di Android). */
     fun bindVirtual(t: TextTarget, close: () -> Unit) {
         onClose = close
+        val wasSystem = systemIme
         systemIme = false
+        if (wasSystem) {
+            // Prima c'era la tastiera di Android: non basta nasconderla, Android le lascia collegato
+            // questo campo e lei si riapre da sola al primo tasto fisico (SwiftKey lo fa).
+            // restartInput fa rileggere onCheckIsTextEditor (ora false): il collegamento cade.
+            removeCallbacks(forceShowRunnable)
+            imm.hideSoftInputFromWindow(windowToken, 0)
+            imm.restartInput(this)
+        }
         if (t === target) return
         target = t
         BaseInputConnection.removeComposingSpans(buffer)
@@ -300,10 +309,20 @@ internal class DirectInputView(context: Context) : View(context) {
     }
 
     fun bind(t: TextTarget, close: () -> Unit, showRequest: Int) {
+        // Tastiera fisica collegata: niente tastiera di Android (SwiftKey & co. si aprivano al primo
+        // tasto e la finestra perdeva la cattura del mouse). I tasti vanno diretti al campo, come
+        // con la tastiera PC integrata.
+        if (hardwareKeyboardConnected(context)) {
+            shownRequest = showRequest
+            bindVirtual(t, close)
+            return
+        }
         onClose = close
+        val wasVirtual = !systemIme
         systemIme = true
         val newTarget = t !== target
-        if (!newTarget && showRequest == shownRequest) return
+        // Tastiera fisica appena scollegata: si riparte con la tastiera di Android.
+        if (!newTarget && showRequest == shownRequest && !wasVirtual) return
         shownRequest = showRequest
         if (newTarget) {
             target = t
@@ -319,11 +338,16 @@ internal class DirectInputView(context: Context) : View(context) {
             it.brm4t.desktopmode.desktop.DesktopSession.mouse.attach(this)
             // Nuovo campo: la tastiera rilegge il tipo di campo.
             imm.restartInput(this)
-        } else if (!hasFocus() || !imm.isActive(this)) {
+        } else if (wasVirtual || !hasFocus() || !imm.isActive(this)) {
             requestFocus()
             imm.restartInput(this)
         }
         showIme()
+    }
+
+    override fun onDetachedFromWindow() {
+        it.brm4t.desktopmode.desktop.DesktopSession.mouse.detach(this)
+        super.onDetachedFromWindow()
     }
 
     override fun onAttachedToWindow() {
@@ -379,17 +403,38 @@ internal class DirectInputView(context: Context) : View(context) {
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
         // Mentre si scrive il focus è qui: il mouse esterno lo cattura questa vista.
-        if (hasWindowFocus && target != null) it.brm4t.desktopmode.desktop.DesktopSession.mouse.attach(this)
+        // (Anche senza campo: con la tastiera PC aperta la finestra ha il focus ma non c'è la focus sink.)
+        if (hasWindowFocus) it.brm4t.desktopmode.desktop.DesktopSession.mouse.attach(this)
         if (!hasWindowFocus || target == null) return
         if (SystemClock.uptimeMillis() - showAt < 1_500) post(forceShowRunnable)
     }
 
     fun unbind() {
         connection = null
-        it.brm4t.desktopmode.desktop.DesktopSession.mouse.detach(this)
+        // Il mouse NON si stacca qui: la vista resta nella finestra con il focus (tastiera PC aperta
+        // senza campo) e continua a catturarlo. Si stacca in onDetachedFromWindow.
         removeCallbacks(forceShowRunnable)
         imm.hideSoftInputFromWindow(windowToken, 0)
         target = null
+    }
+
+    companion object {
+        /**
+         * C'è una tastiera fisica esterna (Bluetooth/USB) con le lettere. Non contano i tasti del
+         * telefono, i controller e le tastiere virtuali.
+         */
+        fun hardwareKeyboardConnected(context: Context): Boolean {
+            val cfg = context.resources.configuration
+            if (cfg.keyboard == android.content.res.Configuration.KEYBOARD_QWERTY &&
+                cfg.hardKeyboardHidden == android.content.res.Configuration.HARDKEYBOARDHIDDEN_NO
+            ) return true
+            return android.view.InputDevice.getDeviceIds().any { id ->
+                val d = android.view.InputDevice.getDevice(id) ?: return@any false
+                !d.isVirtual && d.isExternal &&
+                    d.supportsSource(android.view.InputDevice.SOURCE_KEYBOARD) &&
+                    d.keyboardType == android.view.InputDevice.KEYBOARD_TYPE_ALPHABETIC
+            }
+        }
     }
 
     // Con la tastiera PC la vista non è un campo per Android: la tastiera di sistema non si apre.
@@ -401,6 +446,19 @@ internal class DirectInputView(context: Context) : View(context) {
     // --- Tastiera fisica (Bluetooth/USB) ---
     // Le lettere di solito le traduce la tastiera di Android (commitText), ma Invio, frecce,
     // Canc, Tab e le scorciatoie Ctrl arrivano qui alla vista: senza questi metodi andavano persi.
+
+    /**
+     * Canc della tastiera fisica: la tastiera di Android (SwiftKey) lo consuma nella sua fase,
+     * anche senza campo collegato, e non arrivava mai a onKeyDown. Lo prendiamo prima di lei.
+     */
+    override fun onKeyPreIme(keyCode: Int, event: KeyEvent): Boolean {
+        if (!systemIme && target != null &&
+            (keyCode == KeyEvent.KEYCODE_DEL || keyCode == KeyEvent.KEYCODE_FORWARD_DEL)
+        ) {
+            return physicalKey(event)
+        }
+        return super.onKeyPreIme(keyCode, event)
+    }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean =
         physicalKey(event) || super.onKeyDown(keyCode, event)
@@ -429,8 +487,20 @@ internal class DirectInputView(context: Context) : View(context) {
         return true
     }
 
-    override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection =
-        createConnection(outAttrs).also { connection = it }
+    /**
+     * Android chiede il collegamento a ogni focus, anche se onCheckIsTextEditor è false. Senza
+     * tastiera di Android (tastiera PC o tastiera fisica) non gliene diamo: con un campo di testo
+     * collegato SwiftKey & co. si aprivano da soli al primo tasto fisico (e la finestra perdeva la
+     * cattura del mouse). I tasti arrivano comunque qui (onKeyDown) e usano [connection], creata
+     * da [bindVirtual].
+     */
+    override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
+        if (!systemIme) {
+            outAttrs.inputType = InputType.TYPE_NULL
+            return null
+        }
+        return createConnection(outAttrs).also { connection = it }
+    }
 
     private fun createConnection(outAttrs: EditorInfo): InputConnection {
         val t = target

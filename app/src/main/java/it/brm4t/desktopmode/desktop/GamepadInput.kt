@@ -87,7 +87,7 @@ class GamepadInput(private val cursor: CursorController) {
 
     /** Tasto dal controller. true = consumato. */
     fun onKey(e: KeyEvent): Boolean {
-        if (!isGamepad(e.source, e.device) || host == null) return false
+        if (!isGamepad(e.source, e.device, e.keyCode) || host == null) return false
         activeGame()?.let { g -> return if (g is BrowserGamePad) browserKey(g, e) else gameKey(g, e) }
         val down = e.action == KeyEvent.ACTION_DOWN
         val up = e.action == KeyEvent.ACTION_UP
@@ -626,7 +626,13 @@ class GamepadInput(private val cursor: CursorController) {
         return Math.copySign(((abs(v) - dead) / (1f - dead)).coerceAtMost(1f), v)
     }
 
-    private fun isGamepad(source: Int, device: InputDevice?): Boolean {
+    private fun isGamepad(source: Int, device: InputDevice?, keyCode: Int = 0): Boolean {
+        // Alcune tastiere Bluetooth vere si dichiarano anche DPAD/JOYSTICK: se il dispositivo fisico ha i
+        // tasti alfabetici è una tastiera (frecce, Invio, Esc vanno all'app), salvo i pulsanti da gamepad veri.
+        if (device != null && !device.isVirtual &&
+            device.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC &&
+            !KeyEvent.isGamepadButton(keyCode)
+        ) return false
         val s = source or (device?.sources ?: 0)
         return s and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD ||
             s and InputDevice.SOURCE_JOYSTICK == InputDevice.SOURCE_JOYSTICK

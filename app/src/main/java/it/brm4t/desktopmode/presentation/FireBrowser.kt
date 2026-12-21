@@ -265,6 +265,8 @@ class FireTab(val id: Int, val session: GeckoSession) {
     var editingUrl by mutableStateOf<String?>(null)
     /** Cursore/selezione nell'indirizzo mentre si scrive dal telefono. */
     var editingSelection by mutableStateOf(0 to 0)
+    /** Ultimo [FireUrlTarget] creato: solo lui può chiudere la modifica della barra indirizzi. */
+    internal var urlTarget: FireUrlTarget? = null
     /** Zoom della pagina (1 = 100%). */
     var zoom by mutableFloatStateOf(1f)
     /** Caricamento della pagina 0..100 (100 = finito): barra sotto gli indirizzi e tasto ⟳/✕. */
@@ -1468,7 +1470,15 @@ internal class FireUrlTarget(private val tab: FireTab) : TextTarget {
         if (tab.fieldFocused) tab.blurField()
         tab.fieldFocused = false
         tab.editingUrl = tab.editingUrl ?: tab.url
+        tab.urlTarget = this
     }
+
+    /**
+     * Ogni clic sulla barra crea un target nuovo e solo DOPO il vecchio viene chiuso: senza questo
+     * controllo il vecchio azzerava la modifica appena ripresa dal nuovo (niente cursore, e la prima
+     * lettera sostituiva tutto l'indirizzo).
+     */
+    private val current: Boolean get() = tab.urlTarget === this
 
     override val fullEditor: Boolean get() = true
     override val text: String get() = tab.editingUrl.orEmpty()
@@ -1486,12 +1496,15 @@ internal class FireUrlTarget(private val tab: FireTab) : TextTarget {
     }
 
     override fun onKeyboardClosed() {
+        if (!current) return
+        tab.urlTarget = null
         tab.editingUrl = null
         tab.editingSelection = 0 to 0
     }
 
     override fun submit(): Boolean {
         val input = text.trim()
+        if (current) tab.urlTarget = null
         tab.editingUrl = null
         tab.editingSelection = 0 to 0
         if (input.isEmpty()) return false

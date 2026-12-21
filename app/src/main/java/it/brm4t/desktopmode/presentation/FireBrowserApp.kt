@@ -57,6 +57,31 @@ import kotlin.math.roundToInt
 /** GeckoView disegna con TextureView: si compone bene con finestre sovrapposte e ritagli. */
 private const val GECKO_BACKEND_TEXTURE_VIEW = 2
 
+/**
+ * Difetto di GeckoView (162) con TextureView: a OGNI fotogramma (onSurfaceTextureUpdated) crea una
+ * Surface nuova e la passa al compositor, che si scollega e ricollega dal processo :gpu 30-60 volte
+ * al secondo (CPU sprecata, Surface mai rilasciate, "TextureView doesn't support background color"
+ * a raffica). Mettiamo davanti un listener che gira tutto tranne quell'evento: la Surface si ricrea
+ * solo quando serve davvero (TextureView riattaccata o ridimensionata).
+ */
+private fun android.view.ViewGroup.skipPerFrameSurfaces() {
+    val tv = (0 until childCount).map(::getChildAt).firstOrNull { it is android.view.TextureView }
+        as? android.view.TextureView ?: return
+    val gecko = tv.surfaceTextureListener ?: return
+    tv.surfaceTextureListener = object : android.view.TextureView.SurfaceTextureListener {
+        override fun onSurfaceTextureAvailable(st: android.graphics.SurfaceTexture, w: Int, h: Int) =
+            gecko.onSurfaceTextureAvailable(st, w, h)
+
+        override fun onSurfaceTextureSizeChanged(st: android.graphics.SurfaceTexture, w: Int, h: Int) =
+            gecko.onSurfaceTextureSizeChanged(st, w, h)
+
+        override fun onSurfaceTextureDestroyed(st: android.graphics.SurfaceTexture): Boolean =
+            gecko.onSurfaceTextureDestroyed(st)
+
+        override fun onSurfaceTextureUpdated(st: android.graphics.SurfaceTexture) = Unit
+    }
+}
+
 @Composable
 fun FireBrowserApp(window: InternalWindow, controller: PresentationController) {
     val state = window.state as FireState
@@ -282,7 +307,10 @@ fun FireBrowserApp(window: InternalWindow, controller: PresentationController) {
                     } else {
                         ctx
                     }
-                    GeckoView(geckoCtx).apply { setViewBackend(GECKO_BACKEND_TEXTURE_VIEW) }
+                    GeckoView(geckoCtx).apply {
+                        setViewBackend(GECKO_BACKEND_TEXTURE_VIEW)
+                        skipPerFrameSurfaces()
+                    }
                 },
                 update = { view ->
                     val active = state.active

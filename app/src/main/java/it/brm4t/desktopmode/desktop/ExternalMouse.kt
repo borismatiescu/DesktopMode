@@ -74,8 +74,17 @@ class ExternalMouse(private val cursor: CursorController) : InputManager.InputDe
         inputManager = null
     }
 
+    /**
+     * Viste che hanno chiesto il mouse, l'ultima in cima. Staccandone una si torna alla precedente
+     * ancora nella finestra: prima, staccata la tastiera, il mouse restava senza nessuno che lo
+     * catturasse finché un cambio di focus non lo riagganciava ("mouse scollegato" per qualche secondo).
+     */
+    private val stack = ArrayList<java.lang.ref.WeakReference<View>>()
+
     /** La vista che ora ha il focus (e quindi può catturare il mouse). */
     fun attach(v: View) {
+        stack.removeAll { it.get() == null || it.get() === v }
+        stack.add(java.lang.ref.WeakReference(v))
         if (view === v) return update()
         view?.let { old ->
             old.setOnCapturedPointerListener(null)
@@ -92,12 +101,15 @@ class ExternalMouse(private val cursor: CursorController) : InputManager.InputDe
     private val focusListener = android.view.ViewTreeObserver.OnWindowFocusChangeListener { update() }
 
     fun detach(v: View) {
+        stack.removeAll { it.get() == null || it.get() === v }
         if (view !== v) return
         v.setOnCapturedPointerListener(null)
         if (v.viewTreeObserver.isAlive) v.viewTreeObserver.removeOnWindowFocusChangeListener(focusListener)
         if (v.hasPointerCapture()) v.releasePointerCapture()
         view = null
         reset()
+        // Torna alla vista precedente ancora attaccata (es. la tastiera PC aperta, o la focus sink).
+        stack.lastOrNull { it.get()?.isAttachedToWindow == true }?.get()?.let { attach(it) }
     }
 
     /** Chiede o rilascia la cattura in base a: modalità trackpad, mouse presente, finestra con il focus. */

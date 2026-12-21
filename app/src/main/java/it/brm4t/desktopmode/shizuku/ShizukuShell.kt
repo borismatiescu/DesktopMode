@@ -14,6 +14,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import rikka.shizuku.Shizuku
 import java.io.File
@@ -78,6 +80,7 @@ object ShizukuShell {
             if (binder == null || !binder.pingBinder()) return
             service = IShellService.Stub.asInterface(binder)
             status = Status.READY
+            killStaleServices()
             onReady.toList().forEach { runCatching(it) }
         }
 
@@ -206,6 +209,21 @@ object ShizukuShell {
                 service = null
                 refresh()
             }
+        }
+    }
+
+    /**
+     * Servizi shell rimasti dalle esecuzioni precedenti dell'app (processo "<pacchetto>:shell"):
+     * quando l'app viene chiusa di forza o reinstallata Shizuku non sempre li ferma, e se ne
+     * accumula uno a ogni avvio (memoria e batteria). Il comando gira nel servizio attuale:
+     * \$PPID di sh è il suo processo, che resta; gli altri con lo stesso nome si chiudono.
+     */
+    private fun killStaleServices() {
+        val name = "$packageName:shell"
+        val cmd = "me=\$PPID; for p in \$(pidof ${quote(name)}); do [ \"\$p\" != \"\$me\" ] && kill \$p && echo \$p; done; true"
+        MainScope().launch {
+            val killed = exec(cmd, 5_000)?.output?.trim().orEmpty()
+            if (killed.isNotEmpty()) Log.i(TAG, "Servizi shell vecchi chiusi: ${killed.replace('\n', ' ')}")
         }
     }
 
