@@ -59,7 +59,6 @@ class DesktopPresentation(
         // Cast di Google: al televisore arriva solo l'angolo in alto a sinistra del display
         // (vedi CastViewport), quindi la plancia occupa solo quello.
         val visible = CastViewport.visibleSize(display)
-        android.util.Log.i("FDC-Cast", "plancia su '${display.name}' uid=${it.brm4t.desktopmode.desktop.ScreenLayout.uniqueId(display)} cast=${CastViewport.isGoogleCast(display)} real=${CastViewport.realSize(display)} visibile=$visible")
         if (visible != CastViewport.realSize(display)) {
             window?.setGravity(Gravity.TOP or Gravity.START)
             window?.setLayout(visible.width, visible.height)
