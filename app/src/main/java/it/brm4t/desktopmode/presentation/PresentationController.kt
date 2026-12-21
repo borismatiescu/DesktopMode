@@ -791,6 +791,9 @@ class PresentationController(private val context: Context) : PresentationHost, S
     /** Esc ha appena tolto lo schermo intero: anche il suo rilascio non va alla pagina. */
     private var escapeUsed = false
 
+    /** Win premuto e finora nessun altro tasto: al rilascio apre il menu Start. */
+    private var metaAlone = false
+
     /** Finestra in primo piano a schermo intero (browser o Lettore): torna normale. false = non lo era. */
     fun exitFullscreen(): Boolean {
         if (drawerOpen || notificationsOpen) return false
@@ -806,11 +809,28 @@ class PresentationController(private val context: Context) : PresentationHost, S
 
     /**
      * Tastiera fisica: Alt+Tab (o Alt+\`) = selettore finestre, Win + frecce (o Ctrl + Alt + frecce)
-     * = aggancio, Esc = esce dallo schermo intero. true = tasto usato (non va oltre).
+     * = aggancio, Esc = esce dallo schermo intero, Win da solo = menu Start. true = tasto usato (non va oltre).
      */
     override fun windowKey(event: android.view.KeyEvent): Boolean {
         val code = event.keyCode
         val down = event.action == android.view.KeyEvent.ACTION_DOWN
+        // Win premuto e rilasciato da solo (tastiera fisica o tastiera PC): menu Start, come su Windows.
+        if (code == android.view.KeyEvent.KEYCODE_META_LEFT || code == android.view.KeyEvent.KEYCODE_META_RIGHT) {
+            if (down) {
+                if (event.repeatCount == 0) metaAlone = true
+                return false
+            }
+            // FLAG_CANCELED: Win della tastiera PC sbloccato dopo una combinazione, niente menu.
+            if (metaAlone && !event.isCanceled) {
+                metaAlone = false
+                cancelSwitcher()
+                toggleWindows()
+                return true
+            }
+            metaAlone = false
+            return false
+        }
+        if (down) metaAlone = false
         if (switcherWindows != null) {
             when (code) {
                 android.view.KeyEvent.KEYCODE_ALT_LEFT, android.view.KeyEvent.KEYCODE_ALT_RIGHT -> if (!down) commitSwitcher()

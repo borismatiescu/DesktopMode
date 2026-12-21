@@ -347,7 +347,45 @@ fun PcKeyboard(
         latches[mod] = value
         val now = SystemClock.uptimeMillis()
         if (was == Latch.OFF) send(keyEvent(KeyEvent.ACTION_DOWN, mod.keyCode, meta(), now))
-        if (value == Latch.OFF) send(keyEvent(KeyEvent.ACTION_UP, mod.keyCode, meta(), now))
+        if (value == Latch.OFF) {
+            val up = keyEvent(KeyEvent.ACTION_UP, mod.keyCode, meta(), now)
+            // Win sbloccato (dopo una combinazione o chiudendo la tastiera): non deve aprire il menu
+            // Start come un Win premuto da solo. Il menu lo apre il tocco breve (tapWin).
+            send(if (mod == Mod.META) KeyEvent.changeFlags(up, up.flags or KeyEvent.FLAG_CANCELED) else up)
+        }
+    }
+
+    /** Tocco breve su Win: menu Start (col PC scelto in KDE il menu del PC), come il tasto vero da solo. */
+    fun tapWin() {
+        if (KdeConnect.inputActive) {
+            KdeConnect.home()
+            return
+        }
+        val now = SystemClock.uptimeMillis()
+        send(keyEvent(KeyEvent.ACTION_DOWN, Mod.META.keyCode, Mod.META.meta, now))
+        send(keyEvent(KeyEvent.ACTION_UP, Mod.META.keyCode, 0, now))
+    }
+
+    /**
+     * Win della tastiera PC: tocco breve = menu Start; tocco lungo = resta premuto per le combinazioni
+     * (Win + frecce); un tocco con Win premuto lo rilascia.
+     */
+    fun winDown(): (() -> Unit)? {
+        if ((latches[Mod.META] ?: Latch.OFF) != Latch.OFF) {
+            setLatch(Mod.META, Latch.OFF)
+            return null
+        }
+        var locked = false
+        val hold = scope.launch {
+            delay(LONG_PRESS_MS)
+            locked = true
+            setLatch(Mod.META, Latch.LOCK)
+            view.lightTick()
+        }
+        return {
+            hold.cancel()
+            if (!locked) tapWin()
+        }
     }
 
     /** Dopo un tasto normale i modificatori "per un tasto" si rilasciano. */
@@ -535,6 +573,7 @@ fun PcKeyboard(
                         onDown = {
                             view.lightTick()
                             when {
+                                key.mod == Mod.META -> winDown()
                                 key.mod != null -> modifierDown(
                                     get = { latches[key.mod] ?: Latch.OFF },
                                     set = { setLatch(key.mod, it) },

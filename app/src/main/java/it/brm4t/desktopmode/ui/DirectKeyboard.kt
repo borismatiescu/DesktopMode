@@ -454,8 +454,9 @@ internal class DirectInputView(context: Context) : View(context) {
     override fun onKeyPreIme(keyCode: Int, event: KeyEvent): Boolean {
         // PC scelto con KDE: la tastiera fisica va al PC (prima che SwiftKey se la prenda).
         if (it.brm4t.desktopmode.kde.KdeConnect.physicalKey(event)) return true
-        // Esc fisico: esce dallo schermo intero (se non lo è, va avanti come sempre).
-        if (keyCode == KeyEvent.KEYCODE_ESCAPE &&
+        // Esc fisico: esce dallo schermo intero; Win da solo: menu Start (altrimenti va avanti come sempre).
+        if ((keyCode == KeyEvent.KEYCODE_ESCAPE || keyCode == KeyEvent.KEYCODE_META_LEFT ||
+                keyCode == KeyEvent.KEYCODE_META_RIGHT) &&
             it.brm4t.desktopmode.desktop.DesktopSession.presentationHost?.windowKey(event) == true
         ) return true
         if (!systemIme && target != null &&
