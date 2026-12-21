@@ -69,7 +69,9 @@
             android:stateNotNeeded="true"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|keyboard|keyboardHidden|navigation|uiMode"
             android:theme="@style/Theme.DesktopMode"
-            android:windowSoftInputMode="adjustResize">
+            android:windowSoftInputMode="stateHidden|adjustResize">
+            <!-- stateHidden: riaprendo l'app con un campo attivo (tastiera PC aperta) Android apriva da solo
+                 SwiftKey (SHOW_AUTO_EDITOR_FORWARD_NAV). La tastiera di Android la apriamo solo noi. -->
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
 
