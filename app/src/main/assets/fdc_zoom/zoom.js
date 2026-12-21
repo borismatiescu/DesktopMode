@@ -130,7 +130,9 @@
           announced = false;
         }
       }
-      if (!isTop) return;
+      // Comandi del video (play/pausa, salti, volume): valgono in ogni riquadro, anche nei player
+      // incorporati (iframe). L'app li manda solo al riquadro che ha il video; se non lo sa ancora
+      // li manda a tutti e risponde solo chi un video ce l'ha.
       // Tasto X del controller: play/pausa del video (quello che suona, altrimenti il più grande visibile).
       if (msg && msg.playPause) {
         const m = pickMedia();
@@ -163,6 +165,7 @@
         if (m && isFinite(m.duration)) m.currentTime = Math.max(0, Math.min(msg.seekTo, m.duration));
         sendMedia(true);
       }
+      if (!isTop) return;
       // Si scrive nella barra indirizzi: il campo della pagina perde il focus.
       if (msg && msg.blur) {
         const el = document.activeElement;
@@ -175,18 +178,24 @@
 
   // Stato del video/audio per la barra di avanzamento del telefono e la notifica: si manda
   // a ogni play/pausa/salto e, mentre suona, al massimo ogni 2 secondi.
+  // Lo manda ogni riquadro che ha un video (anche un iframe incorporato, es. Vimeo o JW Player);
+  // l'app mostra quello che suona. Un riquadro senza video non manda niente.
   let lastMedia = "";
   let lastMediaAt = 0;
+  let sentAny = false;
   function sendMedia(force) {
-    if (!port || !isTop) return;
+    if (!port) return;
     const m = pickMedia();
+    if (!m && !sentAny) return;
     const state = m
       ? {
           playing: !m.paused && !m.ended,
           pos: isFinite(m.currentTime) ? m.currentTime : 0,
           dur: isFinite(m.duration) ? m.duration : 0,
-          title: document.title || location.hostname,
+          // In un iframe il titolo è quello del player: l'app usa quello della scheda.
+          title: isTop ? document.title || location.hostname : "",
           vol: m.muted ? 0 : m.volume,
+          top: isTop,
         }
       : null;
     const key = state
@@ -197,16 +206,15 @@
     if (!force && key === lastMedia && !(state && state.playing)) return;
     lastMedia = key;
     lastMediaAt = now;
+    sentAny = state !== null;
     try {
       port.postMessage({ media: state });
     } catch (e) {}
   }
-  if (isTop) {
-    for (const ev of ["play", "pause", "ended", "seeked", "durationchange", "emptied", "volumechange"]) {
-      document.addEventListener(ev, () => sendMedia(true), true);
-    }
-    document.addEventListener("timeupdate", () => sendMedia(false), true);
+  for (const ev of ["play", "pause", "ended", "seeked", "durationchange", "emptied", "volumechange"]) {
+    document.addEventListener(ev, () => sendMedia(true), true);
   }
+  document.addEventListener("timeupdate", () => sendMedia(false), true);
 
   document.addEventListener("DOMContentLoaded", () => {
     apply();

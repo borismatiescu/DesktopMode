@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Forced Desktop Caster zoom",
-  "version": "1.8",
+  "version": "1.9",
   "description": "Zoom delle pagine di FireBrowser (tasti - e +) e controller virtuale per i giochi.",
   "browser_specific_settings": {
     "gecko": { "id": "zoom@forceddesktopcaster" }

@@ -364,30 +364,54 @@ class FireTab(val id: Int, val session: GeckoSession) {
         zoomPorts.toList().forEach { runCatching { it.postMessage(msg) } }
     }
 
-    /** Play/pausa del video della pagina (controller, tasto X). */
-    fun playPause() {
-        val msg = JSONObject().put("playPause", true)
-        zoomPorts.toList().forEach { runCatching { it.postMessage(msg) } }
+    // --- Video/audio della pagina ---
+    // Lo script gira in ogni riquadro (anche nei player incorporati con iframe, es. Vimeo o
+    // JW Player), ognuno con la sua porta: ogni riquadro col video manda il suo stato. Si mostra
+    // quello che suona (a parità l'ultimo aggiornato) e i comandi vanno solo a quel riquadro.
+
+    /** Ultimo stato del video per riquadro (porta), dal meno al più recente. */
+    private val frameMedia = LinkedHashMap<WebExtension.Port, PageMedia>()
+    /** Riquadro del video mostrato sul telefono. */
+    private var mediaPort: WebExtension.Port? = null
+
+    /** Stato del video ricevuto dal riquadro [port] (null = non ha più un video). */
+    internal fun updateFrameMedia(port: WebExtension.Port, media: PageMedia?) {
+        frameMedia.remove(port)
+        if (media != null) frameMedia[port] = media
+        val best = frameMedia.entries.lastOrNull { it.value.playing } ?: frameMedia.entries.lastOrNull()
+        mediaPort = best?.key
+        pageMedia = best?.value
     }
+
+    /** Pagina chiusa, ricaricata o scaricata: niente più video. */
+    internal fun clearMedia() {
+        frameMedia.clear()
+        mediaPort = null
+        pageMedia = null
+    }
+
+    /** Comando per il video: al suo riquadro; se non si sa ancora quale, a tutti (risponde chi ha un video). */
+    private fun sendMediaCommand(msg: JSONObject) {
+        val p = mediaPort?.takeIf { it in zoomPorts }
+        if (p != null) runCatching { p.postMessage(msg) } else zoomPorts.toList().forEach { runCatching { it.postMessage(msg) } }
+    }
+
+    /** Play/pausa del video della pagina (controller, tasto X). */
+    fun playPause() = sendMediaCommand(JSONObject().put("playPause", true))
 
     /** Salto a [seconds] secondi dall'inizio del video della pagina (barra di avanzamento). */
     fun seekTo(seconds: Double) {
-        val msg = JSONObject().put("seekTo", seconds)
-        zoomPorts.toList().forEach { runCatching { it.postMessage(msg) } }
+        sendMediaCommand(JSONObject().put("seekTo", seconds))
         pageMedia = pageMedia?.copy(position = seconds, at = android.os.SystemClock.elapsedRealtime())
     }
 
     /** Indietro/avanti di [seconds] secondi nel video della pagina (tasti multimediali del telefono). */
-    fun seekBy(seconds: Int) {
-        val msg = JSONObject().put("seek", seconds)
-        zoomPorts.toList().forEach { runCatching { it.postMessage(msg) } }
-    }
+    fun seekBy(seconds: Int) = sendMediaCommand(JSONObject().put("seek", seconds))
 
     /** Volume del video della pagina (0..1; 0 = muto), dal menu volume del telefono. */
     fun setVolume(volume: Float) {
         val v = volume.coerceIn(0f, 1f)
-        val msg = JSONObject().put("volume", v.toDouble())
-        zoomPorts.toList().forEach { runCatching { it.postMessage(msg) } }
+        sendMediaCommand(JSONObject().put("volume", v.toDouble()))
         pageMedia = pageMedia?.copy(volume = v)
     }
 
@@ -487,6 +511,7 @@ class FireState(
         if (tab.gameMode) tab.gamePad.releaseAll()
         runCatching { tab.session.close() }
         tab.zoomPorts.clear()
+        tab.clearMedia()
         tab.fieldFocused = false
         tab.fullscreen = false
         tab.progress = 100
@@ -916,6 +941,7 @@ a{display:inline-block;margin:16px 12px 0 0;padding:12px 20px;border-radius:10px
         tab.fullscreen = false
         tab.fieldFocused = false
         tab.zoomPorts.clear()
+        tab.clearMedia()
         val now = android.os.SystemClock.elapsedRealtime()
         tab.crashTimes.removeAll { now - it > 60_000 }
         tab.crashTimes.add(now)
@@ -1230,16 +1256,18 @@ a{display:inline-block;margin:16px 12px 0 0;padding:12px 20px;border-radius:10px
                             port.setDelegate(object : WebExtension.PortDelegate {
                                 override fun onDisconnect(port: WebExtension.Port) {
                                     tab.zoomPorts.remove(port)
-                                    // Pagina chiusa o cambiata: niente più video da comandare.
-                                    if (tab.zoomPorts.isEmpty()) tab.pageMedia = null
+                                    // Riquadro o pagina chiusi: il suo video non c'è più.
+                                    tab.updateFrameMedia(port, null)
                                 }
 
                                 // La pagina ci dice qual è la sua icona, o che sta cercando un controller.
                                 override fun onPortMessage(message: Any, port: WebExtension.Port) {
                                     val msg = message as? JSONObject ?: return
                                     if (msg.has("media")) {
+                                        // Ogni riquadro (anche un player incorporato) manda il suo; il titolo
+                                        // vuoto (iframe) diventa quello della scheda.
                                         val m = msg.optJSONObject("media")
-                                        tab.pageMedia = m?.let {
+                                        tab.updateFrameMedia(port, m?.let {
                                             PageMedia(
                                                 playing = it.optBoolean("playing"),
                                                 position = it.optDouble("pos", 0.0),
@@ -1248,7 +1276,7 @@ a{display:inline-block;margin:16px 12px 0 0;padding:12px 20px;border-radius:10px
                                                 at = android.os.SystemClock.elapsedRealtime(),
                                                 volume = it.optDouble("vol", 1.0).toFloat().coerceIn(0f, 1f),
                                             )
-                                        }
+                                        })
                                     }
                                     val icon = msg.optString("icon")
                                     if (icon.startsWith("http")) FireIcons.fromPage(context, tab.host, icon, private)
