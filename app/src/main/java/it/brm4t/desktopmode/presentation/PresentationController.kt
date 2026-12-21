@@ -788,9 +788,25 @@ class PresentationController(private val context: Context) : PresentationHost, S
         switcherWindows = null
     }
 
+    /** Esc ha appena tolto lo schermo intero: anche il suo rilascio non va alla pagina. */
+    private var escapeUsed = false
+
+    /** Finestra in primo piano a schermo intero (browser o Lettore): torna normale. false = non lo era. */
+    fun exitFullscreen(): Boolean {
+        if (drawerOpen || notificationsOpen) return false
+        when (val s = topWindow?.state) {
+            is FireState -> return s.active?.exitFullscreen() == true
+            is MediaState -> if (s.fullscreen) {
+                s.fullscreen = false
+                return true
+            }
+        }
+        return false
+    }
+
     /**
      * Tastiera fisica: Alt+Tab (o Alt+\`) = selettore finestre, Win + frecce (o Ctrl + Alt + frecce)
-     * = aggancio. true = tasto usato (non va oltre).
+     * = aggancio, Esc = esce dallo schermo intero. true = tasto usato (non va oltre).
      */
     override fun windowKey(event: android.view.KeyEvent): Boolean {
         val code = event.keyCode
@@ -809,6 +825,17 @@ class PresentationController(private val context: Context) : PresentationHost, S
                 else -> return false
             }
             return true
+        }
+        // Esc (tastiera fisica o tastiera PC): esce dallo schermo intero, come sul PC.
+        if (code == android.view.KeyEvent.KEYCODE_ESCAPE) {
+            if (down && event.repeatCount == 0 && exitFullscreen()) {
+                escapeUsed = true
+                return true
+            }
+            if (!down && escapeUsed) {
+                escapeUsed = false
+                return true
+            }
         }
         if (event.isAltPressed && !event.isCtrlPressed &&
             (code == android.view.KeyEvent.KEYCODE_TAB || code == android.view.KeyEvent.KEYCODE_GRAVE)

@@ -600,6 +600,48 @@ object KdeConnect {
         return true
     }
 
+    /** Win premuto da solo (senza altri tasti nel frattempo): al rilascio apre il menu del PC. */
+    private var metaAlone = false
+
+    /**
+     * Tastiera fisica (Bluetooth/USB) collegata al telefono: con il PC scelto i tasti vanno al PC,
+     * come il mouse. Il protocollo di KDE Connect manda solo "tasto premuto" (niente tenuto premuto):
+     * si scrive e le scorciatoie vanno; la ripetizione arriva dalle ripetizioni di Android.
+     * true = tasto usato (anche il suo rilascio). Indietro, volume, multimediali e controller no.
+     */
+    fun physicalKey(e: KeyEvent): Boolean {
+        if (!inputActive) return false
+        val dev = e.device ?: return false
+        if (dev.isVirtual || dev.keyboardType != android.view.InputDevice.KEYBOARD_TYPE_ALPHABETIC) return false
+        if (e.isSystem || KeyEvent.isGamepadButton(e.keyCode)) return false
+        val code = e.keyCode
+        val modifier = KeyEvent.isModifierKey(code) || code == KeyEvent.KEYCODE_CAPS_LOCK ||
+            code == KeyEvent.KEYCODE_NUM_LOCK || code == KeyEvent.KEYCODE_FUNCTION
+        val isMeta = code == KeyEvent.KEYCODE_META_LEFT || code == KeyEvent.KEYCODE_META_RIGHT
+        if (e.action == KeyEvent.ACTION_UP) {
+            if (isMeta && metaAlone) home()
+            if (isMeta) metaAlone = false
+            return true
+        }
+        if (e.action != KeyEvent.ACTION_DOWN) return true
+        if (isMeta) {
+            if (e.repeatCount == 0) metaAlone = true
+            return true
+        }
+        metaAlone = false
+        if (modifier) return true
+        val ctrl = e.isCtrlPressed
+        // AltGr (Alt destro) sulle tastiere italiane fa @ # €: è un carattere, non una combinazione con Alt.
+        val altGr = e.metaState and KeyEvent.META_ALT_RIGHT_ON != 0 && e.metaState and KeyEvent.META_ALT_LEFT_ON == 0
+        val alt = e.isAltPressed && !altGr
+        val win = e.isMetaPressed
+        // Carattere con Shift/AltGr ma senza Ctrl/Alt/Win (è, @, €...); con le combinazioni la lettera base.
+        val chars = if (ctrl || alt || win) e.getUnicodeChar(0) else e.unicodeChar
+        val text = chars.takeIf { it > 0 && !Character.isISOControl(it) }?.let { String(Character.toChars(it)) }
+        sendKey(text, code, ctrl, alt, e.isShiftPressed, win)
+        return true
+    }
+
     /** Tasti della barra in basso quando si comanda il PC. */
     fun back() = sendKey(null, KeyEvent.KEYCODE_DPAD_LEFT, ctrl = false, alt = true, shift = false, meta = false)
     fun home() = sendKey(null, KeyEvent.KEYCODE_META_LEFT, ctrl = false, alt = false, shift = false, meta = true)

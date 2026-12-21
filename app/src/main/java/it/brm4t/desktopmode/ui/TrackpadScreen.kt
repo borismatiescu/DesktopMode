@@ -147,8 +147,10 @@ fun TrackpadScreen(
 
     // Gioco in primo piano sulla TV: al posto del touchpad i comandi di gioco (finché non si sceglie il touchpad).
     val activeGame = (presentation as? PresentationController)?.activeGame
-    var gameTouchpad by remember { mutableStateOf(false) }
-    LaunchedEffect(activeGame) { gameTouchpad = false }
+    // I comandi di gioco non si aprono MAI da soli: con un gioco in primo piano l'icona 🎮 diventa
+    // rossa e li apre l'utente. Si ricorda per quale gioco sono aperti (un gioco nuovo parte chiuso).
+    var gameControlsFor by remember { mutableStateOf<Any?>(null) }
+    val gameTouchpad = activeGame == null || gameControlsFor !== activeGame
     /** Pad di navigazione sul telefono (fuori dai giochi), aperto col pulsante 🎮 del touchpad. */
     var navPad by remember { mutableStateOf(false) }
     /** Tastiera PC integrata aperta (anche senza un campo: i tasti vanno alla finestra). */
@@ -362,7 +364,7 @@ fun TrackpadScreen(
                     )
                 } else if (activeGame != null && !gameTouchpad) {
                     // Comandi a tutto schermo (formato Xbox): li disegna lo strato sopra, qui niente.
-                    if (activeGame.fullScreenControls) Box(modifier) else activeGame.PhoneControls(modifier, onTouchpad = { gameTouchpad = true })
+                    if (activeGame.fullScreenControls) Box(modifier) else activeGame.PhoneControls(modifier, onTouchpad = { gameControlsFor = null })
                 } else {
                     // Tasti multimediali (♪) sopra il touchpad.
                     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -462,7 +464,8 @@ fun TrackpadScreen(
                             if (keyboardTarget != null) closeKeyboard()
                             openWindows = null
                             if (activeGame != null) {
-                                gameTouchpad = false
+                                // Gioco in primo piano (icona rossa): apre i suoi comandi; se sono già aperti li chiude.
+                                gameControlsFor = if (gameTouchpad) activeGame else null
                             } else {
                                 val tab = (pc.topWindow?.state as? it.brm4t.desktopmode.presentation.FireState)?.active
                                 if (tab != null) {
@@ -470,7 +473,7 @@ fun TrackpadScreen(
                                         s.copy(layout = it.brm4t.desktopmode.presentation.PadLayout.XBOX)
                                     }
                                     tab.setGameMode(true)
-                                    gameTouchpad = false
+                                    gameControlsFor = tab.gamePad
                                 } else {
                                     navPad = true
                                 }
@@ -478,6 +481,7 @@ fun TrackpadScreen(
                         }
                     },
                     gamepadActive = activeGame != null && !gameTouchpad,
+                    gameAvailable = activeGame != null && gameTouchpad,
                 )
             }
 
@@ -555,7 +559,7 @@ fun TrackpadScreen(
     }
     // Comandi di gioco a tutto schermo (formato Controller Xbox), sopra a tutto tranne il lucchetto.
     if (activeGame != null && !gameTouchpad && activeGame.fullScreenControls && !screenLocked) {
-        activeGame.PhoneControls(Modifier.fillMaxSize(), onTouchpad = { gameTouchpad = true })
+        activeGame.PhoneControls(Modifier.fillMaxSize(), onTouchpad = { gameControlsFor = null })
     }
     // Pad di navigazione (fuori dai giochi): se parte un gioco lascia il posto ai suoi comandi.
     if (navPad && activeGame == null && presentation != null && !screenLocked) {
@@ -945,6 +949,8 @@ internal fun NavigationBar(
     onGamepad: (() -> Unit)? = null,
     /** Comandi di gioco già sullo schermo: icona evidenziata. */
     gamepadActive: Boolean = false,
+    /** Gioco in primo piano con i comandi chiusi: icona rossa (si aprono solo toccandola). */
+    gameAvailable: Boolean = false,
     /** Pressione lunga sul tasto Tastiera: scelta della tastiera (null = niente). */
     onKeyboardLongPress: (() -> Unit)? = null,
 ) {
@@ -996,7 +1002,11 @@ internal fun NavigationBar(
                 Icon(
                     painterResource(R.drawable.ic_nav_gamepad),
                     contentDescription = "Pad e modalità gioco",
-                    tint = if (gamepadActive) Color(0xFF6EA8FE) else Color(0xFFD5D8DE),
+                    tint = when {
+                        gamepadActive -> Color(0xFF6EA8FE)
+                        gameAvailable -> Color(0xFFFF5252)
+                        else -> Color(0xFFD5D8DE)
+                    },
                     modifier = Modifier.size(22.dp),
                 )
             }

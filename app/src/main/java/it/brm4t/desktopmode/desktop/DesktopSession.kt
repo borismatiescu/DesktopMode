@@ -354,6 +354,15 @@ object DesktopSession {
             prefs?.edit()?.putInt(KEY_ORIENTATION, value)?.apply()
         }
 
+    /**
+     * Pad a tutto schermo aperto (formato Xbox, pad di navigazione): telefono in orizzontale finché
+     * resta aperto, qualunque sia [orientation]. null = vale la scelta delle impostazioni.
+     */
+    var padOrientation: Int? = null
+
+    /** Orientamento da applicare ora: quello del pad aperto, altrimenti quello delle impostazioni. */
+    val wantedOrientation: Int get() = padOrientation ?: orientation
+
     private const val KEY_LANDSCAPE = "landscape_lock"
     private const val KEY_ORIENTATION = "orientation"
 

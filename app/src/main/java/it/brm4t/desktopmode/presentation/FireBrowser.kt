@@ -261,6 +261,14 @@ class FireTab(val id: Int, val session: GeckoSession) {
     var forcedFullscreen by mutableStateOf(false)
     /** Solo la pagina a tutto schermo (chiesto dalla pagina o da noi). */
     val immersive: Boolean get() = fullscreen || forcedFullscreen
+
+    /** Esce dallo schermo intero (della pagina o nostro). false = non era a schermo intero. */
+    fun exitFullscreen(): Boolean {
+        if (!immersive) return false
+        if (fullscreen) session.exitFullScreen()
+        forcedFullscreen = false
+        return true
+    }
     /** Indirizzo che si sta scrivendo dal telefono (null = non si sta scrivendo). */
     var editingUrl by mutableStateOf<String?>(null)
     /** Cursore/selezione nell'indirizzo mentre si scrive dal telefono. */
@@ -351,8 +359,9 @@ class FireTab(val id: Int, val session: GeckoSession) {
     fun setGameMode(on: Boolean, remember: Boolean = true) {
         if (on == gameMode) return
         gameMode = on
-        // Giocando: finestra a schermo intero (si toglie col ⛶ del telefono o con Indietro).
-        forcedFullscreen = on
+        // Lo schermo intero NON parte da solo: lo sceglie l'utente col ⛶ del pad. Uscendo dalla
+        // modalità gioco lo togliamo (quel tasto sta solo nel pad).
+        if (!on) forcedFullscreen = false
         if (on) gameModeShown++ else gamePad.releaseAll()
         if (remember) DesktopSession.setSiteGameMode(host, on)
     }

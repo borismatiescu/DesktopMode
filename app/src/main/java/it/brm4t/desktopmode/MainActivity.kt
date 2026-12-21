@@ -314,6 +314,8 @@ class MainActivity : ComponentActivity() {
     @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean =
         (isTrackpadMode() && DesktopSession.gamepad.onKey(event)) ||
+            // PC scelto con KDE Connect: la tastiera fisica va al PC, come il mouse.
+            it.brm4t.desktopmode.kde.KdeConnect.physicalKey(event) ||
             // Tastiera fisica: Ctrl + / Ctrl − / Ctrl 0 = zoom della finestra sul monitor.
             (isTrackpadMode() && it.brm4t.desktopmode.desktop.ZoomShortcuts.onKey(event)) ||
             // Alt+Tab (selettore finestre) e Win + frecce (finestre affiancate).
@@ -565,7 +567,9 @@ class MainActivity : ComponentActivity() {
 
     /** Rimette l'orientamento scelto nelle impostazioni (⚙), anche dopo il mirroring che lo libera. */
     private fun applyLandscapeChoice() {
-        val want = DesktopSession.orientation
+        // Con un pad a tutto schermo aperto vale il suo orizzontale (prima un cambio del monitor
+        // rimetteva l'orientamento delle impostazioni e il pad tornava in verticale).
+        val want = DesktopSession.wantedOrientation
         if (requestedOrientation != want) requestedOrientation = want
     }
 
@@ -613,6 +617,12 @@ class MainActivity : ComponentActivity() {
             setOnGenericMotionListener { _, event -> DesktopSession.gamepad.onMotion(event) }
             setOnKeyListener { _, keyCode, event ->
                 if (DesktopSession.gamepad.onKey(event)) {
+                    true
+                } else if (it.brm4t.desktopmode.kde.KdeConnect.physicalKey(event)) {
+                    // PC scelto con KDE Connect: la tastiera fisica va al PC anche a pannello chiuso.
+                    true
+                } else if (DesktopSession.presentationHost?.windowKey(event) == true) {
+                    // Tastiera fisica a pannello chiuso: Esc esce dallo schermo intero, Alt+Tab, Win+frecce.
                     true
                 } else if (keyCode == KeyEvent.KEYCODE_BACK) {
                     if (event.action == KeyEvent.ACTION_UP) DesktopSession.backFromPhone()

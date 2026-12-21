@@ -214,13 +214,17 @@ internal fun LandscapeFullscreenEffect() {
     val context = LocalContext.current
     DisposableEffect(Unit) {
         val activity = context.findActivity()
-        val previous = activity?.requestedOrientation
+        // Lo ricorda anche la sessione: chi rimette l'orientamento (cambi del monitor) lascia l'orizzontale.
+        DesktopSession.padOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         val insets = activity?.let { WindowCompat.getInsetsController(it.window, it.window.decorView) }
         insets?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         insets?.hide(WindowInsetsCompat.Type.systemBars())
         onDispose {
-            activity?.requestedOrientation = previous ?: DesktopSession.orientation
+            DesktopSession.padOrientation = null
+            // Mirroring: telefono libero; altrimenti l'orientamento delle impostazioni.
+            activity?.requestedOrientation =
+                if (DesktopSession.mirroring) ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED else DesktopSession.orientation
             insets?.show(WindowInsetsCompat.Type.systemBars())
         }
     }

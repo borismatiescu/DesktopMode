@@ -82,6 +82,53 @@ private fun android.view.ViewGroup.skipPerFrameSurfaces() {
     }
 }
 
+/**
+ * Schermo intero: portando il cursore sul bordo alto compare un cerchio con ✕ che esce dallo
+ * schermo intero (come in Chrome). Resta finché il cursore è nella fascia in alto.
+ */
+@Composable
+private fun FullscreenExitCircle(displayId: Int?, pageTop: Float, modifier: Modifier, onExit: () -> Unit) {
+    val cursor = DesktopSession.cursor
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val edgePx = with(density) { 6.dp.toPx() }
+    val zonePx = with(density) { 110.dp.toPx() }
+    var shown by remember { mutableStateOf(false) }
+    val top by androidx.compose.runtime.rememberUpdatedState(pageTop)
+    LaunchedEffect(displayId, edgePx, zonePx) {
+        androidx.compose.runtime.snapshotFlow {
+            val here = displayId == null || cursor.displayId == displayId
+            if (here) cursor.position.y - top else Float.MAX_VALUE
+        }.collect { y ->
+            shown = when {
+                y <= edgePx -> true
+                y > zonePx -> false
+                else -> shown
+            }
+        }
+    }
+    androidx.compose.animation.AnimatedVisibility(
+        visible = shown,
+        modifier = modifier.padding(top = 14.dp),
+        enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.slideInVertically { -it },
+        exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.slideOutVertically { -it },
+    ) {
+        Box(
+            Modifier
+                .size(52.dp)
+                .clip(androidx.compose.foundation.shape.CircleShape)
+                .background(Color(0xCC202228))
+                .border(1.dp, Color(0x66FFFFFF), androidx.compose.foundation.shape.CircleShape)
+                .clickable {
+                    shown = false
+                    onExit()
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("✕", color = Color.White, fontSize = 22.sp)
+        }
+    }
+}
+
 @Composable
 fun FireBrowserApp(window: InternalWindow, controller: PresentationController) {
     val state = window.state as FireState
@@ -342,6 +389,15 @@ fun FireBrowserApp(window: InternalWindow, controller: PresentationController) {
             }
             tab?.dialog?.let { FireDialogHost(it, controller) }
             if (state.clearDataOpen) ClearDataDialog(state)
+            // A schermo intero, cursore sul bordo alto: cerchio ✕ per uscire (come Chrome).
+            if (fullscreen && tab != null && !controller.touchMode) {
+                val displayId = controller.screens.firstOrNull { it.key == controller.screenOf(window) }?.displayId
+                FullscreenExitCircle(
+                    displayId = displayId,
+                    pageTop = pageOrigin.y,
+                    modifier = Modifier.align(Alignment.TopCenter),
+                ) { tab.exitFullscreen() }
+            }
             }
         }
 
