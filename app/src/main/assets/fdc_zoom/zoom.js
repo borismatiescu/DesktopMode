@@ -108,6 +108,118 @@
     // modalità "Controller" forzata dal menu del pad.)
   } catch (e) {}
 
+  // --- Blocco del mouse (Pointer Lock) ---
+  // GeckoView su Android non blocca il mouse, e comunque il nostro cursore è simulato: lo facciamo noi.
+  // La pagina chiede il blocco, l'app nasconde il cursore e ci manda gli spostamenti relativi, che
+  // diventano mousemove/pointermove con movementX/Y sull'elemento bloccato (come su un PC).
+  let lockEl = null; // elemento bloccato
+  let lockX = 0; // punto fisso di clientX/Y mentre il mouse è bloccato (centro dell'elemento)
+  let lockY = 0;
+  let lockButtons = 0;
+  const BUTTON_BITS = [1, 4, 2]; // tasto JS (0 sinistro, 1 centrale, 2 destro) → bit di "buttons"
+
+  function fireDoc(type) {
+    try {
+      pageWin.document.dispatchEvent(new pageWin.Event(type));
+    } catch (e) {}
+  }
+
+  function setLock(el) {
+    const changed = !!lockEl !== !!el || (el && el !== lockEl);
+    lockEl = el;
+    lockButtons = 0;
+    if (el) {
+      try {
+        const r = el.getBoundingClientRect();
+        lockX = r.left + r.width / 2;
+        lockY = r.top + r.height / 2;
+      } catch (e) {}
+    }
+    if (changed) fireDoc("pointerlockchange");
+  }
+
+  try {
+    exportFunction(
+      function () {
+        if (!port) {
+          fireDoc("pointerlockerror");
+          return pageWin.Promise.reject(new pageWin.Error("Pointer lock non disponibile"));
+        }
+        setLock(this);
+        try {
+          port.postMessage({ pointerLock: true });
+        } catch (e) {}
+        return pageWin.Promise.resolve();
+      },
+      pageWin.Element.prototype,
+      { defineAs: "requestPointerLock" }
+    );
+    exportFunction(
+      function () {
+        if (!lockEl) return;
+        setLock(null);
+        try {
+          port && port.postMessage({ pointerLock: false });
+        } catch (e) {}
+      },
+      pageWin.Document.prototype,
+      { defineAs: "exitPointerLock" }
+    );
+    const desc = new pageWin.Object();
+    desc.get = exportFunction(function () {
+      return lockEl;
+    }, pageWin);
+    desc.configurable = true;
+    desc.enumerable = true;
+    pageWin.Object.defineProperty(pageWin.Document.prototype, "pointerLockElement", desc);
+  } catch (e) {}
+
+  function lockedEvent(type, extra, pointer) {
+    if (!lockEl) return;
+    const init = {
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+      clientX: lockX,
+      clientY: lockY,
+      screenX: lockX,
+      screenY: lockY,
+      button: 0,
+      buttons: lockButtons,
+    };
+    Object.assign(init, extra);
+    if (pointer) {
+      init.pointerId = 1;
+      init.pointerType = "mouse";
+      init.isPrimary = true;
+    }
+    try {
+      const Ctor = pointer ? pageWin.PointerEvent : type === "wheel" ? pageWin.WheelEvent : pageWin.MouseEvent;
+      const ev = new Ctor(type, cloneInto(init, pageWin));
+      // Se il costruttore ignora movementX/Y li impostiamo a mano (i giochi leggono solo quelli).
+      if ("movementX" in extra && ev.movementX !== extra.movementX) {
+        pageWin.Object.defineProperty(ev, "movementX", cloneInto({ value: extra.movementX }, pageWin));
+        pageWin.Object.defineProperty(ev, "movementY", cloneInto({ value: extra.movementY }, pageWin));
+      }
+      lockEl.dispatchEvent(ev);
+    } catch (e) {}
+  }
+
+  function lockedMove(dx, dy) {
+    const m = { movementX: dx, movementY: dy };
+    lockedEvent("pointermove", m, true);
+    lockedEvent("mousemove", m, false);
+  }
+
+  function lockedButton(b, down) {
+    const bit = BUTTON_BITS[b] || 0;
+    if (down) lockButtons |= bit;
+    else lockButtons &= ~bit;
+    lockedEvent(down ? "pointerdown" : "pointerup", { button: b }, true);
+    lockedEvent(down ? "mousedown" : "mouseup", { button: b }, false);
+    if (!down && b === 0) lockedEvent("click", { button: 0 }, false);
+  }
+
   try {
     port = browser.runtime.connectNative("fdcZoom");
     port.onMessage.addListener((msg) => {
@@ -129,6 +241,13 @@
           vpad = null;
           announced = false;
         }
+      }
+      // Mouse bloccato: spostamenti, tasti e rotella dall'app; "unlock" = Esc, cambio finestra…
+      if (msg && lockEl) {
+        if (msg.pm) lockedMove(msg.pm[0], msg.pm[1]);
+        if (typeof msg.pb === "number") lockedButton(msg.pb, !!msg.down);
+        if (msg.pw) lockedEvent("wheel", { deltaX: msg.pw[0], deltaY: msg.pw[1], deltaMode: 0 }, false);
+        if (msg.unlock) setLock(null);
       }
       // Comandi del video (play/pausa, salti, volume): valgono in ogni riquadro, anche nei player
       // incorporati (iframe). L'app li manda solo al riquadro che ha il video; se non lo sa ancora

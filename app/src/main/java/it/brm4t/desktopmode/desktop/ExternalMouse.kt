@@ -22,6 +22,13 @@ private const val RECLAIM_DELAY_MS = 150L
 private const val RECLAIM_WINDOW_MS = 3_000L
 private const val RECLAIM_MAX = 8
 
+/** Tasti del mouse Android → numero del tasto in JavaScript (0 sinistro, 1 centrale, 2 destro). */
+private val LOCK_BUTTONS = listOf(
+    MotionEvent.BUTTON_PRIMARY to 0,
+    MotionEvent.BUTTON_TERTIARY to 1,
+    MotionEvent.BUTTON_SECONDARY to 2,
+)
+
 /**
  * Mouse collegato al telefono (USB/Bluetooth) mentre c'è la TV: lo "catturiamo"
  * (pointer capture), così sul telefono non compare la freccia e ogni movimento
@@ -208,6 +215,8 @@ class ExternalMouse(private val cursor: CursorController) : InputManager.InputDe
         val released = buttons and now.inv()
         buttons = now
 
+        cursor.activeLock?.let { return locked(it, e, pressed, released) }
+
         if (pressed and MotionEvent.BUTTON_PRIMARY != 0) {
             leftDown = true
             dragging = false
@@ -231,6 +240,42 @@ class ExternalMouse(private val cursor: CursorController) : InputManager.InputDe
             dragging = false
         }
         if (released and MotionEvent.BUTTON_SECONDARY != 0) cursor.secondaryClick()
+        if (released and MotionEvent.BUTTON_BACK != 0) DesktopSession.backFromPhone()
+        return true
+    }
+
+    /**
+     * Pagina col mouse bloccato (giochi): niente clic simulati né trascinamenti, i tasti vanno
+     * alla pagina appena premuti e rilasciati (si tiene premuto per sparare, si mira col destro).
+     */
+    private fun locked(lock: PointerLockTarget, e: MotionEvent, pressed: Int, released: Int): Boolean {
+        // Bloccato a metà di un clic o di uno scorrimento: chiudiamo quello che era in corso.
+        if (leftDown || dragging || scrolling) {
+            if (dragging) cursor.endDrag()
+            stopScroll()
+            leftDown = false
+            dragging = false
+        }
+        for ((flag, js) in LOCK_BUTTONS) {
+            if (pressed and flag != 0) lock.button(js, true)
+            if (released and flag != 0) lock.button(js, false)
+        }
+        when (e.actionMasked) {
+            MotionEvent.ACTION_MOVE, MotionEvent.ACTION_HOVER_MOVE -> {
+                var dx = e.x
+                var dy = e.y
+                for (i in 0 until e.historySize) {
+                    dx += e.getHistoricalX(i)
+                    dy += e.getHistoricalY(i)
+                }
+                if (dx != 0f || dy != 0f) cursor.moveBy(Offset(dx, dy) * MOUSE_FACTOR)
+            }
+            MotionEvent.ACTION_SCROLL -> {
+                val v = e.getAxisValue(MotionEvent.AXIS_VSCROLL)
+                val h = e.getAxisValue(MotionEvent.AXIS_HSCROLL)
+                if (v != 0f || h != 0f) lock.scroll(-h * WHEEL_STEP, v * WHEEL_STEP)
+            }
+        }
         if (released and MotionEvent.BUTTON_BACK != 0) DesktopSession.backFromPhone()
         return true
     }

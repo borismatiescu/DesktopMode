@@ -2107,7 +2107,8 @@ private fun TondinoOverlay(game: TondinoGame, fs: Float, unit: Float) {
                 )
                 Text(
                     "Controller: levetta o croce = cammina · A = usa / parla / smetti · X = azioni\n" +
-                        "Y = velocità ×3 · Start = pausa · B = annulla / esci  —  col cursore: clic sulla mappa",
+                        "Y = velocità ×3 · Start = pausa · B = annulla / esci  —  col cursore: clic sulla mappa\n" +
+                        "Tastiera: WASD o frecce = cammina · E = usa · Q = azioni · Shift = ×3 · P = pausa · Esc = annulla",
                     color = Dim, fontSize = (fs * 0.75f).sp, textAlign = TextAlign.Center,
                 )
                 RecordLine(game, fs)

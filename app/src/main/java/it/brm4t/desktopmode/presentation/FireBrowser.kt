@@ -1267,6 +1267,8 @@ a{display:inline-block;margin:16px 12px 0 0;padding:12px 20px;border-radius:10px
                             port.setDelegate(object : WebExtension.PortDelegate {
                                 override fun onDisconnect(port: WebExtension.Port) {
                                     tab.zoomPorts.remove(port)
+                                    // Pagina chiusa o cambiata col mouse bloccato: torna il cursore.
+                                    PagePointerLock.current?.takeIf { it.port === port }?.release(tellPage = false)
                                     // Riquadro o pagina chiusi: il suo video non c'è più.
                                     tab.updateFrameMedia(port, null)
                                 }
@@ -1291,6 +1293,11 @@ a{display:inline-block;margin:16px 12px 0 0;padding:12px 20px;border-radius:10px
                                     }
                                     val icon = msg.optString("icon")
                                     if (icon.startsWith("http")) FireIcons.fromPage(context, tab.host, icon, private)
+                                    // Il gioco blocca (o sblocca) il mouse: requestPointerLock / exitPointerLock.
+                                    if (msg.has("pointerLock")) {
+                                        if (msg.optBoolean("pointerLock")) lockPointer(tab, port)
+                                        else PagePointerLock.current?.takeIf { it.port === port }?.release(tellPage = false)
+                                    }
                                     if (msg.optBoolean("gamepadPolled") && !tab.pagePollsGamepad) {
                                         tab.pagePollsGamepad = true
                                         if (tab.gameMode) tab.gamePad.sendGamepad()
@@ -1307,6 +1314,20 @@ a{display:inline-block;margin:16px 12px 0 0;padding:12px 20px;border-radius:10px
             }.onFailure { Log.w(FIRE_TAG, "Zoom non collegato", it) }
         }
         applyInputMode(tab)
+    }
+
+    /** true se [tab] è la scheda visibile della finestra in primo piano sul monitor. */
+    internal fun isFrontTab(tab: FireTab): Boolean =
+        !controller.touchMode && active === tab && controller.topWindow?.state === this
+
+    /** La pagina chiede di bloccare il mouse: solo la scheda in primo piano sul monitor. */
+    private fun lockPointer(tab: FireTab, port: WebExtension.Port) {
+        if (!isFrontTab(tab)) {
+            runCatching { port.postMessage(JSONObject().put("unlock", true)) }
+            return
+        }
+        PagePointerLock.current?.takeIf { it.port !== port }?.release(tellPage = true)
+        DesktopSession.cursor.pointerLock = PagePointerLock(port) { isFrontTab(tab) }
     }
 
     /**
@@ -1356,6 +1377,73 @@ a{display:inline-block;margin:16px 12px 0 0;padding:12px 20px;border-radius:10px
                     tab.fieldCaret = if (selStart == selEnd && selStart >= 0) selStart else -2
                 }
             })
+        }
+    }
+}
+
+/**
+ * Mouse bloccato da una pagina (Pointer Lock dei giochi): spostamenti, tasti e rotella vanno al riquadro
+ * che l'ha chiesto (anche un iframe, es. i giochi su itch.io), dove lo script dell'estensione li
+ * trasforma in eventi del mouse. Se la scheda non è più quella in primo piano il blocco si toglie da solo.
+ */
+internal class PagePointerLock(
+    val port: WebExtension.Port,
+    private val stillFront: () -> Boolean,
+) : it.brm4t.desktopmode.desktop.PointerLockTarget {
+    /** Parti di pixel avanzate: i giochi si aspettano movementX/Y interi. */
+    private var restX = 0f
+    private var restY = 0f
+
+    private fun send(o: JSONObject) {
+        if (!stillFront()) return release(tellPage = true)
+        runCatching { port.postMessage(o) }
+    }
+
+    override fun move(dx: Float, dy: Float) {
+        restX += dx
+        restY += dy
+        val ix = restX.toInt()
+        val iy = restY.toInt()
+        if (ix == 0 && iy == 0) return
+        restX -= ix
+        restY -= iy
+        send(JSONObject().put("pm", org.json.JSONArray().put(ix).put(iy)))
+    }
+
+    override fun button(button: Int, down: Boolean) =
+        send(JSONObject().put("pb", button).put("down", down))
+
+    override fun click() {
+        button(0, true)
+        button(0, false)
+    }
+
+    override fun rightClick() {
+        button(2, true)
+        button(2, false)
+    }
+
+    override fun press() = button(0, true)
+    override fun release() = button(0, false)
+
+    // Rotella: dy < 0 = verso il basso; nella pagina deltaY > 0 = verso il basso.
+    override fun scroll(dx: Float, dy: Float) =
+        send(JSONObject().put("pw", org.json.JSONArray().put(-dx.toDouble()).put(-dy.toDouble())))
+
+    /** Toglie il blocco: torna il cursore; [tellPage] = avvisa la pagina (pointerlockchange). */
+    fun release(tellPage: Boolean) {
+        if (DesktopSession.cursor.pointerLock === this) DesktopSession.cursor.pointerLock = null
+        if (tellPage) runCatching { port.postMessage(JSONObject().put("unlock", true)) }
+    }
+
+    companion object {
+        val current: PagePointerLock? get() = DesktopSession.cursor.pointerLock as? PagePointerLock
+
+        /** Esc, Alt+Tab, finestra chiusa o ridotta: sblocca il mouse. true = era bloccato. */
+        fun releaseCurrent(): Boolean {
+            val c = current ?: return false
+            c.release(tellPage = true)
+            return true
         }
     }
 }

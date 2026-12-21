@@ -1099,6 +1099,10 @@ private fun GameOverlay(game: OrbitGame, fs: Float) {
                         "A / RT = lancia · X / LB = scatto · Start = pausa · B = esci",
                     color = dim, fontSize = (fs * 0.8f).sp, textAlign = TextAlign.Center,
                 )
+                Text(
+                    "Tastiera: WASD o frecce = muovi · E / Spazio = lancia · Q = scatto · P = pausa",
+                    color = dim, fontSize = (fs * 0.8f).sp, textAlign = TextAlign.Center,
+                )
                 Text("Telefono: joystick · LANCIA · SCATTO", color = dim, fontSize = (fs * 0.8f).sp)
                 if (game.best > 0) Text("Record: ${game.best}", color = dim, fontSize = (fs * 0.9f).sp)
                 Text("Premi A per iniziare", color = Color.White, fontSize = (fs * 1.2f).sp, fontWeight = FontWeight.SemiBold)

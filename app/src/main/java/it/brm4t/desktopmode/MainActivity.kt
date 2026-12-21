@@ -593,7 +593,16 @@ class MainActivity : ComponentActivity() {
      */
     private fun preImeKey(event: KeyEvent): Boolean =
         it.brm4t.desktopmode.kde.KdeConnect.physicalKey(event) ||
-            (isTrackpadMode() && DesktopSession.presentationHost?.windowKey(event) == true)
+            (isTrackpadMode() && DesktopSession.presentationHost?.windowKey(event) == true) ||
+            // Il resto alla pagina del browser (giochi: W tenuta = si cammina) o ai giochi interni.
+            // Solo tastiere vere: la croce di un controller la gestisce GamepadInput.
+            (isTrackpadMode() && isAlphabeticKeyboard(event) &&
+                DesktopSession.presentationHost?.keyboardKey(event) == true)
+
+    private fun isAlphabeticKeyboard(event: KeyEvent): Boolean {
+        val d = event.device ?: return false
+        return !d.isVirtual && d.keyboardType == android.view.InputDevice.KEYBOARD_TYPE_ALPHABETIC
+    }
 
     /** Vista invisibile che riceve i tasti (e il mouse catturato) prima della tastiera di Android. */
     private inner class KeyCatcherView : View(this) {
@@ -710,6 +719,8 @@ class MainActivity : ComponentActivity() {
     private fun removeFocusSink() {
         val view = focusSink ?: return
         focusSink = null
+        // Si apre il pannello tastiera: i rilasci non arriverebbero più qui (W rimasta premuta nel gioco).
+        DesktopSession.presentationHost?.releaseHeldKeys()
         DesktopSession.mouse.detach(view)
         try {
             windowManager.removeViewImmediate(view)

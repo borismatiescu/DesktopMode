@@ -69,6 +69,16 @@ interface RemotePointer {
     fun scroll(dx: Float, dy: Float)
 }
 
+/**
+ * Pagina del browser che ha "bloccato" il mouse (Pointer Lock dei giochi: visuale in prima persona…).
+ * Finché c'è, il cursore sparisce e gli spostamenti (mouse, touchpad, levetta) vanno alla pagina
+ * come movimenti relativi, i tasti del mouse come pressione e rilascio separati.
+ */
+interface PointerLockTarget : RemotePointer {
+    /** Tasto del mouse premuto/rilasciato (0 sinistro, 1 centrale, 2 destro, come in JavaScript). */
+    fun button(button: Int, down: Boolean)
+}
+
 /** Chi fornisce il puntatore remoto attivo (null = niente, si comanda lo schermo esterno). */
 object RemotePointers {
     @Volatile
@@ -205,8 +215,21 @@ class CursorController(
     /** Velocità effettiva: quella di base (per la risoluzione) × quella scelta dall'utente. */
     private val speed: Float get() = pointerSpeed * DisplaySettings.pointerSpeed
 
-    /** Puntatore remoto attivo (PC con KDE Connect), null = schermo esterno. */
-    private val remote: RemotePointer? get() = if (acceptsRemote) RemotePointers.current() else null
+    /** Pagina del browser con il mouse bloccato (impostato da FireBrowser), null = nessuna. */
+    var pointerLock by mutableStateOf<PointerLockTarget?>(null)
+
+    /** Blocco del mouse in vigore (col PC scelto in KDE il mouse va al PC, non alla pagina). */
+    val activeLock: PointerLockTarget?
+        get() = if (acceptsRemote && RemotePointers.current() == null) pointerLock else null
+
+    /** Puntatore remoto attivo (PC con KDE Connect o pagina col mouse bloccato), null = schermo esterno. */
+    private val remote: RemotePointer?
+        get() = if (acceptsRemote) RemotePointers.current() ?: pointerLock else null
+
+    /** Spostamento per il puntatore remoto: la pagina bloccata usa la velocità del trackpad, il PC quella di KDE. */
+    private fun remoteDelta(r: RemotePointer, delta: Offset, userSpeed: Float?): Offset =
+        if (r === pointerLock) delta * (if (userSpeed != null) pointerSpeed * userSpeed else speed)
+        else delta * BASE_POINTER_SPEED * (userSpeed ?: DisplaySettings.kdePointerSpeed)
 
     /** Rotella accumulata per il PC: si manda a scatti, non a ogni movimento del dito. */
     private var remoteScroll = Offset.Zero
@@ -217,7 +240,7 @@ class CursorController(
      */
     fun moveBy(delta: Offset, userSpeed: Float? = null) {
         remote?.let {
-            val d = delta * BASE_POINTER_SPEED * (userSpeed ?: DisplaySettings.kdePointerSpeed)
+            val d = remoteDelta(it, delta, userSpeed)
             it.move(d.x, d.y)
             return
         }
@@ -256,7 +279,7 @@ class CursorController(
 
     fun dragBy(delta: Offset) {
         remote?.let {
-            val d = delta * BASE_POINTER_SPEED * DisplaySettings.kdePointerSpeed
+            val d = remoteDelta(it, delta, null)
             it.move(d.x, d.y)
             return
         }

@@ -752,6 +752,8 @@ class PresentationController(private val context: Context) : PresentationHost, S
         val top = topWindow
         val list = listOfNotNull(top) + windows.asReversed().filter { it !== top }
         if (list.isEmpty()) return
+        // Si cambia finestra: niente tasti rimasti giù nel gioco, il mouse torna libero.
+        releaseHeldKeys()
         closePanels()
         switcherScreen = activeScreen?.key
         switcherWindows = list
@@ -855,8 +857,18 @@ class PresentationController(private val context: Context) : PresentationHost, S
             }
             return true
         }
-        // Esc (tastiera fisica o tastiera PC): esce dallo schermo intero, come sul PC.
+        // Alt+F4: chiude la finestra in primo piano, come su Windows (il browser con tutte le schede).
+        if (code == android.view.KeyEvent.KEYCODE_F4 && event.isAltPressed && !event.isCtrlPressed) {
+            if (down && event.repeatCount == 0) topWindow?.let { close(it) }
+            return true
+        }
+        // Esc (tastiera fisica o tastiera PC): prima sblocca il mouse preso da un gioco, poi esce
+        // dallo schermo intero, come sul PC.
         if (code == android.view.KeyEvent.KEYCODE_ESCAPE) {
+            if (down && event.repeatCount == 0 && PagePointerLock.releaseCurrent()) {
+                escapeUsed = true
+                return true
+            }
             if (down && event.repeatCount == 0 && exitFullscreen()) {
                 escapeUsed = true
                 return true
@@ -884,7 +896,145 @@ class PresentationController(private val context: Context) : PresentationHost, S
         return false
     }
 
+    // ------------------------------------------------------------ Tastiera fisica a pannello chiuso
+
+    /** Tasti fisici tenuti premuti nella pagina: codice → (scheda, ora della pressione). */
+    private val pageKeys = HashMap<Int, Pair<FireTab, Long>>()
+
+    /** Tasti fisici di movimento e pulsanti tenuti premuti nel gioco interno [keyGame]. */
+    private val gameKeys = HashSet<Int>()
+    private val gameButtons = HashMap<Int, GameButton>()
+    private var keyGame: InternalGame? = null
+
+    /**
+     * Tastiera fisica senza pannello tastiera aperto (dopo KDE e le scorciatoie delle finestre):
+     * - gioco interno (Orbita, Tondino): WASD/frecce = movimento, E/Spazio/Invio = A, Q = X
+     *   (in Tondino il menu delle azioni, in Orbita lo scatto), Shift = Y, P = pausa, Esc = indietro;
+     * - browser: il tasto va intero alla pagina, premuto e rilasciato (W tenuta = si cammina), con
+     *   lo stesso canale del pad virtuale, quindi anche senza un campo di testo selezionato.
+     * true = tasto usato.
+     */
+    override fun keyboardKey(event: android.view.KeyEvent): Boolean {
+        if (event.isSystem || android.view.KeyEvent.isGamepadButton(event.keyCode)) return false
+        if (panelsOpenOn(activeScreen?.key) || switcherWindows != null) {
+            releaseHeldKeys()
+            return false
+        }
+        val s = topWindow?.state
+        if (s is InternalGame) {
+            releasePageKeys()
+            return gameKeyboard(s, event)
+        }
+        releaseGameKeys()
+        return pageKey((s as? FireState)?.active?.takeIf { it.editingUrl == null }, event)
+    }
+
+    private fun pageKey(tab: FireTab?, e: android.view.KeyEvent): Boolean {
+        val code = e.keyCode
+        when (e.action) {
+            android.view.KeyEvent.ACTION_UP -> {
+                // Il rilascio va dove il tasto era stato premuto (anche se nel frattempo è cambiato qualcosa).
+                val held = pageKeys.remove(code)
+                val target = held?.first ?: tab ?: return false
+                runCatching { target.session.textInput.onKeyUp(code, e) }
+                return true
+            }
+            android.view.KeyEvent.ACTION_DOWN -> {
+                if (tab == null) {
+                    releasePageKeys()
+                    return false
+                }
+                // Cambiata scheda o finestra: i tasti rimasti giù nella vecchia si rilasciano.
+                if (pageKeys.values.any { it.first !== tab }) releasePageKeys()
+                pageKeys.getOrPut(code) { tab to e.downTime }
+                runCatching { tab.session.textInput.onKeyDown(code, e) }
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun releasePageKeys() {
+        if (pageKeys.isEmpty()) return
+        val now = android.os.SystemClock.uptimeMillis()
+        val all = pageKeys.toList()
+        pageKeys.clear()
+        for ((code, held) in all) {
+            val up = android.view.KeyEvent(held.second, now, android.view.KeyEvent.ACTION_UP, code, 0)
+            runCatching { held.first.session.textInput.onKeyUp(code, up) }
+        }
+    }
+
+    private fun gameKeyboard(g: InternalGame, e: android.view.KeyEvent): Boolean {
+        if (g !== keyGame) {
+            releaseGameKeys()
+            keyGame = g
+        }
+        // Le combinazioni (Ctrl/Alt/Win + tasto) non sono comandi del gioco.
+        if (e.isCtrlPressed || e.isAltPressed || e.isMetaPressed) return false
+        val code = e.keyCode
+        val down = e.action == android.view.KeyEvent.ACTION_DOWN
+        val up = e.action == android.view.KeyEvent.ACTION_UP
+        val first = down && e.repeatCount == 0
+        if (code in GAME_UP + GAME_DOWN + GAME_LEFT + GAME_RIGHT) {
+            if (down) gameKeys.add(code) else if (up) gameKeys.remove(code)
+            applyGameKeys(g)
+            return true
+        }
+        val button = when (code) {
+            android.view.KeyEvent.KEYCODE_E, android.view.KeyEvent.KEYCODE_SPACE,
+            android.view.KeyEvent.KEYCODE_ENTER, android.view.KeyEvent.KEYCODE_NUMPAD_ENTER -> GameButton.A
+            android.view.KeyEvent.KEYCODE_Q -> GameButton.X
+            android.view.KeyEvent.KEYCODE_SHIFT_LEFT, android.view.KeyEvent.KEYCODE_SHIFT_RIGHT -> GameButton.Y
+            else -> null
+        }
+        if (button != null) {
+            // Solo pressione (non le ripetizioni automatiche) e rilascio, come i pulsanti del controller.
+            if (first) {
+                gameButtons[code] = button
+                g.onButton(button, true)
+            } else if (up) {
+                gameButtons.remove(code)?.let { g.onButton(it, false) }
+            }
+            return true
+        }
+        when (code) {
+            android.view.KeyEvent.KEYCODE_P -> if (first) g.togglePause()
+            // Esc: come B del controller (chiude il menu, mette in pausa), ma non riduce la finestra.
+            android.view.KeyEvent.KEYCODE_ESCAPE -> if (first) g.handleBack()
+            else -> return false
+        }
+        return true
+    }
+
+    private fun applyGameKeys(g: InternalGame) {
+        g.keyUp = gameKeys.any { it in GAME_UP }
+        g.keyDown = gameKeys.any { it in GAME_DOWN }
+        g.keyLeft = gameKeys.any { it in GAME_LEFT }
+        g.keyRight = gameKeys.any { it in GAME_RIGHT }
+    }
+
+    private fun releaseGameKeys() {
+        val g = keyGame ?: return
+        keyGame = null
+        if (gameKeys.isNotEmpty()) {
+            gameKeys.clear()
+            applyGameKeys(g)
+        }
+        val buttons = gameButtons.values.toList()
+        gameButtons.clear()
+        buttons.forEach { g.onButton(it, false) }
+    }
+
+    /** Rilascia tutto quello che la tastiera fisica teneva premuto e sblocca il mouse. */
+    override fun releaseHeldKeys() {
+        releasePageKeys()
+        releaseGameKeys()
+        PagePointerLock.releaseCurrent()
+    }
+
     fun close(w: InternalWindow) {
+        releaseHeldKeys()
         windows.remove(w)
         // FireBrowser: ricordiamo le schede (per riaprirlo uguale) e chiudiamo le sessioni Gecko.
         (w.state as? FireState)?.let { fs ->
@@ -896,6 +1046,7 @@ class PresentationController(private val context: Context) : PresentationHost, S
     }
 
     fun minimize(w: InternalWindow) {
+        releaseHeldKeys()
         w.minimized = true
         stateChanged()
     }
@@ -1461,5 +1612,11 @@ class PresentationController(private val context: Context) : PresentationHost, S
         const val TRANSFER_DELAY_MS = 80L
         /** Monitor scollegato: tempo per chiudere la sua plancia prima di mostrare le finestre altrove. */
         const val DETACH_DELAY_MS = 150L
+
+        /** Tasti di movimento dei giochi interni dalla tastiera fisica: WASD e frecce. */
+        val GAME_UP = setOf(android.view.KeyEvent.KEYCODE_W, android.view.KeyEvent.KEYCODE_DPAD_UP)
+        val GAME_DOWN = setOf(android.view.KeyEvent.KEYCODE_S, android.view.KeyEvent.KEYCODE_DPAD_DOWN)
+        val GAME_LEFT = setOf(android.view.KeyEvent.KEYCODE_A, android.view.KeyEvent.KEYCODE_DPAD_LEFT)
+        val GAME_RIGHT = setOf(android.view.KeyEvent.KEYCODE_D, android.view.KeyEvent.KEYCODE_DPAD_RIGHT)
     }
 }

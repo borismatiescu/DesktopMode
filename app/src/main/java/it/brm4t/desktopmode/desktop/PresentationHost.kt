@@ -98,6 +98,15 @@ interface PresentationHost {
     /** Tastiera fisica: Alt+Tab e Win + frecce per le finestre. true = tasto usato. */
     fun windowKey(event: KeyEvent): Boolean = false
 
+    /**
+     * Tastiera fisica a pannello tastiera chiuso, dopo [windowKey]: alla pagina del browser (giochi web,
+     * tasti tenuti premuti) o ai giochi interni (WASD, E, Q…). true = tasto usato.
+     */
+    fun keyboardKey(event: KeyEvent): Boolean = false
+
+    /** Rilascia i tasti fisici rimasti premuti nella pagina o nel gioco e sblocca il mouse. */
+    fun releaseHeldKeys() {}
+
     // --- Due monitor (desktop esteso) ---
 
     /** Monitor con la plancia (1 = come sempre). */

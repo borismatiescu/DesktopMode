@@ -226,6 +226,8 @@ fun CursorOverlay(cursor: CursorController) {
     var origin by remember { mutableStateOf(Offset.Zero) }
     // Il Canvas non intercetta input: gli eventi passano alla UI sottostante.
     Canvas(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionOnScreen() }) {
+        // Mouse bloccato da un gioco del browser: come sul PC, la freccia sparisce.
+        if (cursor.activeLock != null) return@Canvas
         val unit = 1.4.dp.toPx() * size
         val p = cursor.position - origin
         translate(p.x, p.y) {
