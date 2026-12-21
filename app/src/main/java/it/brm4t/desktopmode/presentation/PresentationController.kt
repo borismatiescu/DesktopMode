@@ -115,7 +115,13 @@ class PresentationController(private val context: Context) : PresentationHost, S
 
     private val handler = Handler(Looper.getMainLooper())
 
+    /** true se il display [id] è ancora collegato. */
+    private fun displayExists(id: Int): Boolean =
+        context.getSystemService(android.hardware.display.DisplayManager::class.java)?.getDisplay(id) != null
+
     fun attachScreen(key: String, displayId: Int, size: IntSize) {
+        // Lo stesso display con un'altra chiave (es. uniqueId arrivato dopo): resta una voce sola.
+        screens.removeAll { it.key != key && it.displayId == displayId }
         val s = screens.firstOrNull { it.key == key }
         if (s == null) {
             screens.add(DesktopScreen(key, displayId, size))
@@ -568,6 +574,14 @@ class PresentationController(private val context: Context) : PresentationHost, S
             second.displayId -> first.takeIf { side == ScreenLayout.secondSide.opposite }
             else -> null
         } ?: return null
+        // Un monitor rimasto in elenco ma non più collegato (o lo stesso display due volte): il cursore
+        // "passava" su di lui e ricompariva sul bordo opposto dello stesso monitor. Lo togliamo.
+        if (target.displayId == displayId || !displayExists(target.displayId)) {
+            android.util.Log.d("FDC-Edge", "schermo fantasma tolto: ${target.key} id=${target.displayId} (da $displayId)")
+            screens.remove(target)
+            return null
+        }
+        android.util.Log.d("FDC-Edge", "passaggio $displayId -> ${target.displayId} ($side), schermi=${screens.map { it.key to it.displayId }}")
         return target.displayId to target.size
     }
 
@@ -811,7 +825,8 @@ class PresentationController(private val context: Context) : PresentationHost, S
 
     /**
      * Tastiera fisica: Alt+Tab (o Alt+\`) = selettore finestre, Win + frecce (o Ctrl + Alt + frecce)
-     * = aggancio, Esc = esce dallo schermo intero, Win da solo = menu Start. true = tasto usato (non va oltre).
+     * = aggancio, Esc = sblocca il mouse preso da un gioco, Ctrl+Esc = menu Start ed esce dallo schermo intero,
+     * Alt+F4 = chiude la finestra, Win da solo = menu Start. true = tasto usato (non va oltre).
      */
     override fun windowKey(event: android.view.KeyEvent): Boolean {
         val code = event.keyCode
@@ -850,9 +865,12 @@ class PresentationController(private val context: Context) : PresentationHost, S
         }
         // Ctrl+Esc: menu Start, come su Windows. Serve per la tastiera fisica: Win premuto da solo
         // Android se lo tiene (scorciatoie di sistema) e non arriva mai alle app.
+        // Esce anche dallo schermo intero (Esc da solo resta alla pagina: molti giochi lo usano).
         if (code == android.view.KeyEvent.KEYCODE_ESCAPE && event.isCtrlPressed) {
             if (down && event.repeatCount == 0) {
                 cancelSwitcher()
+                releaseHeldKeys()
+                exitFullscreen()
                 toggleWindows()
             }
             return true
@@ -862,14 +880,11 @@ class PresentationController(private val context: Context) : PresentationHost, S
             if (down && event.repeatCount == 0) topWindow?.let { close(it) }
             return true
         }
-        // Esc (tastiera fisica o tastiera PC): prima sblocca il mouse preso da un gioco, poi esce
-        // dallo schermo intero, come sul PC.
+        // Esc (tastiera fisica o tastiera PC): sblocca il mouse preso da un gioco, come nei browser del PC
+        // (il gioco lo sa da pointerlockchange). Lo schermo intero NON lo tocca: Esc serve ai giochi,
+        // per uscire c'è Ctrl+Esc.
         if (code == android.view.KeyEvent.KEYCODE_ESCAPE) {
             if (down && event.repeatCount == 0 && PagePointerLock.releaseCurrent()) {
-                escapeUsed = true
-                return true
-            }
-            if (down && event.repeatCount == 0 && exitFullscreen()) {
                 escapeUsed = true
                 return true
             }
