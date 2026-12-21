@@ -846,6 +846,15 @@ class PresentationController(private val context: Context) : PresentationHost, S
             }
             return true
         }
+        // Ctrl+Esc: menu Start, come su Windows. Serve per la tastiera fisica: Win premuto da solo
+        // Android se lo tiene (scorciatoie di sistema) e non arriva mai alle app.
+        if (code == android.view.KeyEvent.KEYCODE_ESCAPE && event.isCtrlPressed) {
+            if (down && event.repeatCount == 0) {
+                cancelSwitcher()
+                toggleWindows()
+            }
+            return true
+        }
         // Esc (tastiera fisica o tastiera PC): esce dallo schermo intero, come sul PC.
         if (code == android.view.KeyEvent.KEYCODE_ESCAPE) {
             if (down && event.repeatCount == 0 && exitFullscreen()) {

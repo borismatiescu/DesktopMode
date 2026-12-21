@@ -630,6 +630,11 @@ object KdeConnect {
         }
         metaAlone = false
         if (modifier) return true
+        // Ctrl+Esc: menu del PC (Win). Il Win fisico premuto da solo Android non lo passa alle app.
+        if (code == KeyEvent.KEYCODE_ESCAPE && e.isCtrlPressed && !e.isAltPressed && !e.isShiftPressed) {
+            if (e.repeatCount == 0) home()
+            return true
+        }
         val ctrl = e.isCtrlPressed
         // AltGr (Alt destro) sulle tastiere italiane fa @ # €: è un carattere, non una combinazione con Alt.
         val altGr = e.metaState and KeyEvent.META_ALT_RIGHT_ON != 0 && e.metaState and KeyEvent.META_ALT_LEFT_ON == 0
