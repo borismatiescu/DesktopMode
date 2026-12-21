@@ -585,7 +585,16 @@ class MainActivity : ComponentActivity() {
     private fun applyLandscapeChoice() {
         // Con un pad a tutto schermo aperto vale il suo orizzontale (prima un cambio del monitor
         // rimetteva l'orientamento delle impostazioni e il pad tornava in verticale).
-        val want = DesktopSession.wantedOrientation
+        var want = DesktopSession.wantedOrientation
+        // Cast di Google (Nest): il display trasmesso segue la rotazione del telefono, e un desktop
+        // in verticale sul televisore non serve a niente. Se l'utente non ha scelto un orientamento,
+        // il telefono va in orizzontale (sul televisore restano le bande del formato del telefono).
+        if (want == ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED &&
+            displayManager.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
+                .any { d -> it.brm4t.desktopmode.desktop.CastViewport.isGoogleCast(d) }
+        ) {
+            want = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
         if (requestedOrientation != want) requestedOrientation = want
     }
 

@@ -27,8 +27,13 @@ object CastViewport {
     /** Dimensioni lette con Shizuku, per display (uniqueId + dimensione dichiarata). */
     private val measured = ConcurrentHashMap<String, IntSize>()
 
+    /**
+     * L'uniqueId passa da un'API nascosta che può essere bloccata: ripieghiamo sul nome che i
+     * Play Services danno al display ("Cast Receiver", non tradotto).
+     */
     fun isGoogleCast(display: Display): Boolean =
-        ScreenLayout.uniqueId(display)?.startsWith("virtual:com.google.android.gms") == true
+        ScreenLayout.uniqueId(display)?.startsWith("virtual:com.google.android.gms") == true ||
+            display.name == "Cast Receiver"
 
     fun realSize(display: Display): IntSize {
         val p = Point()
