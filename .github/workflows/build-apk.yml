@@ -85,17 +85,25 @@ jobs:
           path: app/build/outputs/apk/${{ env.BUILD_TYPE }}/*.apk
           if-no-files-found: error
 
-      # Solo per la release firmata compilata su bench: Release "Build N" con l'APK, scaricabile
-      # con un tocco da github.com/<repo>/releases (dal telefono, senza zip).
+      # Release firmata compilata su main o su un branch di Claude mobile (claude…): Release
+      # "Build N" con l'APK, scaricabile con un tocco da github.com/<repo>/releases (dal telefono,
+      # senza zip). N = versionCode dell'APK (100 + numero di commit, vedi app/build.gradle.kts):
+      # lo stesso numero che l'app mostra in Impostazioni.
       - name: Pubblica la Release
-        if: env.BUILD_TYPE == 'release' && github.ref == 'refs/heads/claude_mobile_brench'
+        if: env.BUILD_TYPE == 'release' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/claude'))
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          N=$((100 + $(git rev-list --count HEAD)))
           APK=$(ls app/build/outputs/apk/release/*.apk | head -n 1)
-          cp "$APK" "DesktopMode-build-${{ github.run_number }}.apk"
-          gh release create "build-${{ github.run_number }}" "DesktopMode-build-${{ github.run_number }}.apk" \
+          cp "$APK" "DesktopMode-build-$N.apk"
+          # Stesso commit già pubblicato (es. stesso push su due branch): niente doppione.
+          if gh release view "build-$N" >/dev/null 2>&1; then
+            echo "Release build-$N già presente."
+            exit 0
+          fi
+          gh release create "build-$N" "DesktopMode-build-$N.apk" \
             --target "${{ github.sha }}" \
-            --title "Build ${{ github.run_number }}" \
-            --notes "APK release firmato, commit ${GITHUB_SHA::7}" \
+            --title "Build $N" \
+            --notes "APK release firmato, commit ${GITHUB_SHA::7} (${GITHUB_REF_NAME})" \
             --prerelease
