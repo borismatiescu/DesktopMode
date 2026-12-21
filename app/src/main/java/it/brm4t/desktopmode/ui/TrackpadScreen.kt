@@ -1,5 +1,6 @@
 package it.brm4t.desktopmode.ui
 
+import it.brm4t.desktopmode.kde.KdeConnect
 import android.os.SystemClock
 import android.widget.Toast
 import androidx.compose.foundation.Image
@@ -117,8 +118,7 @@ fun TrackpadScreen(
     onModeChange: (CastMode) -> Unit,
     /** Non null in modalità Presentazione: i pulsanti agiscono sulla plancia. */
     presentation: PresentationHost?,
-    landscapeLocked: Boolean,
-    onToggleLandscape: () -> Unit,
+    onOrientationChanged: () -> Unit,
     /** Schermo nero bloccato (lucchetto): la MainActivity abbassa la luminosità al minimo. */
     onScreenLockChanged: (Boolean) -> Unit = {},
 ) {
@@ -140,6 +140,8 @@ fun TrackpadScreen(
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
     val hostView = androidx.compose.ui.platform.LocalView.current
+    /** Opzione KDE scelta nel selettore: trackpad, tastiera e tasti in basso vanno al PC. */
+    val kdeActive = KdeConnect.inputActive
 
     // Gioco in primo piano sulla TV: al posto del touchpad i comandi di gioco (finché non si sceglie il touchpad).
     val activeGame = (presentation as? PresentationController)?.activeGame
@@ -305,8 +307,7 @@ fun TrackpadScreen(
                 ModeRow(
                     mode = mode,
                     appsUnavailable = appsUnavailable,
-                    landscapeLocked = landscapeLocked,
-                    onToggleLandscape = onToggleLandscape,
+                    onOrientationChanged = onOrientationChanged,
                     onModeChange = {
                         if (keyboardTarget != null) closeKeyboard()
                         openWindows = null
@@ -317,6 +318,7 @@ fun TrackpadScreen(
                         if (keyboardTarget != null) closeKeyboard()
                         onMirroring()
                     },
+                    showKde = true,
                 )
             }
             val extras: @Composable () -> Unit = {
@@ -374,7 +376,10 @@ fun TrackpadScreen(
                                     cursor,
                                     // Tre dita: ↑ finestre/menu app, ↓ Home, ← Indietro, → altro monitor.
                                     onThreeFingerSwipe = { dir ->
-                                        when (dir) {
+                                        // PC collegato con KDE e scelto: i gesti vanno al PC.
+                                        val toPc = KdeConnect.inputActive
+                                        if (toPc) kdeSwipe(dir)
+                                        if (!toPc) when (dir) {
                                             ThreeFingerSwipe.UP -> if (presentation != null) {
                                                 presentation.toggleWindows()
                                             } else {
@@ -410,7 +415,7 @@ fun TrackpadScreen(
             val nav: @Composable (Boolean) -> Unit = { vertical ->
                 NavigationBar(
                     vertical = vertical,
-                    enabled = control != null || presentation != null,
+                    enabled = control != null || presentation != null || kdeActive,
                     onLock = {
                         if (keyboardTarget != null) closeKeyboard()
                         openWindows = null
@@ -421,6 +426,8 @@ fun TrackpadScreen(
                     onKeyboard = {
                         when {
                             pcKeyboardOpen -> closeKeyboard()
+                            // PC collegato con KDE: sempre la tastiera PC, i tasti vanno al PC.
+                            kdeActive -> openPcKeyboard(null)
                             // Tastiera PC: si apre anche senza un campo (i tasti vanno alla finestra).
                             DesktopSession.pcKeyboard ->
                                 openPcKeyboard(presentation?.pcKeyboardTarget() ?: control?.focusedTextField())
@@ -432,14 +439,18 @@ fun TrackpadScreen(
                             else -> openKeyboard()
                         }
                     },
-                    onBack = { presentation?.back() ?: control?.back() },
-                    onHome = { presentation?.home() ?: control?.home() },
+                    onBack = { if (kdeActive) KdeConnect.back() else presentation?.back() ?: control?.back() },
+                    onHome = { if (kdeActive) KdeConnect.home() else presentation?.home() ?: control?.home() },
                     onWindows = {
-                        closeKeyboard()
-                        if (presentation != null) {
-                            presentation.toggleWindows()
+                        if (kdeActive) {
+                            KdeConnect.windows()
                         } else {
-                            openWindows = if (openWindows == null) control?.openWindows().orEmpty() else null
+                            closeKeyboard()
+                            if (presentation != null) {
+                                presentation.toggleWindows()
+                            } else {
+                                openWindows = if (openWindows == null) control?.openWindows().orEmpty() else null
+                            }
                         }
                     },
                     // 🎮: gioco già attivo = torna ai suoi comandi; sito nel browser = modalità gioco col
@@ -507,9 +518,26 @@ fun TrackpadScreen(
                         Modifier.fillMaxWidth().heightIn(max = 170.dp).verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) { extras() }
-                    center(Modifier.weight(1f).fillMaxWidth())
-                    // Sotto il touchpad, come su un portatile.
-                    if (pcKeyboardOpen) pcKeyboard(32.dp)
+                    if (pcKeyboardOpen && PcKeyboardPrefs.sideLeft) {
+                        // Tastiera alta a sinistra (impostazioni della tastiera), touchpad a destra.
+                        Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SideKeyboardBox(Modifier.fillMaxWidth(0.55f).fillMaxHeight()) { keyHeight ->
+                                PcKeyboard(
+                                    target = keyboardTarget,
+                                    presentation = presentation,
+                                    keyHeight = keyHeight,
+                                    onTargetDone = ::detachTarget,
+                                    onSwitchToSystem = { keyboardChooser = true },
+                                    onClose = ::closeKeyboard,
+                                )
+                            }
+                            center(Modifier.weight(1f).fillMaxHeight())
+                        }
+                    } else {
+                        center(Modifier.weight(1f).fillMaxWidth())
+                        // Sotto il touchpad, come su un portatile.
+                        if (pcKeyboardOpen) pcKeyboard(32.dp)
+                    }
                 }
             } else {
                 Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -675,6 +703,15 @@ private fun UnlockSlider(onUnlock: () -> Unit) {
  */
 @Composable
 internal fun MediaKeysBar(onAction: (MediaAction) -> Unit, dim: Boolean) {
+    // Sopra i tasti: titolo e barra di avanzamento del brano/video in corso (se c'è).
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        MediaProgress(dim)
+        MediaKeysRow(onAction, dim)
+    }
+}
+
+@Composable
+private fun MediaKeysRow(onAction: (MediaAction) -> Unit, dim: Boolean) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val bg = if (dim) Color(0xFF0E0F12) else Color(0xFF1C1E24)
     val fg = if (dim) Color(0xFF6A6E78) else Color(0xFFD5D8DE)
@@ -718,7 +755,7 @@ internal fun MediaKeysBar(onAction: (MediaAction) -> Unit, dim: Boolean) {
 }
 
 /**
- * Selettore a tre icone + pulsante per bloccare il telefono in orizzontale:
+ * Selettore a tre icone + pulsante ⚙ delle impostazioni (orientamento, schermo simulato, joystick):
  * App esterne (app Android sul monitor) / App interne (la nostra plancia) / terzo pulsante:
  * mirroring con un monitor collegato, "Lancia su telefono" senza niente collegato ([thirdIsPhone]).
  */
@@ -726,18 +763,26 @@ internal fun MediaKeysBar(onAction: (MediaAction) -> Unit, dim: Boolean) {
 internal fun ModeRow(
     mode: CastMode,
     appsUnavailable: Boolean,
-    landscapeLocked: Boolean,
-    onToggleLandscape: () -> Unit,
+    onOrientationChanged: () -> Unit,
     onModeChange: (CastMode) -> Unit,
     thirdIsPhone: Boolean,
     onThird: () -> Unit,
     /** false dove la pallina "Simula" c'è già (accanto a Trasmetti). */
     showSimulate: Boolean = true,
+    /** Quarta opzione KDE (trackpad e tastiera al PC collegato con KDE Connect). */
+    showKde: Boolean = false,
+    /** Tasti messi nella stessa riga, prima del selettore (es. Trasmetti e Simula nella pagina iniziale). */
+    leading: @Composable () -> Unit = {},
 ) {
+    val kdeSelected = showKde && KdeConnect.inputActive
+    val openKde = rememberKdeOpener()
     // Schermo simulato acceso: qui la pallina per spegnerlo (la pagina con Trasmetti non si vede più).
     val simulating = showSimulate && it.brm4t.desktopmode.desktop.SimulatedDisplay.rememberIsOn()
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            // Simula sempre a sinistra (qui solo quando lo schermo simulato è acceso, per spegnerlo).
+            if (simulating) SimulateBall(size = 40.dp)
+            leading()
             Row(
                 Modifier
                     .weight(1f)
@@ -746,11 +791,27 @@ internal fun ModeRow(
                     .background(Color(0xFF1C1E24))
                     .padding(3.dp),
             ) {
-                ModeOption(R.drawable.ic_mode_external, "App esterne", selected = mode == CastMode.APPS, Modifier.weight(1f)) {
+                ModeOption(R.drawable.ic_mode_external, "App esterne", selected = mode == CastMode.APPS && !kdeSelected, Modifier.weight(1f)) {
+                    KdeConnect.useForInput = false
                     onModeChange(CastMode.APPS)
                 }
-                ModeOption(R.drawable.ic_mode_internal, "App interne", selected = mode == CastMode.PRESENTATION, Modifier.weight(1f)) {
+                ModeOption(R.drawable.ic_mode_internal, "App interne", selected = mode == CastMode.PRESENTATION && !kdeSelected, Modifier.weight(1f)) {
+                    KdeConnect.useForInput = false
                     onModeChange(CastMode.PRESENTATION)
+                }
+                if (showKde) {
+                    // PC collegato: trackpad e tastiera vanno a lui; altrimenti si cercano i PC.
+                    ModeOption(R.drawable.ic_mode_kde, "KDE Connect", selected = kdeSelected, Modifier.weight(1f)) {
+                        if (KdeConnect.connected != null) {
+                            if (kdeSelected) {
+                                openKde()
+                            } else {
+                                KdeConnect.useForInput = true
+                            }
+                        } else {
+                            openKde()
+                        }
+                    }
                 }
                 if (thirdIsPhone) {
                     ModeOption(R.drawable.ic_mode_phone, "Lancia su telefono", selected = false, Modifier.weight(1f), onClick = onThird)
@@ -758,18 +819,19 @@ internal fun ModeRow(
                     ModeOption(R.drawable.ic_mode_mirror, "Torna al mirroring", selected = false, Modifier.weight(1f), onClick = onThird)
                 }
             }
-            // Blocca/sblocca l'orientamento orizzontale.
+            // Impostazioni: orientamento, schermo simulato, joystick sopra le app.
+            var settingsOpen by remember { mutableStateOf(false) }
             Box(
                 Modifier
                     .size(40.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(if (landscapeLocked) Color(0xFF3D7BE0) else Color(0xFF1C1E24))
-                    .clickable(onClick = onToggleLandscape),
+                    .background(Color(0xFF1C1E24))
+                    .clickable { settingsOpen = true },
                 contentAlignment = Alignment.Center,
             ) {
-                Text("↻", color = Color.White, fontSize = 18.sp)
+                Text("⚙", color = Color.White, fontSize = 18.sp)
             }
-            if (simulating) SimulateBall(size = 40.dp)
+            if (settingsOpen) PhoneSettingsDialog(onOrientationChanged = onOrientationChanged, onDismiss = { settingsOpen = false })
         }
         if (appsUnavailable) {
             Text("Questo schermo non accetta app esterne: uso Internal Apps.", color = Color(0xFF8A8F99), fontSize = 12.sp)
@@ -778,7 +840,7 @@ internal fun ModeRow(
 }
 
 /**
- * Pallina "Simula": schermo simulato di Android (Opzioni sviluppatore → Simula display secondari),
+ * Tasto "Simula": schermo simulato di Android (Opzioni sviluppatore → Simula display secondari),
  * per provare il desktop senza TV. Tocco = acceso/spento (con l'ultima scelta, di serie 1080p);
  * pressione lunga = menu con risoluzioni, schermo protetto e due schermi. Azzurra = accesa.
  */
@@ -794,7 +856,7 @@ internal fun SimulateBall(size: androidx.compose.ui.unit.Dp) {
         Box(
             Modifier
                 .size(size)
-                .clip(CircleShape)
+                .clip(RoundedCornerShape(12.dp))
                 .background(if (on) Color(0xFF3D7BE0) else Color(0xFF1C1E24))
                 .combinedClickable(
                     onClick = { scope.launch { sim.toggle(context) } },
@@ -802,7 +864,13 @@ internal fun SimulateBall(size: androidx.compose.ui.unit.Dp) {
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            Text("Simula", color = if (on) Color.White else Color(0xFFD5D8DE), fontSize = 10.sp, maxLines = 1)
+            // Icona "schermo da sviluppatore" (Simula display secondari è nelle Opzioni sviluppatore).
+            Icon(
+                painterResource(R.drawable.ic_simulate),
+                contentDescription = "Simula schermo",
+                tint = if (on) Color.White else Color(0xFFD5D8DE),
+                modifier = Modifier.size(20.dp),
+            )
         }
         androidx.compose.material3.DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
             sim.presets.forEach { preset ->

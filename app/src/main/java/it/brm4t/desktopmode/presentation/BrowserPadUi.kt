@@ -220,8 +220,7 @@ internal fun LandscapeFullscreenEffect() {
         insets?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         insets?.hide(WindowInsetsCompat.Type.systemBars())
         onDispose {
-            activity?.requestedOrientation = if (DesktopSession.landscapeLock) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            else previous ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            activity?.requestedOrientation = previous ?: DesktopSession.orientation
             insets?.show(WindowInsetsCompat.Type.systemBars())
         }
     }

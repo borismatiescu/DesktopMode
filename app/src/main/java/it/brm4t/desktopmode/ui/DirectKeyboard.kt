@@ -257,8 +257,45 @@ internal class DirectInputView(context: Context) : View(context) {
     /** Testo della tastiera PC (lettere accentate comprese): nel campo come dalla tastiera di Android. */
     fun virtualText(s: String): Boolean {
         val ic = connection ?: return false
-        if (target == null) return false
+        val t = target ?: return false
+        if (t.fullEditor) {
+            // Scriviamo noi nella copia del testo, al cursore (o al posto della selezione).
+            // Niente commitText: se una tastiera di Android rimasta collegata ha segnato la
+            // parola come "in composizione", commitText la sostituirebbe tutta ("abc" → "c").
+            BaseInputConnection.removeComposingSpans(buffer)
+            val start = selStart().coerceAtMost(buffer.length)
+            val end = selEnd().coerceAtMost(buffer.length)
+            buffer.replace(start, end, s)
+            Selection.setSelection(buffer, start + s.length)
+            sync()
+            return true
+        }
         ic.commitText(s, 1)
+        return true
+    }
+
+    /**
+     * Testo prima del cursore per i suggerimenti di parole (al massimo [max] caratteri).
+     * null se il campo non ci dà il suo testo (pagine web): allora la tastiera ricorda da sé
+     * le lettere scritte. Con una selezione: testo vuoto (niente parola in corso).
+     */
+    fun textBeforeCursor(max: Int = 64): String? {
+        val t = target ?: return null
+        if (!t.fullEditor) return null
+        val start = selStart()
+        if (start != selEnd()) return ""
+        return buffer.substring(maxOf(0, start - max), start.coerceAtMost(buffer.length))
+    }
+
+    /** Suggerimento scelto: cancella [count] caratteri prima del cursore e scrive [text]. */
+    fun replaceBeforeCursor(count: Int, text: String): Boolean {
+        val ic = connection ?: return false
+        if (target == null) return false
+        ic.beginBatchEdit()
+        if (target?.fullEditor == true) BaseInputConnection.removeComposingSpans(buffer)
+        if (count > 0) ic.deleteSurroundingText(count, 0)
+        ic.commitText(text, 1)
+        ic.endBatchEdit()
         return true
     }
 
@@ -469,6 +506,9 @@ internal class DirectInputView(context: Context) : View(context) {
         val start = Selection.getSelectionStart(buffer).coerceAtLeast(0)
         val end = Selection.getSelectionEnd(buffer).coerceAtLeast(0)
         t.setSelection(minOf(start, end), maxOf(start, end))
+        // Tastiera PC: la tastiera di Android non c'entra, non la avvisiamo (altrimenti potrebbe
+        // rimettere la parola "in composizione" e farla sostituire alla lettera successiva).
+        if (!systemIme) return
         imm.updateSelection(
             this, start, end,
             BaseInputConnection.getComposingSpanStart(buffer),
@@ -605,8 +645,9 @@ internal class DirectInputView(context: Context) : View(context) {
         override fun setComposingText(text: CharSequence, newCursorPosition: Int) =
             super.setComposingText(text, newCursorPosition).also { sync() }
 
+        // Con la tastiera PC nessuno deve segnare parole "in composizione" (vedi virtualText).
         override fun setComposingRegion(start: Int, end: Int) =
-            super.setComposingRegion(start, end).also { sync() }
+            if (!systemIme) true else super.setComposingRegion(start, end).also { sync() }
 
         override fun finishComposingText() = super.finishComposingText().also { sync() }
 

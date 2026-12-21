@@ -183,8 +183,9 @@ class DesktopNotificationListener : NotificationListenerService() {
     private fun updateControllers(list: List<MediaController>) {
         callbacks.forEach { (c, cb) -> c.unregisterCallback(cb) }
         callbacks.clear()
-        controllers = list
-        list.forEach { c ->
+        // La nostra sessione (notifica multimediale di PC/browser/Lettore) non è "musica del telefono".
+        controllers = list.filter { it.packageName != packageName }
+        controllers.forEach { c ->
             val cb = object : MediaController.Callback() {
                 override fun onPlaybackStateChanged(state: PlaybackState?) = refreshNowPlaying()
                 override fun onMetadataChanged(metadata: MediaMetadata?) = refreshNowPlaying()

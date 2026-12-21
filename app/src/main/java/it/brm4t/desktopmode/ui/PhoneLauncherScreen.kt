@@ -49,6 +49,7 @@ import androidx.compose.ui.platform.LocalContext
 import it.brm4t.desktopmode.data.AppInfo
 import it.brm4t.desktopmode.desktop.CastMode
 import it.brm4t.desktopmode.desktop.MediaKeys
+import it.brm4t.desktopmode.kde.KdeConnect
 
 private val HomeBorder = Color(0xFF2E3138)
 
@@ -75,8 +76,7 @@ fun PhoneLauncherScreen(
     /** Modalità scelta per la prossima connessione (External / Internal Apps). */
     mode: CastMode,
     onModeChange: (CastMode) -> Unit,
-    landscapeLocked: Boolean,
-    onToggleLandscape: () -> Unit,
+    onOrientationChanged: () -> Unit,
 ) {
     var showApps by rememberSaveable { mutableStateOf(false) }
     if (mirroringDisplayName == null && !showApps) {
@@ -86,8 +86,7 @@ fun PhoneLauncherScreen(
             onShowApps = { showApps = true },
             mode = mode,
             onModeChange = onModeChange,
-            landscapeLocked = landscapeLocked,
-            onToggleLandscape = onToggleLandscape,
+            onOrientationChanged = onOrientationChanged,
         )
         return
     }
@@ -164,6 +163,26 @@ fun PhoneLauncherScreen(
     }
 }
 
+/** Pulsante piccolo con icona (riga dei comandi in orizzontale). */
+@Composable
+private fun HomeIcon(icon: Int, label: String, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(40.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFF1C1E24))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        androidx.compose.material3.Icon(
+            androidx.compose.ui.res.painterResource(icon),
+            contentDescription = label,
+            tint = Color(0xFFD5D8DE),
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
 /**
  * Pagina iniziale senza TV: stessa impostazione della pagina del touchpad (sfondo nero, riquadro grande,
  * selettore External/Internal Apps con ↻, tasti multimediali ♪, barra in basso), con sopra i due modi
@@ -177,11 +196,15 @@ private fun HomeTouchpad(
     onShowApps: () -> Unit,
     mode: CastMode,
     onModeChange: (CastMode) -> Unit,
-    landscapeLocked: Boolean,
-    onToggleLandscape: () -> Unit,
+    onOrientationChanged: () -> Unit,
 ) {
     val context = LocalContext.current
     var mediaKeysOpen by rememberSaveable { mutableStateOf(false) }
+    // PC collegato con KDE Connect: il riquadro diventa il suo touchpad e la barra in basso si accende.
+    val kdePc = KdeConnect.connected
+    var pcKeyboardOpen by rememberSaveable { mutableStateOf(false) }
+    if (kdePc == null) pcKeyboardOpen = false
+    val hostView = androidx.compose.ui.platform.LocalView.current
     Column(
         Modifier
             .fillMaxSize()
@@ -193,34 +216,49 @@ private fun HomeTouchpad(
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val landscape = maxWidth > maxHeight
             val header: @Composable () -> Unit = {
-                Text("Nessun dispositivo collegato", color = Color(0xFFB0B4BC), fontSize = 14.sp)
-            }
-            val start: @Composable () -> Unit = {
-                // "Lancia su telefono" è il terzo pulsante del selettore qui sotto.
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = onCast, modifier = Modifier.weight(1f).height(48.dp)) { Text("Trasmetti") }
-                    // Schermo simulato (1080p) per provare il desktop senza TV.
-                    SimulateBall(size = 44.dp)
+                if (kdePc != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "Collegato a: ${kdePc.name} (KDE Connect)",
+                            color = Color(0xFFB0B4BC),
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        androidx.compose.material3.IconButton(onClick = KdeConnect::disconnect) {
+                            androidx.compose.material3.Icon(
+                                androidx.compose.ui.res.painterResource(it.brm4t.desktopmode.R.drawable.ic_exit),
+                                contentDescription = "Scollega il PC",
+                                tint = Color(0xFFFF8A80),
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                    }
+                } else {
+                    Text("Nessun dispositivo collegato", color = Color(0xFFB0B4BC), fontSize = 14.sp)
                 }
             }
-            // Modalità per la prossima connessione e blocco in orizzontale: funzionano già senza TV.
+            // Una sola riga: Trasmetti, Simula (schermo simulato per provare il desktop senza TV),
+            // selettore App esterne / App interne / KDE Connect / Lancia su telefono e ⚙.
             val modeRow: @Composable () -> Unit = {
                 ModeRow(
                     mode = mode,
                     appsUnavailable = false,
-                    landscapeLocked = landscapeLocked,
-                    onToggleLandscape = onToggleLandscape,
+                    onOrientationChanged = onOrientationChanged,
                     onModeChange = onModeChange,
                     // Senza niente collegato il terzo pulsante apre la plancia sul telefono.
                     thirdIsPhone = true,
                     onThird = onLaunchOnPhone,
                     showSimulate = false,
+                    // KDE sempre nel selettore: cerca i PC con KDE Connect e ci si collega.
+                    showKde = true,
+                    leading = {
+                        // Simula sempre a sinistra, come nella pagina con la TV collegata.
+                        SimulateBall(size = 40.dp)
+                        HomeIcon(it.brm4t.desktopmode.R.drawable.ic_cast, "Trasmetti", onCast)
+                    },
                 )
-            }
-            val apps: @Composable () -> Unit = {
-                OutlinedButton(onClick = onShowApps, modifier = Modifier.fillMaxWidth().height(44.dp)) {
-                    Text("App del telefono")
-                }
             }
             val center: @Composable (Modifier) -> Unit = { modifier ->
                 Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -231,11 +269,23 @@ private fun HomeTouchpad(
                             .weight(1f)
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(20.dp))
-                            .background(Color(0xFF07080B))
-                            .border(1.dp, HomeBorder, RoundedCornerShape(20.dp)),
+                            .background(if (kdePc != null) Color.Black else Color(0xFF07080B))
+                            .border(1.dp, HomeBorder, RoundedCornerShape(20.dp))
+                            .then(
+                                if (kdePc != null) {
+                                    // Touchpad del PC: stessi gesti di quello della TV (il cursore li manda al PC).
+                                    Modifier.trackpadGestures(
+                                        it.brm4t.desktopmode.desktop.DesktopSession.cursor,
+                                        onThreeFingerSwipe = { dir -> kdeSwipe(dir) },
+                                        onClickFeedback = { hostView.lightTick() },
+                                    )
+                                } else {
+                                    Modifier
+                                },
+                            ),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
+                        if (kdePc == null) Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
                             Text("Touchpad", color = Color(0xFF6B7180), fontSize = 18.sp)
                             Spacer(Modifier.height(8.dp))
                             Text(
@@ -260,44 +310,62 @@ private fun HomeTouchpad(
                     }
                 }
             }
-            // Barra in basso spenta: senza TV non c'è niente da comandare.
+            // Barra in basso: spenta senza TV, accesa con un PC collegato (tasti mandati al PC).
             val nav: @Composable (Boolean) -> Unit = { vertical ->
                 NavigationBar(
                     vertical = vertical,
-                    enabled = false,
+                    enabled = kdePc != null,
                     lockEnabled = false,
                     onLock = {},
-                    onKeyboard = {},
-                    onBack = {},
-                    onHome = {},
-                    onWindows = {},
+                    onKeyboard = { pcKeyboardOpen = !pcKeyboardOpen },
+                    onBack = { KdeConnect.back() },
+                    onHome = { KdeConnect.home() },
+                    onWindows = { KdeConnect.windows() },
                 )
             }
+            // Tastiera PC per il PC collegato (i tasti vanno al PC, non a un campo del telefono).
+            val pcKeyboard: @Composable (androidx.compose.ui.unit.Dp) -> Unit = { keyHeight ->
+                if (pcKeyboardOpen && kdePc != null) {
+                    PcKeyboard(
+                        target = null,
+                        presentation = null,
+                        keyHeight = keyHeight,
+                        onTargetDone = {},
+                        onSwitchToSystem = {},
+                        onClose = { pcKeyboardOpen = false },
+                    )
+                }
+            }
             if (landscape) {
-                // Orizzontale: comandi in colonna a sinistra, riquadro grande a destra (come il touchpad).
-                Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Column(Modifier.width(280.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        header()
-                        Column(
-                            Modifier.weight(1f).verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            start()
-                            modeRow()
-                            apps()
-                        }
-                        nav(true)
+                // Orizzontale: tutti i comandi in una riga in alto (icone piccole), sotto il riquadro grande.
+                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(Modifier.weight(0.8f)) { header() }
+                        Box(Modifier.weight(1.7f)) { modeRow() }
+                        Box(Modifier.weight(1.1f)) { nav(false) }
                     }
-                    center(Modifier.weight(1f).fillMaxHeight())
+                    if (pcKeyboardOpen && kdePc != null && PcKeyboardPrefs.sideLeft) {
+                        // Tastiera alta a sinistra (impostazioni della tastiera), touchpad a destra.
+                        Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SideKeyboardBox(Modifier.fillMaxWidth(0.55f).fillMaxHeight()) { keyHeight -> pcKeyboard(keyHeight) }
+                            center(Modifier.weight(1f).fillMaxHeight())
+                        }
+                    } else {
+                        center(Modifier.weight(1f).fillMaxWidth())
+                        pcKeyboard(32.dp)
+                    }
                 }
             } else {
                 Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     header()
-                    start()
                     modeRow()
                     center(Modifier.weight(1f).fillMaxWidth())
-                    apps()
                     nav(false)
+                    pcKeyboard(44.dp)
                 }
             }
         }

@@ -4,6 +4,8 @@
 
     <!-- Browser interno della modalità Presentazione -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- KDE Connect: trovare i PC sulla rete Wi‑Fi (Android 17 e successivi lo chiedono a parte). -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 
     <!-- FireBrowser: videochiamate e siti che chiedono la posizione (solo se l'utente consente) -->
     <uses-permission android:name="android.permission.CAMERA" />
@@ -184,10 +186,24 @@
             android:name=".presentation.FireNotificationReceiver"
             android:exported="false" />
 
+        <!-- Pulsanti della notifica multimediale (PC con KDE Connect, browser, Lettore) -->
+        <receiver
+            android:name=".desktop.MediaNotificationReceiver"
+            android:exported="false" />
+
         <!-- Pulsanti della notifica di prova (Impostazioni → Notifiche) -->
         <receiver
             android:name=".presentation.TestNotificationReceiver"
             android:exported="false" />
+
+        <!-- Riavvio dell'app in un processo a parte (motore del browser con un'altra densità) -->
+        <activity
+            android:name=".RestartActivity"
+            android:exported="false"
+            android:process=":restart"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <!-- Tiene vivo il processo (e quelli di Gecko) finché la plancia è sui monitor -->
         <service

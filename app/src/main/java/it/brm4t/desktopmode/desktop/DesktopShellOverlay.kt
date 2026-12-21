@@ -220,8 +220,15 @@ class DesktopShellOverlay(
 
     /** Chiamato a ogni movimento del cursore (coordinate del display). */
     fun onCursorMoved(position: Offset) {
-        val displayHeight = DesktopSession.cursor.displaySize.height
-        if (displayHeight == 0) return
+        val cursorHeight = DesktopSession.cursor.displaySize.height
+        if (cursorHeight == 0) return
+        // Se l'altezza nota al cursore e quella vera dello schermo non coincidono (es. risoluzione
+        // cambiata) vale la più bassa: il bordo in basso si raggiunge sempre.
+        val displayHeight = minOf(cursorHeight, realHeight().takeIf { it > 0 } ?: cursorHeight)
+        if (!taskbarVisible && ScreenLayout.taskbarLocked) {
+            showTaskbar()
+            return
+        }
         if (taskbarVisible) {
             val over = position.y >= displayHeight - taskbarHeightPx
             val wasOver = cursorOverBar
@@ -242,8 +249,30 @@ class DesktopShellOverlay(
         scheduleHide()
     }
 
+    private var realHeightCache = 0
+    private var realHeightAt = 0L
+
+    /** Altezza reale dello schermo della barra (px), riletta al massimo una volta al secondo. */
+    private fun realHeight(): Int {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (realHeightCache > 0 && now - realHeightAt < 1_000L) return realHeightCache
+        realHeightAt = now
+        realHeightCache = readRealHeight()
+        return realHeightCache
+    }
+
+    private fun readRealHeight(): Int {
+        val display = context.getSystemService(android.hardware.display.DisplayManager::class.java)
+            ?.getDisplay(displayId) ?: return 0
+        val size = android.graphics.Point()
+        @Suppress("DEPRECATION")
+        display.getRealSize(size)
+        return size.y
+    }
+
     private fun hideTaskbar() {
-        if (anyPanelOpen() || cursorOverBar) return
+        // Barra sempre visibile (impostazione dell'app Schermi): non si nasconde.
+        if (anyPanelOpen() || cursorOverBar || ScreenLayout.taskbarLocked) return
         taskbarVisible = false
         // Nascosta: i tocchi passano all'app sotto.
         params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
@@ -276,6 +305,6 @@ class DesktopShellOverlay(
         const val TAG = "DesktopShellOverlay"
         const val HIDE_DELAY_MS = 1_000L
         /** Quanto vicino al bordo basso (px) deve arrivare il cursore per far riapparire la barra. */
-        const val EDGE_PX = 4
+        const val EDGE_PX = 6
     }
 }

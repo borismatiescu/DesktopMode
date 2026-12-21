@@ -1,0 +1,98 @@
+# Compila l'APK a ogni push (e a mano da Actions → "Build APK" → Run workflow).
+# L'APK si scarica dagli Artifacts del run.
+#
+# Se nei Secrets del repo ci sono
+#   KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD
+# compila la RELEASE (R8 attivo) firmata con la tua chiave: si installa sopra l'app esistente.
+# Senza secrets ripiega sulla debug firmata con la chiave di debug di GitHub
+# (una release non firmata non si potrebbe installare).
+name: Build APK
+
+on:
+  push:
+    branches: [ "**" ]
+  workflow_dispatch:
+
+# Serve per pubblicare la Release con l'APK.
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      # Il progetto usa la toolchain JDK 25 (gradle-daemon-jvm.properties)
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      # SDK Android + licenze accettate (AGP scarica da solo la platform 37.2 mancante)
+      # (il pacchetto 'tools' di default non esiste più: installiamo solo platform-tools)
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # Ricrea keystore/ e keystore.properties dai secrets, se presenti
+      - name: Keystore dai secrets
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "Nessun keystore nei secrets: compilo la debug."
+            echo "BUILD_TYPE=debug" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          echo "BUILD_TYPE=release" >> "$GITHUB_ENV"
+          mkdir -p keystore
+          echo "$KEYSTORE_BASE64" | base64 -d > keystore/fdc.jks
+          {
+            echo "storeFile=fdc.jks"
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "keyPassword=$KEY_PASSWORD"
+          } > keystore/keystore.properties
+          echo "Firma con la chiave fdc."
+
+      - name: Build ${{ env.BUILD_TYPE }}
+        run: |
+          chmod +x gradlew
+          if [ "$BUILD_TYPE" = "release" ]; then
+            ./gradlew assembleRelease --stacktrace
+          else
+            ./gradlew assembleDebug --stacktrace
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DesktopMode-${{ env.BUILD_TYPE }}-${{ github.run_number }}
+          path: app/build/outputs/apk/${{ env.BUILD_TYPE }}/*.apk
+          if-no-files-found: error
+
+      # Solo per la release firmata compilata su bench: Release "Build N" con l'APK, scaricabile
+      # con un tocco da github.com/<repo>/releases (dal telefono, senza zip).
+      - name: Pubblica la Release
+        if: env.BUILD_TYPE == 'release' && github.ref == 'refs/heads/claude_mobile_brench'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK=$(ls app/build/outputs/apk/release/*.apk | head -n 1)
+          cp "$APK" "DesktopMode-build-${{ github.run_number }}.apk"
+          gh release create "build-${{ github.run_number }}" "DesktopMode-build-${{ github.run_number }}.apk" \
+            --target "${{ github.sha }}" \
+            --title "Build ${{ github.run_number }}" \
+            --notes "APK release firmato, commit ${GITHUB_SHA::7}" \
+            --prerelease

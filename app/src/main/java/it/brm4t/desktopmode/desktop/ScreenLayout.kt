@@ -50,6 +50,10 @@ object ScreenLayout {
     var taskbarOnBoth by mutableStateOf(true)
         private set
 
+    /** Barra delle applicazioni sempre visibile (non si nasconde; si nasconde solo coi video a schermo intero). */
+    var taskbarLocked by mutableStateOf(false)
+        private set
+
     /** Su quali schermi si vede lo sfondo personalizzato (se c'è). */
     var wallpaperOn by mutableStateOf(ScreenChoice.BOTH)
         private set
@@ -74,6 +78,7 @@ object ScreenLayout {
         widgetsOn = enumOr(p.getString(KEY_WIDGETS, null), ScreenChoice.FIRST)
             .let { if (it == ScreenChoice.BOTH) ScreenChoice.FIRST else it }
         taskbarOnBoth = p.getBoolean(KEY_TASKBAR_BOTH, true)
+        taskbarLocked = p.getBoolean(KEY_TASKBAR_LOCKED, false)
         wallpaperOn = enumOr(p.getString(KEY_WALLPAPER, null), ScreenChoice.BOTH)
         iconOrder = p.getString(KEY_ICON_ORDER, "").orEmpty().split('\n').filter { it.isNotBlank() }
         notificationPopups = p.getBoolean(KEY_POPUPS, true)
@@ -129,6 +134,11 @@ object ScreenLayout {
         prefs?.edit()?.putString(KEY_WIDGETS, widgetsOn.name)?.apply()
     }
 
+    fun updateTaskbarLocked(value: Boolean) {
+        taskbarLocked = value
+        prefs?.edit()?.putBoolean(KEY_TASKBAR_LOCKED, value)?.apply()
+    }
+
     fun updateTaskbarOnBoth(value: Boolean) {
         taskbarOnBoth = value
         prefs?.edit()?.putBoolean(KEY_TASKBAR_BOTH, value)?.apply()
@@ -153,6 +163,7 @@ object ScreenLayout {
     private const val KEY_ICONS = "screens_icons"
     private const val KEY_WIDGETS = "screens_widgets"
     private const val KEY_TASKBAR_BOTH = "screens_taskbar_both"
+    private const val KEY_TASKBAR_LOCKED = "screens_taskbar_locked"
     private const val KEY_WALLPAPER = "screens_wallpaper"
     private const val KEY_ICON_ORDER = "desktop_icon_order"
     private const val KEY_POPUPS = "desktop_notification_popups"

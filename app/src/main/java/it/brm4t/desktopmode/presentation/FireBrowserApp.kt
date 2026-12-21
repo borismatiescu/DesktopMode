@@ -75,8 +75,8 @@ fun FireBrowserApp(window: InternalWindow, controller: PresentationController) {
         }
     }
     LaunchedEffect(state.tabs.size) { if (state.tabs.isEmpty()) controller.close(window) }
-    // Risparmio batteria: lavora solo la scheda visibile. Le altre schede e le finestre
-    // ridotte vanno in pausa (niente disegno, timer rallentati), come in Firefox.
+    // Le finestre aperte restano attive anche senza focus. Una scheda nascosta (un'altra scheda
+    // davanti o finestra ridotta a icona) va in pausa solo dopo un po': vedi FireState.updateActivity.
     val visible = !window.minimized
     LaunchedEffect(tab, visible, state.tabs.size, tab?.recoveries, tab?.unloaded) {
         // Scheda scaricata dalla memoria (o non ancora aperta dopo un riavvio): si riapre ora.
@@ -85,14 +85,12 @@ fun FireBrowserApp(window: InternalWindow, controller: PresentationController) {
             val on = visible && t === tab
             if (t.visible && !on) t.lastSeenAt = android.os.SystemClock.elapsedRealtime()
             t.visible = on
-            if (t.unloaded) return@forEach
-            runCatching { t.session.setActive(on) }
-            // Scheda visibile sul monitor: priorità alta anche quando sul telefono c'è un'altra app
-            // (altrimenti Android può chiudere il suo processo e il video si blocca o crasha).
-            runCatching {
-                t.session.setPriorityHint(
-                    if (on) org.mozilla.geckoview.GeckoSession.PRIORITY_HIGH else org.mozilla.geckoview.GeckoSession.PRIORITY_DEFAULT,
-                )
+            // Nascosta: si programma la pausa una volta sola (il conto alla rovescia non riparte
+            // da zero a ogni ricomposizione). Vale anche per le schede aperte in sottofondo.
+            if (on) {
+                state.updateActivity(t, true)
+            } else if (t.pendingPause == null && !t.paused) {
+                state.updateActivity(t, false)
             }
         }
     }
@@ -234,6 +232,19 @@ fun FireBrowserApp(window: InternalWindow, controller: PresentationController) {
                 }
                 if (DesktopSession.bookmarksBarVisible && tab != null && state.webApp == null) BookmarksBar(tab)
                 state.blockedNotice?.let { FireNotice(it, state) }
+                // Motore partito con la densità del telefono e ora siamo sul monitor: layout telefono
+                // (YouTube su una colonna) finché non si riavvia. Un tocco e l'app riparte da sola.
+                if (!controller.touchMode) {
+                    val ctx = androidx.compose.ui.platform.LocalContext.current
+                    var mismatch by remember { mutableStateOf(false) }
+                    LaunchedEffect(Unit) {
+                        while (true) {
+                            mismatch = FireEngine.densityMismatch(ctx)
+                            delay(3_000)
+                        }
+                    }
+                    if (mismatch) DensityNotice(ctx)
+                }
                 if (state.findOpen && tab != null) FindBar(state, tab, controller)
             }
 
@@ -788,6 +799,32 @@ private fun FireMenuItem(label: String, onClick: () -> Unit) {
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
     )
+}
+
+@Composable
+private fun DensityNotice(context: android.content.Context) {
+    Row(
+        Modifier.fillMaxWidth().height(32.dp).background(Color(0xFF12303A)).padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "Browser avviato sul telefono: i siti usano il layout da telefono",
+            color = Color(0xFFBFE6F3),
+            fontSize = 12.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            "Riavvia per il layout PC",
+            color = Color(0xFF6EA8FE),
+            fontSize = 12.sp,
+            modifier = Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .clickable { it.brm4t.desktopmode.RestartActivity.restart(context) }
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+        )
+    }
 }
 
 @Composable

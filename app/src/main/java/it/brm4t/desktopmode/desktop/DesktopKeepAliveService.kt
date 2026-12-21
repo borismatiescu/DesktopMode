@@ -8,7 +8,9 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.util.Log
 import it.brm4t.desktopmode.MainActivity
 import it.brm4t.desktopmode.R
@@ -23,10 +25,19 @@ class DesktopKeepAliveService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onDestroy() {
+        alive = false
+        super.onDestroy()
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val nm = getSystemService(NotificationManager::class.java)
+        // Il vecchio canale era a importanza MIN: su HyperOS e altri la notifica restava nascosta
+        // (niente icona, a volte nemmeno nella tendina). L'importanza di un canale non si può
+        // alzare dopo averlo creato, quindi ne usiamo uno nuovo e togliamo il vecchio.
+        runCatching { nm.deleteNotificationChannel(OLD_CHANNEL) }
         nm.createNotificationChannel(
-            NotificationChannel(CHANNEL, "Desktop sul monitor", NotificationManager.IMPORTANCE_MIN).apply {
+            NotificationChannel(CHANNEL, "Desktop sul monitor", NotificationManager.IMPORTANCE_LOW).apply {
                 description = "Tiene attivi browser e lettori sul monitor mentre usi altre app"
                 setShowBadge(false)
             },
@@ -38,16 +49,19 @@ class DesktopKeepAliveService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val notification = Notification.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_app_screens)
+            .setSmallIcon(R.drawable.ic_notif_pc)
             .setContentTitle("Desktop attivo sul monitor")
             .setContentText("Browser e lettori restano attivi anche usando altre app")
             .setContentIntent(open)
             .setOngoing(true)
+            .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
             .build()
         runCatching {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+            alive = true
         }.onFailure {
             Log.w(TAG, "Servizio in primo piano non avviato", it)
+            alive = false
             stopSelf()
         }
         return START_NOT_STICKY
@@ -55,23 +69,52 @@ class DesktopKeepAliveService : Service() {
 
     companion object {
         private const val TAG = "FDC-KeepAlive"
-        private const val CHANNEL = "desktop_keep_alive"
+        private const val OLD_CHANNEL = "desktop_keep_alive"
+        private const val CHANNEL = "desktop_keep_alive_v2"
         private const val NOTIFICATION_ID = 4201
-        private var running = false
 
-        /** Avvia o ferma il servizio: [on] = c'è almeno una plancia sui monitor. */
+        /** Quanto aspettare prima di fermarlo: la plancia si chiude e riapre (cambio risoluzione, monitor ricollegato). */
+        private const val STOP_DELAY_MS = 5_000L
+
+        /** Il servizio è davvero in primo piano (non solo "chiesto"): si azzera se Android lo chiude o fallisce. */
+        @Volatile
+        private var alive = false
+        private val handler = Handler(Looper.getMainLooper())
+        private var pendingStop: Runnable? = null
+
+        /**
+         * Avvia o ferma il servizio: [on] = c'è almeno una plancia sui monitor.
+         * Va chiamato anche a ogni ritorno dell'app in primo piano: se prima l'avvio non era
+         * consentito (app in background) o Android l'aveva chiuso, qui si riprova.
+         */
         fun update(context: Context, on: Boolean) {
-            if (on == running) return
-            val intent = Intent(context, DesktopKeepAliveService::class.java)
+            val app = context.applicationContext
+            val intent = Intent(app, DesktopKeepAliveService::class.java)
             if (on) {
-                // Si avvia solo con l'app in primo piano (la plancia si apre da MainActivity).
-                runCatching { context.startForegroundService(intent) }
-                    .onSuccess { running = true }
-                    .onFailure { Log.w(TAG, "Avvio non consentito", it) }
+                // Una chiusura in attesa (plancia appena chiusa e riaperta) si annulla: niente buco.
+                pendingStop?.let { handler.removeCallbacks(it) }
+                pendingStop = null
+                if (alive) return
+                // Si avvia solo con l'app in primo piano; se ora non si può, riprova al prossimo onResume.
+                runCatching { app.startForegroundService(intent) }
+                    .onFailure { Log.w(TAG, "Avvio non consentito ora, riprovo al ritorno nell'app", it) }
             } else {
-                runCatching { context.stopService(intent) }
-                running = false
+                if (pendingStop != null) return
+                val stop = Runnable {
+                    pendingStop = null
+                    runCatching { app.stopService(intent) }
+                    alive = false
+                }
+                pendingStop = stop
+                handler.postDelayed(stop, STOP_DELAY_MS)
             }
+        }
+
+        /** Ripubblica la notifica (es. appena concesso il permesso delle notifiche). */
+        fun repost(context: Context) {
+            if (!alive) return
+            alive = false
+            update(context, true)
         }
     }
 }

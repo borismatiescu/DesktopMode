@@ -76,11 +76,8 @@ class MainActivity : ComponentActivity() {
             handler.post { recreatePresentation(key) }
         }
     }
-    /**
-     * Telefono bloccato in orizzontale (scelta manuale). Serve con Chromecast/Nest: lo schermo
-     * trasmesso copia l'orientamento del telefono, va attivato PRIMA di avviare la trasmissione.
-     */
-    private var landscapeLocked by mutableStateOf(false)
+    // Orientamento del telefono: DesktopSession.orientation (impostazioni ⚙). Con Chromecast/Nest
+    // lo schermo trasmesso copia l'orientamento del telefono: va scelto PRIMA di avviare la trasmissione.
     private var appliedMode: CastMode? = null
     private var appliedDisplayId: Int? = null
     private var appliedDisplayIds: Set<Int> = emptySet()
@@ -94,20 +91,28 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Fuori dall'app, con lo schermo esterno: joystick sul telefono per muovere il cursore.
+        it.brm4t.desktopmode.desktop.PhoneTouchpad.install(application)
         displayManager = getSystemService(DisplayManager::class.java)
         displayManager.registerDisplayListener(displayListener, handler)
         it.brm4t.desktopmode.desktop.DisplaySettings.addListener(displaySettingsListener)
         // Ogni nuovo avvio parte in modalità desktop.
         DesktopSession.exitMirroring()
         DesktopSession.init(this)
+        // KDE Connect: il trackpad può comandare un PC sulla stessa rete Wi‑Fi.
+        it.brm4t.desktopmode.kde.KdeConnect.init(this)
+        // Notifica stile media player per PC (KDE), browser e Lettore interno.
+        it.brm4t.desktopmode.desktop.MediaNotifier.init(this)
+        // Preferenze della tastiera PC (posizione in orizzontale) già pronte alla prima apertura.
+        it.brm4t.desktopmode.ui.PcKeyboardPrefs.init(this)
         DesktopSession.mouse.register(this)
         // Modalità App col mouse esterno: il focus torna al telefono (solo se siamo in primo piano).
         DesktopSession.mouse.reclaimFocus = {
             if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && isTrackpadMode()) focusPhoneDisplay()
         }
         widgets = WidgetController(this)
-        // Orizzontale bloccato col tasto ↻: resta anche riaprendo l'app.
-        if (DesktopSession.landscapeLock) lockLandscape(true)
+        // Orientamento scelto nelle impostazioni (⚙): resta anche riaprendo l'app.
+        applyLandscapeChoice()
 
         setContent {
             DesktopModeTheme {
@@ -116,6 +121,10 @@ class MainActivity : ComponentActivity() {
                     if (isTrackpadMode()) DesktopSession.backFromPhone()
                 }
                 val display = externalDisplay
+                val tvOn = display != null && !DesktopSession.mirroring
+                androidx.compose.runtime.SideEffect { it.brm4t.desktopmode.kde.KdeConnect.tvConnected = tvOn }
+                // Finestra di KDE Connect (ricerca dei PC, associazione), sopra qualsiasi pagina.
+                it.brm4t.desktopmode.ui.KdeConnectDialog()
                 if (display != null && !DesktopSession.mirroring) {
                     TrackpadScreen(
                         cursor = cursor,
@@ -142,8 +151,7 @@ class MainActivity : ComponentActivity() {
                         appsUnavailable = DesktopSession.appsRejected,
                         onModeChange = DesktopSession::setMode,
                         presentation = DesktopSession.presentationHost,
-                        landscapeLocked = landscapeLocked,
-                        onToggleLandscape = ::toggleLandscape,
+                        onOrientationChanged = ::applyLandscapeChoice,
                         onScreenLockChanged = { locked ->
                             screenLocked = locked
                             handler.removeCallbacks(dimRunnable)
@@ -166,8 +174,7 @@ class MainActivity : ComponentActivity() {
                         onLaunch = { AppLauncher.launch(this, it, null) },
                         mode = DesktopSession.effectiveMode,
                         onModeChange = DesktopSession::setMode,
-                        landscapeLocked = landscapeLocked,
-                        onToggleLandscape = ::toggleLandscape,
+                        onOrientationChanged = ::applyLandscapeChoice,
                     )
                 }
             }
@@ -474,6 +481,13 @@ class MainActivity : ComponentActivity() {
             cursor.links = controller
         }
         DesktopKeepAliveService.update(this, presentations.isNotEmpty())
+        // Su Android 13+ senza il permesso delle notifiche quella del servizio non si vede:
+        // lo chiediamo (una volta) e appena concesso la ripubblichiamo.
+        if (presentations.isNotEmpty()) {
+            it.brm4t.desktopmode.presentation.DownloadNotifier.canNotify(this) {
+                DesktopKeepAliveService.repost(this)
+            }
+        }
     }
 
     private fun showPresentation(display: Display, controller: PresentationController) {
@@ -542,30 +556,15 @@ class MainActivity : ComponentActivity() {
         DesktopKeepAliveService.update(this, false)
     }
 
+    /** Mirroring: il telefono torna libero di ruotare. */
     private fun releaseLandscape() {
-        if (!landscapeLocked) return
-        lockLandscape(false)
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     }
 
-    /** Tasto ↻: blocca/sblocca l'orizzontale e ricorda la scelta (anche scollegando la TV o riaprendo l'app). */
-    private fun toggleLandscape() {
-        lockLandscape(!landscapeLocked)
-        DesktopSession.landscapeLock = landscapeLocked
-    }
-
-    /** Rimette l'orientamento scelto con ↻ (dopo il mirroring, che lo libera). */
+    /** Rimette l'orientamento scelto nelle impostazioni (⚙), anche dopo il mirroring che lo libera. */
     private fun applyLandscapeChoice() {
-        val want = DesktopSession.landscapeLock
-        if (want != landscapeLocked) lockLandscape(want)
-    }
-
-    private fun lockLandscape(locked: Boolean) {
-        landscapeLocked = locked
-        requestedOrientation = if (locked) {
-            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        } else {
-            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        }
+        val want = DesktopSession.orientation
+        if (requestedOrientation != want) requestedOrientation = want
     }
 
     /**

@@ -20,6 +20,8 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -407,8 +409,25 @@ class MediaState(val file: File) {
 
     fun seekBy(seconds: Int) {
         seekSeconds = seconds
+        seekTargetMs = -1
         seekRequest++
     }
+
+    /** Salto a un punto preciso (barra di avanzamento del telefono, notifica). -1 = salto relativo. */
+    var seekTargetMs = -1
+        private set
+
+    fun seekTo(ms: Int) {
+        seekTargetMs = ms
+        seekRequest++
+    }
+
+    // Stato letto dal telefono (barra di avanzamento, notifica): lo aggiorna il lettore.
+    var playing by mutableStateOf(false)
+    var positionMs by mutableIntStateOf(0)
+    var durationMs by mutableIntStateOf(0)
+    /** Quando è stata letta [positionMs] (elapsedRealtime). */
+    var positionAt by mutableLongStateOf(0L)
 
     /**
      * Punto da cui riprendere (ms): la vista del video si ricrea passando all'altro monitor,
@@ -430,6 +449,16 @@ fun MediaPlayerApp(window: InternalWindow) {
     var position by remember { mutableFloatStateOf(0f) }
     var seeking by remember { mutableStateOf(false) }
 
+    /** Copia lo stato nel [MediaState] per il telefono (barra di avanzamento e notifica). */
+    fun report() {
+        val p = player ?: return
+        state.playing = p.isPlaying
+        state.positionMs = p.currentPosition
+        if (p.duration > 0) state.durationMs = p.duration
+        state.positionAt = android.os.SystemClock.elapsedRealtime()
+    }
+    DisposableEffect(Unit) { onDispose { state.playing = false } }
+
     // Aggiorna la barra di avanzamento: solo mentre suona e la finestra è visibile
     // (in pausa o ridotta non c'è niente da aggiornare).
     val visible = !window.minimized
@@ -438,13 +467,16 @@ fun MediaPlayerApp(window: InternalWindow) {
         playing = p.isPlaying
         if (p.duration > 0) duration = p.duration
         if (!seeking) position = p.currentPosition.toFloat()
+        report()
         while (playing && visible) {
             delay(500)
             playing = p.isPlaying
             if (!seeking) position = p.currentPosition.toFloat()
             if (p.duration > 0) duration = p.duration
             state.resumeMs = p.currentPosition
+            report()
         }
+        report()
     }
 
     fun togglePlay() {
@@ -452,6 +484,7 @@ fun MediaPlayerApp(window: InternalWindow) {
         if (p.isPlaying) p.pause() else p.start()
         playing = p.isPlaying
         state.resumeMs = p.currentPosition
+        report()
         it.brm4t.desktopmode.desktop.DesktopSession.scheduleSavePresentation()
     }
 
@@ -471,9 +504,15 @@ fun MediaPlayerApp(window: InternalWindow) {
             handledSeek[0] = state.seekRequest
             val p = player ?: return@LaunchedEffect
             val max = if (p.duration > 0) p.duration else Int.MAX_VALUE
-            val target = (p.currentPosition + state.seekSeconds * 1000).coerceIn(0, max)
+            val target = if (state.seekTargetMs >= 0) {
+                state.seekTargetMs.coerceIn(0, max)
+            } else {
+                (p.currentPosition + state.seekSeconds * 1000).coerceIn(0, max)
+            }
             p.seekTo(target)
             position = target.toFloat()
+            state.positionMs = target
+            state.positionAt = android.os.SystemClock.elapsedRealtime()
         }
     }
 
@@ -495,6 +534,7 @@ fun MediaPlayerApp(window: InternalWindow) {
                         setOnCompletionListener {
                             playing = false
                             state.resumeMs = 0
+                            state.playing = false
                         }
                         player = this
                     }
@@ -539,6 +579,8 @@ fun MediaPlayerApp(window: InternalWindow) {
                 onValueChangeFinished = {
                     player?.seekTo(position.toInt())
                     seeking = false
+                    state.positionMs = position.toInt()
+                    state.positionAt = android.os.SystemClock.elapsedRealtime()
                 },
                 valueRange = 0f..duration.coerceAtLeast(1).toFloat(),
                 colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color(0xFF3D7BE0)),

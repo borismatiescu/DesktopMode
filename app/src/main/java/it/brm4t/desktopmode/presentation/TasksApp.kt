@@ -115,11 +115,36 @@ fun TasksApp(window: InternalWindow, controller: PresentationController) {
                 s.gpuTemp?.let { add("GPU ${it.roundToInt()} °C") }
             }
             if (temps.isNotEmpty()) Text(temps.joinToString("  ·  "), color = Color(0xFFE6E8EC), fontSize = 13.sp)
+            // Batteria: lo stato viene da Android (il segno della corrente cambia da telefono a telefono).
+            val head = buildList {
+                s.level?.let { add("$it%") }
+                add(s.statusLabel)
+            }
+            Text(head.joinToString("  ·  "), color = Color(0xFFE6E8EC), fontSize = 13.sp)
             val power = buildList {
-                s.currentMa?.let { add((if (it > 0) "In carica " else "Consumo ") + "${kotlin.math.abs(it)} mA") }
-                s.powerW?.let { add("%.1f W".format(it)) }
+                s.powerW?.let { w ->
+                    add((if (s.isCharging) "Si carica a " else "Usa ") + "%.1f W".format(w))
+                }
+                s.currentMa?.let { add("${kotlin.math.abs(it)} mA") }
+                s.voltageMv?.let { add("%.2f V".format(it / 1000f)) }
             }
             if (power.isNotEmpty()) Text(power.joinToString("  ·  "), color = Color(0xFFE6E8EC), fontSize = 13.sp)
+            fun duration(ms: Long): String {
+                val min = ms / 60_000
+                return if (min >= 60) "${min / 60} h ${min % 60} min" else "$min min"
+            }
+            val more = buildList {
+                if (s.isCharging) s.chargerMaxW?.let { add("Caricatore fino a %.0f W".format(it)) }
+                if (s.isCharging) s.toFullMs?.let { add("Piena tra ${duration(it)}") }
+                s.toEmptyMs?.let { add("Autonomia circa ${duration(it)}") }
+                s.chargeMah?.let { add("$it mAh rimasti") }
+            }
+            if (more.isNotEmpty()) Text(more.joinToString("  ·  "), color = Muted, fontSize = 12.sp)
+            val health = buildList {
+                s.healthLabel?.let { add("Salute $it") }
+                s.cycles?.let { add("$it cicli di carica") }
+            }
+            if (health.isNotEmpty()) Text(health.joinToString("  ·  "), color = Muted, fontSize = 12.sp)
             Text(
                 "Stato termico: ${s.thermalLabel}",
                 color = if (s.thermalStatus >= android.os.PowerManager.THERMAL_STATUS_MODERATE) Color(0xFFFFB74D) else Muted,

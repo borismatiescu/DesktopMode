@@ -17,6 +17,10 @@ import androidx.core.graphics.drawable.toBitmap
 import it.brm4t.desktopmode.R
 import it.brm4t.desktopmode.data.AppInfo
 import it.brm4t.desktopmode.desktop.DesktopSession
+import it.brm4t.desktopmode.desktop.MediaControls
+import it.brm4t.desktopmode.desktop.MediaEntry
+import it.brm4t.desktopmode.desktop.MediaKind
+import it.brm4t.desktopmode.desktop.MediaNow
 import it.brm4t.desktopmode.desktop.OpenWindow
 import it.brm4t.desktopmode.desktop.PresentationHost
 import it.brm4t.desktopmode.desktop.ScreenLayout
@@ -1112,6 +1116,71 @@ class PresentationController(private val context: Context) : PresentationHost, S
             is MediaState -> if (seek == 0) s.playPauseRequest++ else s.seekBy(seek)
         }
         return true
+    }
+
+    /**
+     * Video/audio da mostrare sul telefono (barra di avanzamento, notifica): quello che suona,
+     * cercando dalla finestra in primo piano in giù; altrimenti il primo in pausa.
+     */
+    override fun media(): MediaEntry? {
+        val ordered = (listOfNotNull(topWindow) + windows.reversed()).distinct()
+        val entries = ordered.flatMap { w ->
+            when (val s = w.state) {
+                is FireState -> {
+                    // Prima la scheda visibile, poi le altre (musica in una scheda nascosta).
+                    (listOfNotNull(s.active) + s.tabs).distinct().mapNotNull { tab -> browserMedia(tab) }
+                }
+                is MediaState -> listOfNotNull(playerMedia(s))
+                else -> emptyList()
+            }
+        }
+        return entries.firstOrNull { it.now.playing } ?: entries.firstOrNull()
+    }
+
+    private fun browserMedia(tab: FireTab): MediaEntry? {
+        val m = tab.pageMedia ?: return null
+        val now = MediaNow(
+            kind = MediaKind.BROWSER,
+            title = m.title.ifBlank { tab.title }.ifBlank { "FireBrowser" },
+            subtitle = "FireBrowser",
+            playing = m.playing,
+            positionMs = (m.position * 1000).toLong(),
+            durationMs = (m.duration * 1000).toLong(),
+            at = m.at,
+            canSeek = m.duration > 0,
+            tracks = false,
+        )
+        return MediaEntry(now, object : MediaControls {
+            override fun playPause() = tab.playPause()
+            override fun seekTo(ms: Long) = tab.seekTo(ms / 1000.0)
+            override fun seekBy(ms: Long) = tab.seekBy((ms / 1000).toInt())
+            override fun next() = tab.seekBy(10)
+            override fun previous() = tab.seekBy(-10)
+        })
+    }
+
+    private fun playerMedia(s: MediaState): MediaEntry? {
+        if (s.durationMs <= 0 && !s.playing) return null
+        val now = MediaNow(
+            kind = MediaKind.PLAYER,
+            title = s.file.nameWithoutExtension,
+            subtitle = "Lettore",
+            playing = s.playing,
+            positionMs = s.positionMs.toLong(),
+            durationMs = s.durationMs.toLong(),
+            at = s.positionAt,
+            canSeek = s.durationMs > 0,
+            tracks = false,
+        )
+        return MediaEntry(now, object : MediaControls {
+            override fun playPause() {
+                s.playPauseRequest++
+            }
+            override fun seekTo(ms: Long) = s.seekTo(ms.toInt())
+            override fun seekBy(ms: Long) = s.seekBy((ms / 1000).toInt())
+            override fun next() = s.seekBy(10)
+            override fun previous() = s.seekBy(-10)
+        })
     }
 
     /** Pinch sul touchpad: scatto di zoom per la pagina del browser o la foto in primo piano. */

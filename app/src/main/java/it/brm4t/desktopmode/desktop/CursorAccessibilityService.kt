@@ -15,6 +15,7 @@ import android.os.Looper
 import android.os.SystemClock
 import it.brm4t.desktopmode.DesktopActivity
 import it.brm4t.desktopmode.data.AppLauncher
+import it.brm4t.desktopmode.ui.WordSuggestions
 import android.util.Log
 import android.view.Display
 import android.view.Gravity
@@ -182,6 +183,8 @@ class CursorAccessibilityService : AccessibilityService(), CursorController.List
         cursor.addListener(this)
         DisplaySettings.addListener(settingsListener)
         onDisplayChanged(cursor.displayId)
+        // Joystick sul telefono fuori dall'app: lo disegna questo servizio.
+        PhoneTouchpad.attachService(this)
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
@@ -207,6 +210,7 @@ class CursorAccessibilityService : AccessibilityService(), CursorController.List
     override fun onInterrupt() = Unit
 
     override fun onDisplayChanged(displayId: Int?) {
+        PhoneTouchpad.update()
         teardown()
         if (displayId == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
         // In Presentazione cursore, barra e click sono gestiti dalla Presentazione stessa.
@@ -298,6 +302,7 @@ class CursorAccessibilityService : AccessibilityService(), CursorController.List
     }
 
     private fun shutdown() {
+        PhoneTouchpad.attachService(null)
         if (DesktopSession.systemControl === control) DesktopSession.systemControl = null
         cursor.removeListener(this)
         DisplaySettings.removeListener(settingsListener)
@@ -316,6 +321,10 @@ class CursorAccessibilityService : AccessibilityService(), CursorController.List
 
 /** Scrive nel campo di testo di un'altra app tramite ACTION_SET_TEXT / ACTION_SET_SELECTION. */
 private class NodeTextTarget(private val node: AccessibilityNodeInfo) : TextTarget {
+    // Campi password, email e indirizzi delle altre app: niente suggerimenti di parole.
+    override val wordSuggestions: Boolean
+        get() = !node.isPassword && WordSuggestions.inputTypeAllows(node.inputType)
+
     override val text: String
         get() {
             node.refresh()

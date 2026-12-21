@@ -166,6 +166,11 @@ fun ScreensApp(window: InternalWindow, controller: PresentationController) {
             Chip("Solo sull'1", !ScreenLayout.taskbarOnBoth) { ScreenLayout.updateTaskbarOnBoth(false) }
         }
 
+        Section("Barra in basso") {
+            Chip("Si nasconde", !ScreenLayout.taskbarLocked) { ScreenLayout.updateTaskbarLocked(false) }
+            Chip("Sempre visibile", ScreenLayout.taskbarLocked) { ScreenLayout.updateTaskbarLocked(true) }
+        }
+
         // Risoluzione e dimensione dell'interfaccia di ogni monitor.
         listOfNotNull(first, second).forEach { screen ->
             MonitorSettings(screen, controller.screenNumber(screen.key), showNumber = second != null)
@@ -174,6 +179,16 @@ fun ScreensApp(window: InternalWindow, controller: PresentationController) {
         PointerSettings()
 
         AdvancedSettings()
+
+        // Versione e numero di build (stesso numero dell'artifact su GitHub): per capire quale APK è installato.
+        val appContext = LocalContext.current
+        val build = remember {
+            runCatching {
+                val info = appContext.packageManager.getPackageInfo(appContext.packageName, 0)
+                "DesktopMode ${info.versionName} · build ${info.longVersionCode}"
+            }.getOrDefault("DesktopMode")
+        }
+        Text(build, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
 
         Text(
             "Spostare le finestre: trascina la barra del titolo oltre il bordo, oppure usa ⇄ nella barra " +
@@ -285,13 +300,16 @@ private fun PointerSettings() {
             }
         }
         FlowSection("Velocità") {
+            // La sensibilità si può scegliere anche col cursore nelle impostazioni ⚙ del telefono:
+            // si evidenzia la scelta più vicina.
+            val nearest = DisplaySettings.POINTER_SPEEDS.minByOrNull { kotlin.math.abs(it - DisplaySettings.pointerSpeed) }
             DisplaySettings.POINTER_SPEEDS.forEach { value ->
-                Chip("${(value * 100).roundToInt()}%", DisplaySettings.pointerSpeed == value) {
+                Chip("${(value * 100).roundToInt()}%", nearest == value) {
                     DisplaySettings.setPointer(speed = value)
                 }
             }
         }
-        Text("La velocità vale per trackpad, mouse e controller.", color = Muted, fontSize = 11.sp)
+        Text("La velocità vale per trackpad, mouse e controller (è la stessa della sensibilità nelle impostazioni ⚙ del telefono).", color = Muted, fontSize = 11.sp)
     }
 }
 

@@ -18,9 +18,20 @@ class OverlayLifecycleOwner : LifecycleOwner, SavedStateRegistryOwner {
     override val lifecycle: Lifecycle get() = registry
     override val savedStateRegistry: SavedStateRegistry get() = savedState.savedStateRegistry
 
+    private var restored = false
+
     fun start() {
-        savedState.performRestore(null)
+        if (registry.currentState == Lifecycle.State.DESTROYED) return
+        if (!restored) {
+            restored = true
+            savedState.performRestore(null)
+        }
         registry.currentState = Lifecycle.State.RESUMED
+    }
+
+    /** Fermo ma riavviabile (es. plancia chiusa che può essere riaperta). */
+    fun stop() {
+        if (registry.currentState.isAtLeast(Lifecycle.State.CREATED)) registry.currentState = Lifecycle.State.CREATED
     }
 
     fun destroy() {

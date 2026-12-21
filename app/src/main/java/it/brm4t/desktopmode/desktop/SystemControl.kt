@@ -13,6 +13,11 @@ interface TextTarget {
     val closeOnSubmit: Boolean get() = false
     /** Testo su più righe (Invio = a capo, niente "invia"). */
     val multiline: Boolean get() = false
+    /**
+     * La tastiera PC può suggerire parole e imparare quelle scritte qui.
+     * false per password e terminale.
+     */
+    val wordSuggestions: Boolean get() = true
 
     // --- Tastiera diretta: i tasti del telefono arrivano uno per uno nel campo sulla TV ---
 

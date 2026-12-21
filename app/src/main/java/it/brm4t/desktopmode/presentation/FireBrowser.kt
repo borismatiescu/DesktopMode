@@ -11,8 +11,10 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import it.brm4t.desktopmode.desktop.DisplayScale
 import it.brm4t.desktopmode.desktop.DesktopSession
 import it.brm4t.desktopmode.desktop.TextTarget
+import it.brm4t.desktopmode.ui.WordSuggestions
 import org.mozilla.geckoview.AllowOrDeny
 import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.GeckoRuntime
@@ -57,6 +59,14 @@ private const val BLANK_URL = "about:blank"
 
 /** Dopo quanto una scheda non vista (e muta) viene scaricata dalla memoria. */
 private const val UNLOAD_AFTER_MS = 10 * 60_000L
+/**
+ * Una scheda nascosta (dietro un'altra scheda, o con la finestra ridotta a icona) resta attiva
+ * per questo tempo prima di andare in pausa. Le finestre aperte sul monitor restano sempre
+ * attive, anche senza focus.
+ */
+private const val PAUSE_AFTER_MS = 5 * 60_000L
+/** Unico per tutte le finestre: una scheda può passare da una finestra all'altra con la pausa in attesa. */
+private val pauseHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
 /** Avviso "popup bloccato" mostrato sotto la barra degli indirizzi. */
 data class BlockedNotice(val host: String?, val redirect: Boolean)
@@ -90,6 +100,10 @@ object FireEngine {
         context.applicationContext,
         GeckoRuntimeSettings.Builder()
             .consoleOutput(false)
+            .apply {
+                runtimeDensity = monitorDensity(context)
+                runtimeDensity?.let { displayDensityOverride(it) }
+            }
             .build(),
     ).also {
         runtime = it
@@ -98,6 +112,47 @@ object FireEngine {
         applyColorScheme()
         ensureUBlock(it)
         ensureZoom(it)
+    }
+
+    /**
+     * Densità (devicePixelRatio) delle pagine sul monitor.
+     *
+     * Gecko non guarda la densità della vista: prende quella del TELEFONO (contesto dell'app),
+     * di solito 2,6–3. Su un monitor Full HD la pagina vedeva così ~650–700 px CSS di larghezza,
+     * cioè un telefono: YouTube metteva il video su una colonna sola, largo quanto tutta la
+     * finestra, con i suggerimenti sotto. Qui la ricaviamo dal monitor, in modo che a schermo
+     * intero la pagina veda almeno [DESKTOP_CSS_WIDTH] px CSS (layout PC a più colonne).
+     * Senza monitor (browser sul telefono) resta quella del telefono.
+     */
+    private fun monitorDensity(context: Context): Float? = runCatching {
+        val dm = context.getSystemService(android.hardware.display.DisplayManager::class.java)
+        val display = dm.getDisplays(android.hardware.display.DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
+            .firstOrNull { it.displayId != android.view.Display.DEFAULT_DISPLAY } ?: return@runCatching null
+        val size = android.graphics.Point()
+        @Suppress("DEPRECATION")
+        display.getRealSize(size)
+        val longSide = maxOf(size.x, size.y).toFloat()
+        val ui = DisplayScale.densityDpiFor(display) / 160f
+        minOf(ui, longSide / DESKTOP_CSS_WIDTH).coerceAtLeast(1f)
+            .also { d -> Log.i(FIRE_TAG, "Densità pagine sul monitor ${size.x}x${size.y}: $d") }
+    }.getOrNull()
+
+    private const val DESKTOP_CSS_WIDTH = 1320f
+
+    /** Densità con cui è partito il motore (null = quella del telefono). Gecko non la cambia più fino al riavvio. */
+    private var runtimeDensity: Float? = null
+
+    /**
+     * Il motore è partito con una densità diversa da quella che servirebbe ora sul monitor
+     * (tipico: browser aperto sulla plancia del telefono, poi collegato il monitor). Le pagine
+     * restano a layout telefono (YouTube su una colonna) finché l'app non si riavvia.
+     */
+    fun densityMismatch(context: Context): Boolean {
+        if (runtime == null) return false
+        val phone = context.applicationContext.resources.displayMetrics.density
+        val now = runtimeDensity ?: phone
+        val wanted = monitorDensity(context) ?: phone
+        return kotlin.math.abs(now - wanted) > 0.05f
     }
 
     /** Tema chiesto ai siti (prefers-color-scheme), dal menu ⚙. */
@@ -181,6 +236,15 @@ internal fun desktopYouTubeUrl(url: String): String {
 }
 
 /** Una scheda di FireBrowser = una sessione Gecko. */
+/** Video/audio di una pagina: tempi in secondi, [at] = quando è stata letta la posizione (elapsedRealtime). */
+data class PageMedia(
+    val playing: Boolean,
+    val position: Double,
+    val duration: Double,
+    val title: String,
+    val at: Long,
+)
+
 class FireTab(val id: Int, val session: GeckoSession) {
     var url by mutableStateOf("")
     var title by mutableStateOf("")
@@ -211,8 +275,14 @@ class FireTab(val id: Int, val session: GeckoSession) {
     var lastSeenAt = android.os.SystemClock.elapsedRealtime()
     /** true mentre è la scheda visibile di una finestra non ridotta. */
     var visible = false
+    /** Pausa programmata della scheda nascosta (vedi [FireState.updateActivity]). */
+    internal var pendingPause: Runnable? = null
+    /** La scheda nascosta è già in pausa (setActive(false)). */
+    internal var paused = false
     /** La pagina sta suonando (musica, video): non la scarichiamo. */
     var mediaPlaying = false
+    /** Video/audio della pagina (lo manda lo script): barra di avanzamento del telefono e notifica. */
+    var pageMedia by mutableStateOf<PageMedia?>(null)
     /** true mentre nella pagina c'è un campo di testo selezionato. */
     var fieldFocused = false
     /** Incrementato quando Gecko cambia/riavvia il campo attivo, per non riusare una InputConnection vecchia. */
@@ -291,6 +361,13 @@ class FireTab(val id: Int, val session: GeckoSession) {
         zoomPorts.toList().forEach { runCatching { it.postMessage(msg) } }
     }
 
+    /** Salto a [seconds] secondi dall'inizio del video della pagina (barra di avanzamento). */
+    fun seekTo(seconds: Double) {
+        val msg = JSONObject().put("seekTo", seconds)
+        zoomPorts.toList().forEach { runCatching { it.postMessage(msg) } }
+        pageMedia = pageMedia?.copy(position = seconds, at = android.os.SystemClock.elapsedRealtime())
+    }
+
     /** Indietro/avanti di [seconds] secondi nel video della pagina (tasti multimediali del telefono). */
     fun seekBy(seconds: Int) {
         val msg = JSONObject().put("seek", seconds)
@@ -341,6 +418,45 @@ class FireState(
         mainHandler.postDelayed(unloadTicker, 60_000)
     }
 
+    /**
+     * Scheda mostrata ([on]) o nascosta. Mostrata: attiva subito, priorità alta.
+     * Nascosta (un'altra scheda davanti o finestra ridotta a icona): resta attiva e va in pausa
+     * solo dopo [PAUSE_AFTER_MS], e non mentre suona (musica, video in sottofondo).
+     */
+    fun updateActivity(tab: FireTab, on: Boolean) {
+        tab.pendingPause?.let { pauseHandler.removeCallbacks(it) }
+        tab.pendingPause = null
+        if (tab.unloaded) return
+        if (on) {
+            tab.paused = false
+            runCatching { tab.session.setActive(true) }
+            // Priorità alta anche quando sul telefono c'è un'altra app (altrimenti Android può
+            // chiudere il processo di Gecko e il video si blocca o crasha).
+            runCatching { tab.session.setPriorityHint(GeckoSession.PRIORITY_HIGH) }
+            return
+        }
+        val pause = object : Runnable {
+            override fun run() {
+                if (tab.pendingPause !== this) return
+                // Anche se nel frattempo è passata in un'altra finestra: conta solo se è visibile.
+                if (tab.visible || tab.unloaded) {
+                    tab.pendingPause = null
+                    return
+                }
+                if (tab.mediaPlaying) {
+                    pauseHandler.postDelayed(this, PAUSE_AFTER_MS)
+                    return
+                }
+                tab.pendingPause = null
+                tab.paused = true
+                runCatching { tab.session.setActive(false) }
+                runCatching { tab.session.setPriorityHint(GeckoSession.PRIORITY_DEFAULT) }
+            }
+        }
+        tab.pendingPause = pause
+        pauseHandler.postDelayed(pause, PAUSE_AFTER_MS)
+    }
+
     /** Le schede non viste da un po' (e mute) chiudono la sessione Gecko: meno memoria, meno chiusure da Android. */
     private fun unloadIdleTabs() {
         val now = android.os.SystemClock.elapsedRealtime()
@@ -357,6 +473,9 @@ class FireState(
         tab.fieldFocused = false
         tab.fullscreen = false
         tab.progress = 100
+        tab.pendingPause?.let { pauseHandler.removeCallbacks(it) }
+        tab.pendingPause = null
+        tab.paused = false
         tab.unloaded = true
     }
 
@@ -775,6 +894,8 @@ a{display:inline-block;margin:16px 12px 0 0;padding:12px 20px;border-radius:10px
     /** Riapre la scheda dopo onCrash/onKill: stato salvato (cronologia, posizione) o indirizzo. */
     private fun recover(tab: FireTab) {
         if (tab !in tabs) return
+        // Sessione riaperta: attiva; se è nascosta la pausa si riprogramma da capo.
+        tab.paused = false
         tab.fullscreen = false
         tab.fieldFocused = false
         tab.zoomPorts.clear()
@@ -1092,11 +1213,25 @@ a{display:inline-block;margin:16px 12px 0 0;padding:12px 20px;border-radius:10px
                             port.setDelegate(object : WebExtension.PortDelegate {
                                 override fun onDisconnect(port: WebExtension.Port) {
                                     tab.zoomPorts.remove(port)
+                                    // Pagina chiusa o cambiata: niente più video da comandare.
+                                    if (tab.zoomPorts.isEmpty()) tab.pageMedia = null
                                 }
 
                                 // La pagina ci dice qual è la sua icona, o che sta cercando un controller.
                                 override fun onPortMessage(message: Any, port: WebExtension.Port) {
                                     val msg = message as? JSONObject ?: return
+                                    if (msg.has("media")) {
+                                        val m = msg.optJSONObject("media")
+                                        tab.pageMedia = m?.let {
+                                            PageMedia(
+                                                playing = it.optBoolean("playing"),
+                                                position = it.optDouble("pos", 0.0),
+                                                duration = it.optDouble("dur", 0.0),
+                                                title = it.optString("title"),
+                                                at = android.os.SystemClock.elapsedRealtime(),
+                                            )
+                                        }
+                                    }
                                     val icon = msg.optString("icon")
                                     if (icon.startsWith("http")) FireIcons.fromPage(context, tab.host, icon, private)
                                     if (msg.optBoolean("gamepadPolled") && !tab.pagePollsGamepad) {
@@ -1159,8 +1294,20 @@ a{display:inline-block;margin:16px 12px 0 0;padding:12px 20px;border-radius:10px
 internal class GeckoFieldTarget(private val tab: FireTab) : TextTarget {
     private val session: GeckoSession get() = tab.session
 
-    private fun connection(): InputConnection? =
-        session.textInput.onCreateInputConnection(EditorInfo())
+    /** Tipo del campo della pagina (password, email…), saputo da Gecko quando dà la connessione. */
+    private var fieldInputType = 0
+
+    private fun connection(): InputConnection? {
+        val info = EditorInfo()
+        return session.textInput.onCreateInputConnection(info).also { fieldInputType = info.inputType }
+    }
+
+    // Niente suggerimenti (né parole imparate) nei campi password, email e indirizzi.
+    override val wordSuggestions: Boolean
+        get() {
+            currentConnection()
+            return WordSuggestions.inputTypeAllows(fieldInputType)
+        }
 
     // Il testo non lo leggiamo (la tastiera scrive lettera per lettera): chiederlo a Gecko dal
     // thread principale apriva connessioni nuove e confondeva il campo.

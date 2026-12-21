@@ -1,5 +1,6 @@
 package it.brm4t.desktopmode.ui
 
+import it.brm4t.desktopmode.kde.KdeConnect
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.KeyCharacterMap
@@ -23,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -35,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -47,6 +50,7 @@ import it.brm4t.desktopmode.desktop.ZoomShortcuts
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 /** Tasti che restano "premuti" per il tasto successivo (un tocco) o finché li si ritocca (due tocchi). */
 private enum class Mod(val label: String, val keyCode: Int, val meta: Int) {
@@ -139,6 +143,20 @@ private val FN_ROWS = listOf(
     ),
 ) + BOTTOM_ROWS
 
+/**
+ * Spazio per la tastiera "a sinistra del touchpad" (impostazioni della tastiera, in orizzontale):
+ * i tasti si allungano per riempire l'altezza disponibile.
+ */
+@Composable
+internal fun SideKeyboardBox(modifier: Modifier, content: @Composable (Dp) -> Unit) {
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier) {
+        // Riga dei suggerimenti (~30 dp) + margini, poi le righe dei tasti con 4 dp fra l'una e l'altra.
+        val rows = MAIN_ROWS.size
+        val key = ((maxHeight - 46.dp) / rows - 4.dp).coerceIn(30.dp, 72.dp)
+        content(key)
+    }
+}
+
 /** Tasto da tastiera "americana" per lettere, cifre e spazio (scorciatoie e giochi nel browser). */
 private fun keyCodeFor(text: String): Int {
     if (text.length != 1) return 0
@@ -181,6 +199,84 @@ fun PcKeyboard(
     val scope = rememberCoroutineScope()
     val currentTarget by rememberUpdatedState(target)
     val currentPresentation by rememberUpdatedState(presentation)
+    val context = LocalContext.current
+
+    // --- Suggerimenti di parole ---
+    LaunchedEffect(Unit) {
+        WordSuggestions.init(context)
+        PcKeyboardPrefs.init(context)
+    }
+    var settings by remember { mutableStateOf(false) }
+    if (settings) PcKeyboardSettingsDialog(onDismiss = { settings = false }, onChooseKeyboard = onSwitchToSystem)
+    /** Lettere scritte da qui nei campi che non ci danno il loro testo (pagine web). */
+    val typed = remember { StringBuilder() }
+    var suggestions by remember { mutableStateOf(emptyList<String>()) }
+    /** Spazio aggiunto da un suggerimento: la punteggiatura subito dopo lo sostituisce. */
+    var autoSpace by remember { mutableStateOf(false) }
+
+    fun suggestOn(): Boolean = currentTarget?.wordSuggestions == true
+
+    /** Testo prima del cursore e se il suo inizio è davvero l'inizio del campo. */
+    fun before(): Pair<String, Boolean>? {
+        if (!suggestOn()) return null
+        input?.textBeforeCursor()?.let { return it to (it.length < 64) }
+        return typed.toString() to false
+    }
+
+    fun refresh() {
+        suggestions = before()?.let { (b, start) -> WordSuggestions.suggest(b, start) } ?: emptyList()
+    }
+
+    /** La parola appena prima del cursore è finita: si impara. */
+    fun learnCurrent() {
+        val (b, start) = before() ?: return
+        val ctx = WordContext.parse(b, start)
+        if (ctx.prefix.length >= 2) WordSuggestions.learn(ctx.prefix, ctx.prev, ctx.sentenceStart)
+    }
+
+    fun typedAppend(s: String) {
+        typed.append(s)
+        if (typed.length > 64) typed.delete(0, typed.length - 64)
+    }
+
+    /** Suggerimento toccato: completa la parola e aggiunge lo spazio. */
+    fun accept(word: String) {
+        val (b, start) = before() ?: return
+        val ctx = WordContext.parse(b, start)
+        if (input?.replaceBeforeCursor(ctx.prefix.length, "$word ") != true) return
+        typed.setLength((typed.length - ctx.prefix.length).coerceAtLeast(0))
+        typedAppend("$word ")
+        WordSuggestions.learn(word, ctx.prev, ctx.sentenceStart)
+        autoSpace = true
+        refresh()
+    }
+
+    /**
+     * Prima di scrivere [text]: a fine parola (spazio, punteggiatura) la parola si impara;
+     * dopo un suggerimento, la punteggiatura prende il posto dello spazio automatico.
+     * true = ha già scritto lui.
+     */
+    fun beforeText(text: String): Boolean {
+        val wasAuto = autoSpace
+        autoSpace = false
+        val c = text.firstOrNull() ?: return false
+        if (WordContext.isWordChar(c) || !suggestOn()) return false
+        if (c != '\'') learnCurrent()
+        if (wasAuto && text.length == 1 && c in ".,;:!?" && input?.replaceBeforeCursor(1, "$text ") == true) {
+            typed.setLength((typed.length - 1).coerceAtLeast(0))
+            typedAppend("$text ")
+            return true
+        }
+        return false
+    }
+
+    // Campo nuovo: si riparte da zero; lingua cambiata o dizionari pronti: si ricalcola.
+    LaunchedEffect(target) {
+        typed.setLength(0)
+        autoSpace = false
+    }
+    LaunchedEffect(target, WordSuggestions.engine, WordSuggestions.lang) { refresh() }
+    DisposableEffect(Unit) { onDispose { WordSuggestions.flush() } }
 
     fun meta(): Int = latches.entries.filter { it.value != Latch.OFF }.fold(0) { acc, e -> acc or e.key.meta }
 
@@ -208,10 +304,30 @@ fun PcKeyboard(
         if (fnLatch == Latch.ONCE) fnLatch = Latch.OFF
     }
 
-    fun next(l: Latch) = when (l) {
-        Latch.OFF -> Latch.ONCE
-        Latch.ONCE -> Latch.LOCK
-        Latch.LOCK -> Latch.OFF
+    /**
+     * Pressione di Shift/Ctrl/Alt/Win/Fn. Interruttore ([PcKeyboardPrefs.modsToggle]): un tocco blocca,
+     * un altro rilascia. Altrimenti: un tocco vale per il tasto successivo, il tocco lungo blocca,
+     * e un tocco su un tasto già attivo lo rilascia. Restituisce cosa fare al rilascio del dito.
+     */
+    fun modifierDown(get: () -> Latch, set: (Latch) -> Unit): (() -> Unit)? {
+        val cur = get()
+        if (PcKeyboardPrefs.modsToggle) {
+            set(if (cur == Latch.OFF) Latch.LOCK else Latch.OFF)
+            return null
+        }
+        if (cur != Latch.OFF) {
+            set(Latch.OFF)
+            return null
+        }
+        set(Latch.ONCE)
+        val hold = scope.launch {
+            delay(LONG_PRESS_MS)
+            if (get() == Latch.ONCE) {
+                set(Latch.LOCK)
+                view.lightTick()
+            }
+        }
+        return { hold.cancel() }
     }
 
     // Tastiera chiusa: niente modificatori rimasti premuti.
@@ -229,15 +345,42 @@ fun PcKeyboard(
         val downTime = SystemClock.uptimeMillis()
         var repeats = 0
         val text = key.text?.let { if (shift) key.shifted ?: it else it }
+        // PC collegato con KDE Connect e scelto: tutti i tasti vanno al PC.
+        if (KdeConnect.inputActive) {
+            fun held(mod: Mod) = (latches[mod] ?: Latch.OFF) != Latch.OFF
+            val ctrl = held(Mod.CTRL)
+            val alt = held(Mod.ALT)
+            val win = held(Mod.META)
+            val toPc: () -> Unit = { KdeConnect.sendKey(text, key.code, ctrl, alt, shift, win) }
+            toPc()
+            releaseOnce()
+            return {} to toPc
+        }
         // Carattere senza Ctrl/Alt/Win con un campo attivo: si scrive com'è (anche è, à, €).
         if (text != null && !combo && currentTarget != null) {
-            val write = { input?.virtualText(text) ?: false }
-            if (!write()) send(keyEvent(KeyEvent.ACTION_DOWN, keyCodeFor(text), m, downTime))
+            val write = {
+                val ok = input?.virtualText(text) ?: false
+                if (ok) typedAppend(text)
+                ok
+            }
+            if (!beforeText(text) && !write()) send(keyEvent(KeyEvent.ACTION_DOWN, keyCodeFor(text), m, downTime))
             releaseOnce()
             val again: () -> Unit = { write() }
             return {} to again
         }
         val code = if (text != null) keyCodeFor(text) else key.code
+        // Parola in corso nei campi delle pagine web: Canc indietro toglie una lettera, Invio la
+        // chiude (e la impara), gli altri tasti (frecce, Tab, scorciatoie) ricominciano da capo.
+        autoSpace = false
+        val trackBack = { if (typed.isNotEmpty()) typed.setLength(typed.length - 1) }
+        when {
+            code == KeyEvent.KEYCODE_DEL && !combo -> trackBack()
+            code == KeyEvent.KEYCODE_ENTER && !combo -> {
+                learnCurrent()
+                typed.setLength(0)
+            }
+            else -> typed.setLength(0)
+        }
         if (code == 0) {
             // Simbolo senza un tasto "americano" e senza campo: lo proviamo come sequenza di tasti.
             text?.let { s ->
@@ -252,6 +395,7 @@ fun PcKeyboard(
             releaseOnce()
         } to {
             send(keyEvent(KeyEvent.ACTION_DOWN, code, m, downTime, ++repeats))
+            if (code == KeyEvent.KEYCODE_DEL && !combo) trackBack()
         }
     }
 
@@ -265,17 +409,34 @@ fun PcKeyboard(
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(
-            Modifier.fillMaxWidth().height(24.dp).padding(horizontal = 6.dp),
+            Modifier.fillMaxWidth().height(30.dp).padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
-                if (target != null) "⌨ Tastiera PC · scrive nel campo" else "⌨ Tastiera PC · tasti alla finestra in primo piano",
-                color = Color(0xFF8A8F99),
-                fontSize = 11.sp,
-                maxLines = 1,
-                modifier = Modifier.weight(1f),
-            )
+            if (suggestions.isNotEmpty() && target != null) {
+                // Fino a 3 parole suggerite: un tocco completa la parola.
+                Row(Modifier.weight(1f).fillMaxHeight(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    suggestions.forEach { word ->
+                        SuggestionChip(word, Modifier.weight(1f).fillMaxHeight()) {
+                            view.lightTick()
+                            accept(word)
+                        }
+                    }
+                    repeat(3 - suggestions.size) { Box(Modifier.weight(1f)) }
+                }
+            } else {
+                Text(
+                    when {
+                        KdeConnect.inputActive -> "⌨ Tastiera PC · tasti al PC (KDE Connect)"
+                        target != null -> "⌨ Tastiera PC · scrive nel campo"
+                        else -> "⌨ Tastiera PC · tasti alla finestra in primo piano"
+                    },
+                    color = Color(0xFF8A8F99),
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f),
+                )
+            }
             // Vista invisibile che collega i tasti al campo (stessa logica della tastiera di Android).
             AndroidView(
                 factory = { ctx -> DirectInputView(ctx).also { input = it } },
@@ -283,8 +444,12 @@ fun PcKeyboard(
                 onRelease = { it.unbind() },
                 modifier = Modifier.size(1.dp),
             )
-            HeaderChip("Android", onSwitchToSystem)
+            HeaderChip("⚙") { settings = true }
             HeaderChip("✕", onClose)
+        }
+        val langSwipe: (Int) -> Unit = { step ->
+            view.lightTick()
+            WordSuggestions.cycleLang(step)
         }
         val rows = if (fnLatch != Latch.OFF) FN_ROWS else MAIN_ROWS
         val shift = (latches[Mod.SHIFT] ?: Latch.OFF) != Latch.OFF
@@ -296,8 +461,9 @@ fun PcKeyboard(
                         key.fn -> fnLatch
                         else -> Latch.OFF
                     }
+                    val isSpace = key.text == " "
                     val label = when {
-                        key.text == " " -> "spazio"
+                        isSpace -> if (target?.wordSuggestions == true) "spazio · ${WordSuggestions.lang.label}" else "spazio"
                         key.text != null && shift -> key.shifted ?: key.label
                         else -> key.label
                     }
@@ -306,23 +472,24 @@ fun PcKeyboard(
                         latch = latch,
                         special = key.text == null,
                         modifier = Modifier.weight(key.weight).fillMaxHeight(),
+                        // Barra spaziatrice: scorrendo il dito si cambia la lingua dei suggerimenti.
+                        onSwipe = if (isSpace) langSwipe else null,
                         onDown = {
                             view.lightTick()
                             when {
-                                key.mod != null -> {
-                                    setLatch(key.mod, next(latches[key.mod] ?: Latch.OFF))
-                                    null
-                                }
-                                key.fn -> {
-                                    fnLatch = next(fnLatch)
-                                    null
-                                }
+                                key.mod != null -> modifierDown(
+                                    get = { latches[key.mod] ?: Latch.OFF },
+                                    set = { setLatch(key.mod, it) },
+                                )
+                                key.fn -> modifierDown(get = { fnLatch }, set = { fnLatch = it })
                                 else -> press(key).let { (up, again) ->
+                                    refresh()
                                     val job: Job? = if (key.repeat) {
                                         scope.launch {
                                             delay(REPEAT_DELAY_MS)
                                             while (true) {
                                                 again()
+                                                refresh()
                                                 delay(REPEAT_INTERVAL_MS)
                                             }
                                         }
@@ -332,6 +499,7 @@ fun PcKeyboard(
                                     {
                                         job?.cancel()
                                         up()
+                                        refresh()
                                     }
                                 }
                             }
@@ -434,10 +602,13 @@ private fun KeyCap(
     latch: Latch,
     special: Boolean,
     modifier: Modifier,
+    /** Se c'è: il tasto scrive al rilascio, e scorrendo il dito chiama [onSwipe] (+1 destra, −1 sinistra). */
+    onSwipe: ((Int) -> Unit)? = null,
     onDown: () -> (() -> Unit)?,
 ) {
     var pressed by remember { mutableStateOf(false) }
     val down by rememberUpdatedState(onDown)
+    val swipe by rememberUpdatedState(onSwipe)
     val bg = when {
         pressed -> Color(0xFF3D7BE0)
         latch == Latch.LOCK -> Color(0xFF2F6BD0)
@@ -451,8 +622,34 @@ private fun KeyCap(
             .background(bg)
             .pointerInput(Unit) {
                 awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false).consume()
+                    val first = awaitFirstDown(requireUnconsumed = false)
+                    first.consume()
                     pressed = true
+                    if (swipe != null) {
+                        val threshold = SWIPE_DP.dp.toPx()
+                        var swiped = false
+                        var lifted = false
+                        try {
+                            while (true) {
+                                val change = awaitPointerEvent().changes.firstOrNull { it.id == first.id } ?: break
+                                change.consume()
+                                if (!change.pressed) {
+                                    lifted = true
+                                    break
+                                }
+                                val dx = change.position.x - first.position.x
+                                if (!swiped && abs(dx) > threshold) {
+                                    swiped = true
+                                    swipe?.invoke(if (dx > 0) 1 else -1)
+                                }
+                            }
+                        } finally {
+                            pressed = false
+                        }
+                        // Tocco senza scorrere: è un tasto normale.
+                        if (lifted && !swiped) down()?.invoke()
+                        return@awaitEachGesture
+                    }
                     val release = down()
                     try {
                         waitForUpOrCancellation()?.consume()
@@ -471,5 +668,26 @@ private fun KeyCap(
             maxLines = 1,
             textAlign = TextAlign.Center,
         )
+    }
+}
+
+/** Tocco lungo su Shift/Ctrl/Alt/Win/Fn: restano premuti. */
+private const val LONG_PRESS_MS = 450L
+
+/** Quanto far scorrere il dito sulla barra spaziatrice per cambiare lingua dei suggerimenti. */
+private const val SWIPE_DP = 28
+
+/** Una parola suggerita sopra i tasti. */
+@Composable
+private fun SuggestionChip(word: String, modifier: Modifier, onClick: () -> Unit) {
+    Box(
+        modifier
+            .clip(RoundedCornerShape(7.dp))
+            .background(Color(0xFF24262D))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(word, color = Color.White, fontSize = 14.sp, maxLines = 1, textAlign = TextAlign.Center)
     }
 }

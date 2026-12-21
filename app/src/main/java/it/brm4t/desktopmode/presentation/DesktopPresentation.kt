@@ -15,6 +15,7 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import it.brm4t.desktopmode.desktop.CursorController
 import it.brm4t.desktopmode.desktop.DisplayScale
 import it.brm4t.desktopmode.desktop.InputBackend
+import it.brm4t.desktopmode.desktop.OverlayLifecycleOwner
 import it.brm4t.desktopmode.desktop.ViewInputBackend
 import it.brm4t.desktopmode.shizuku.ShizukuInputBackend
 
@@ -32,6 +33,12 @@ class DesktopPresentation(
 
     private var backend: InputBackend? = null
     private val displayId = display.displayId
+    /**
+     * Ciclo di vita tutto suo (sempre "attivo" finché la plancia è aperta): con quello dell'activity,
+     * uscendo dall'app (touchpad sopra le altre app) Compose smetteva di aggiornare la plancia e la
+     * taskbar non ricompariva più col cursore sul bordo basso.
+     */
+    private val owner = OverlayLifecycleOwner()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -51,10 +58,11 @@ class DesktopPresentation(
         // Interfaccia scalata in base alla risoluzione (in 4K non diventa minuscola).
         val scaled = DisplayScale.wrap(context, display)
         val view = ComposeView(scaled).apply {
-            // Compose ha bisogno dei "view tree owner": li prendiamo dall'activity.
-            setViewTreeLifecycleOwner(activity)
+            // Compose ha bisogno dei "view tree owner": ciclo di vita nostro, ViewModel dall'activity.
+            owner.start()
+            setViewTreeLifecycleOwner(owner)
             setViewTreeViewModelStoreOwner(activity)
-            setViewTreeSavedStateRegistryOwner(activity)
+            setViewTreeSavedStateRegistryOwner(owner)
             setContent { content() }
         }
         setContentView(view)
@@ -63,9 +71,15 @@ class DesktopPresentation(
         backend = ShizukuInputBackend(displayId, ViewInputBackend(view)).also { cursor.registerBackend(displayId, it) }
     }
 
+    override fun onStart() {
+        super.onStart()
+        owner.start()
+    }
+
     override fun onStop() {
         backend?.let { cursor.unregisterBackend(displayId, it) }
         backend = null
+        owner.stop()
         super.onStop()
     }
 }

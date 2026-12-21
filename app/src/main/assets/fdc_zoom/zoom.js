@@ -148,6 +148,12 @@
           m.currentTime = Math.max(0, t);
         }
       }
+      // Barra di avanzamento del telefono / notifica: salto a un punto preciso (secondi).
+      if (msg && typeof msg.seekTo === "number") {
+        const m = pickMedia();
+        if (m && isFinite(m.duration)) m.currentTime = Math.max(0, Math.min(msg.seekTo, m.duration));
+        sendMedia(true);
+      }
       // Si scrive nella barra indirizzi: il campo della pagina perde il focus.
       if (msg && msg.blur) {
         const el = document.activeElement;
@@ -156,6 +162,38 @@
     });
   } catch (e) {
     // Senza collegamento con l'app la pagina resta al 100%.
+  }
+
+  // Stato del video/audio per la barra di avanzamento del telefono e la notifica: si manda
+  // a ogni play/pausa/salto e, mentre suona, al massimo ogni 2 secondi.
+  let lastMedia = "";
+  let lastMediaAt = 0;
+  function sendMedia(force) {
+    if (!port || !isTop) return;
+    const m = pickMedia();
+    const state = m
+      ? {
+          playing: !m.paused && !m.ended,
+          pos: isFinite(m.currentTime) ? m.currentTime : 0,
+          dur: isFinite(m.duration) ? m.duration : 0,
+          title: document.title || location.hostname,
+        }
+      : null;
+    const key = state ? state.playing + "|" + Math.round(state.dur) + "|" + state.title : "none";
+    const now = performance.now();
+    if (!force && key === lastMedia && now - lastMediaAt < 2000) return;
+    if (!force && key === lastMedia && !(state && state.playing)) return;
+    lastMedia = key;
+    lastMediaAt = now;
+    try {
+      port.postMessage({ media: state });
+    } catch (e) {}
+  }
+  if (isTop) {
+    for (const ev of ["play", "pause", "ended", "seeked", "durationchange", "emptied"]) {
+      document.addEventListener(ev, () => sendMedia(true), true);
+    }
+    document.addEventListener("timeupdate", () => sendMedia(false), true);
   }
 
   document.addEventListener("DOMContentLoaded", () => {

@@ -5,6 +5,11 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+// Numero di build: su GitHub Actions è il numero del run (sale a ogni compilazione, è lo stesso
+// del nome dell'artifact "DesktopMode-release-N"); in locale (Android Studio) resta 1 / "dev".
+val ciBuildNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
+val ciCommit = System.getenv("GITHUB_SHA")?.take(7)
+
 android {
     namespace = "it.brm4t.desktopmode"
     compileSdk {
@@ -18,8 +23,8 @@ android {
         applicationId = "it.brm4t.desktopmode"
         minSdk = 29
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = ciBuildNumber ?: 1
+        versionName = if (ciBuildNumber != null) "1.0.$ciBuildNumber (${ciCommit ?: "?"})" else "1.0.dev"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
