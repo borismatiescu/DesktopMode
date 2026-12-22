@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -32,6 +33,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import it.brm4t.desktopmode.car.CarLauncher
 import it.brm4t.desktopmode.desktop.DesktopSession
 import it.brm4t.desktopmode.desktop.DisplaySettings
 import it.brm4t.desktopmode.desktop.PhoneTouchpad
@@ -55,7 +57,7 @@ private val orientations = listOf(
 )
 
 /**
- * Impostazioni del tasto ⚙ accanto alle modalità: orientamento del telefono,
+ * Impostazioni del tasto ⚙ accanto alle modalità: orientamento del telefono, Android Auto,
  * schermo simulato e touchpad sopra le altre app.
  */
 @Composable
@@ -85,6 +87,21 @@ internal fun PhoneSettingsDialog(onOrientationChanged: () -> Unit, onDismiss: ()
                 orientation = orientations[i].second
                 DesktopSession.orientation = orientation
                 onOrientationChanged()
+            }
+
+            // Seconda icona "Desktop Auto": serve ad Android Auto per mostrare l'app nell'auto.
+            Section("Android Auto")
+            Text(
+                "Aggiunge l'icona \"Desktop Auto\": con le Origini sconosciute attive in Android Auto, " +
+                    "il desktop si apre sullo schermo dell'auto (a macchina ferma). Dopo averla accesa " +
+                    "scollega e ricollega l'auto.",
+                color = Dim,
+                fontSize = 11.sp,
+            )
+            var carOn by remember { mutableStateOf(CarLauncher.isEnabled(context)) }
+            Grid(listOf("Abilitato", "Disabilitato"), selected = if (carOn) 0 else 1) { i ->
+                carOn = i == 0
+                CarLauncher.setEnabled(context, carOn)
             }
 
             Section("Schermo simulato")

@@ -14,10 +14,11 @@ import androidx.core.view.WindowInsetsControllerCompat
 import it.brm4t.desktopmode.MainActivity
 
 /**
- * Android Auto, a macchina ferma: è l'icona dell'app (alias .Launcher con LAUNCHER + CAR_LAUNCHER,
- * come DroidDeck) e Android Auto la apre su un suo schermo. Qui dentro c'è solo una superficie a
- * tutto schermo su cui [CarDisplay] crea il NOSTRO schermo virtuale, che MainActivity tratta come
- * un monitor (plancia sull'auto, telefono come trackpad). Così il resto dell'app non cambia.
+ * Android Auto, a macchina ferma: è l'icona "Desktop Auto" (alias .CarLauncher con LAUNCHER +
+ * CAR_LAUNCHER, come DroidDeck; si accende da ⚙, vedi [CarLauncher]) e Android Auto la apre su
+ * un suo schermo. Qui dentro c'è solo una superficie a tutto schermo su cui [CarDisplay] crea il
+ * NOSTRO schermo virtuale, che MainActivity tratta come un monitor (plancia sull'auto, telefono
+ * come trackpad). Così il resto dell'app non cambia.
  *
  * Toccata sul telefono, la stessa icona passa subito a MainActivity.
  */

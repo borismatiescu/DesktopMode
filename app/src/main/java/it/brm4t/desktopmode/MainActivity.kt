@@ -405,7 +405,7 @@ class MainActivity : ComponentActivity() {
         else if (externalDisplay != null && !DesktopSession.mirroring && !isCarDisplay(externalDisplay)) {
             DesktopSession.enterMirroring()
         }
-        it.brm4t.desktopmode.car.CarDisplay.detachHost()
+        it.brm4t.desktopmode.car.CarDisplay.detachHost(this)
         displayManager.unregisterDisplayListener(displayListener)
         it.brm4t.desktopmode.desktop.DisplaySettings.removeListener(displaySettingsListener)
         handler.removeCallbacks(ensureDesktop)

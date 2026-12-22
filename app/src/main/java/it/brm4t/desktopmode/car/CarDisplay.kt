@@ -1,5 +1,6 @@
 package it.brm4t.desktopmode.car
 
+import android.app.Activity
 import android.app.ActivityOptions
 import android.content.Context
 import android.content.Intent
@@ -13,6 +14,7 @@ import android.util.Log
 import android.view.Display
 import android.view.Surface
 import it.brm4t.desktopmode.MainActivity
+import java.lang.ref.WeakReference
 
 /**
  * Schermo dell'auto (Android Auto): la superficie di [CarDesktopActivity] diventa uno schermo
@@ -37,8 +39,13 @@ object CarDisplay {
     private var surfaceH = 0
     private var virtualDisplay: VirtualDisplay? = null
 
-    /** MainActivity aperta (l'unica che mostra le plance). */
-    private var hostAttached = false
+    /**
+     * MainActivity aperta (l'unica che mostra le plance). Si ricorda QUALE: a volte Android ne tiene
+     * due copie, e la chiusura di quella vecchia (dopo che la nuova si è agganciata) spegneva lo
+     * schermo dell'auto lasciando auto e telefono aperti ma scollegati.
+     */
+    private var host: WeakReference<Activity>? = null
+    private val hostAttached: Boolean get() = host?.get() != null
 
     val displayId: Int? get() = virtualDisplay?.display?.displayId
 
@@ -94,14 +101,16 @@ object CarDisplay {
 
     // ------------------------------------------------------------------ Da MainActivity
 
-    fun attachHost(context: Context) = onMain {
-        appContext = context.applicationContext
-        hostAttached = true
+    fun attachHost(activity: Activity) = onMain {
+        appContext = activity.applicationContext
+        host = WeakReference(activity)
         update()
     }
 
-    fun detachHost() = onMain {
-        hostAttached = false
+    /** Solo se [activity] è quella agganciata (non una copia vecchia che si chiude dopo). */
+    fun detachHost(activity: Activity) = onMain {
+        if (host?.get() !== activity) return@onMain
+        host = null
         update()
     }
 
