@@ -103,6 +103,19 @@ object DisplaySettings {
         prefs?.edit()?.putFloat(KEY_EDGE_SCROLL_SPEED, edgeScrollSpeed)?.apply()
     }
 
+    /**
+     * Sensibilità del puntatore col giroscopio dell'orologio (moltiplicatore, 1 = taratura di base).
+     * Si applica qui sul telefono (WearPointerService) invece che sull'orologio: così non serve
+     * sincronizzare impostazioni fra i due e il cambio vale subito.
+     */
+    var wearGyroSpeed by mutableFloatStateOf(1f)
+        private set
+
+    fun chooseWearGyroSpeed(value: Float) {
+        wearGyroSpeed = value.coerceIn(MIN_SPEED, MAX_SPEED)
+        prefs?.edit()?.putFloat(KEY_WEAR_GYRO_SPEED, wearGyroSpeed)?.apply()
+    }
+
     /** Limiti degli slider delle sensibilità. */
     const val MIN_SPEED = 0.3f
     const val MAX_SPEED = 3f
@@ -168,6 +181,7 @@ object DisplaySettings {
         kdeScrollSpeed = p.getFloat(KEY_KDE_SCROLL_SPEED, 1f)
         edgeScroll = p.getFloat(KEY_EDGE_SCROLL, DEFAULT_EDGE_SCROLL)
         edgeScrollSpeed = p.getFloat(KEY_EDGE_SCROLL_SPEED, 1f)
+        wearGyroSpeed = p.getFloat(KEY_WEAR_GYRO_SPEED, 1f)
     }
 
     // --- Monitor ---
@@ -235,5 +249,6 @@ object DisplaySettings {
     private const val KEY_KDE_SCROLL_SPEED = "kde_scroll_speed"
     private const val KEY_EDGE_SCROLL = "edge_scroll"
     private const val KEY_EDGE_SCROLL_SPEED = "edge_scroll_speed"
+    private const val KEY_WEAR_GYRO_SPEED = "wear_gyro_speed"
     private const val DEFAULT_EDGE_SCROLL = 0.1f
 }

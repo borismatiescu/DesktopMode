@@ -5,6 +5,8 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.os.Handler
+import android.os.Looper
 import kotlin.math.abs
 import kotlin.math.sign
 import kotlin.math.sqrt
@@ -23,6 +25,10 @@ import kotlin.math.sqrt
  *   e tenendo il dito si può riposizionare il braccio, come alzare il mouse dal tavolo),
  *   tranne durante un trascinamento, dove il polso porta con sé quello che si trascina;
  * - con il braccio abbassato (o alzato verso l'alto): l'avambraccio non è più orizzontale.
+ *
+ * Click senza toccare: una rotazione veloce del polso attorno all'avambraccio (come girare una
+ * chiave) = click, due ravvicinate = tasto destro. Il puntamento usa solo gli altri due assi,
+ * quindi i due movimenti non si confondono.
  */
 class GyroPointer(context: Context, private val sender: PointerSender) : SensorEventListener {
 
@@ -56,6 +62,10 @@ class GyroPointer(context: Context, private val sender: PointerSender) : SensorE
         if (!running) return
         running = false
         sensors?.unregisterListener(this)
+        main.removeCallbacks(fireClick)
+        pendingClick = false
+        holding = false; heldX = 0f; heldY = 0f
+        twistCooldown = false
     }
 
     override fun onSensorChanged(event: SensorEvent) {
@@ -106,8 +116,76 @@ class GyroPointer(context: Context, private val sender: PointerSender) : SensorE
 
         val dx = -deadZone(yaw) * dt * GYRO_GAIN
         val dy = deadZone(pitch) * dt * GYRO_GAIN
+
+        // Rotazione attorno all'avambraccio (girare la chiave): il cursore la ignora, serve al click.
+        val roll = wx * fx
+        if (!dragging && twist(roll, event.timestamp, dx, dy)) return
+
         if (dx == 0f && dy == 0f) return
-        if (dragging) sender.dragMove(dx, dy) else sender.move(dx, dy)
+        if (dragging) sender.gyroDragMove(dx, dy) else sender.gyroMove(dx, dy)
+    }
+
+    // --- Click col polso: rotazione veloce avanti e indietro (come girare una chiave) ---
+    //
+    // Il movimento "sporca" un po' anche il puntamento: appena la rotazione supera [ROLL_HOLD]
+    // gli spostamenti si mettono da parte invece di mandarli. Se diventa un click si buttano
+    // (il click arriva dove stavi puntando), se no si mandano in ritardo di qualche centesimo.
+    // Dopo un click si ignora il ritorno della mano finché il polso non è fermo ([twistCooldown]).
+    // Due rotazioni ravvicinate = tasto destro: per questo il click parte solo dopo [DOUBLE_TWIST_MS].
+
+    private var holding = false
+    private var heldX = 0f
+    private var heldY = 0f
+    private var twistCooldown = false
+    private var calmSince = 0L
+    private var pendingClick = false
+    private val main = Handler(Looper.getMainLooper())
+    private val fireClick = Runnable {
+        pendingClick = false
+        sender.click()
+    }
+
+    /** true se il movimento di questa lettura è stato trattenuto o scartato (non va mandato). */
+    private fun twist(roll: Float, now: Long, dx: Float, dy: Float): Boolean {
+        val r = abs(roll)
+        if (twistCooldown) {
+            // Aspetta che il polso si fermi davvero: il ritorno della chiave non è un secondo click.
+            if (r < ROLL_CALM) {
+                if (calmSince == 0L) calmSince = now
+                if (now - calmSince > TWIST_CALM_NS) twistCooldown = false
+            } else {
+                calmSince = 0L
+            }
+            return true
+        }
+        if (r >= ROLL_TRIGGER) {
+            holding = false; heldX = 0f; heldY = 0f
+            twistCooldown = true
+            calmSince = 0L
+            if (pendingClick) {
+                // Seconda rotazione entro il tempo: tasto destro al posto del click.
+                main.removeCallbacks(fireClick)
+                pendingClick = false
+                sender.rightClick()
+            } else {
+                pendingClick = true
+                main.postDelayed(fireClick, DOUBLE_TWIST_MS)
+            }
+            return true
+        }
+        if (r >= ROLL_HOLD) {
+            holding = true
+            heldX += dx; heldY += dy
+            return true
+        }
+        if (holding) {
+            // Era solo un movimento normale del polso: mandiamo quello trattenuto.
+            holding = false
+            val hx = heldX; val hy = heldY
+            heldX = 0f; heldY = 0f
+            if (hx != 0f || hy != 0f) sender.gyroMove(hx, hy)
+        }
+        return false
     }
 
     /** Toglie il tremolio della mano: sotto la soglia niente, sopra si parte da zero (senza scatti). */
@@ -115,7 +193,10 @@ class GyroPointer(context: Context, private val sender: PointerSender) : SensorE
         if (abs(rate) < DEAD_ZONE) 0f else rate - sign(rate) * DEAD_ZONE
 
     private companion object {
-        /** Pixel "del touchpad" per radiante di rotazione: da tarare insieme (il telefono poi moltiplica per la sua velocità). */
+        /**
+         * Pixel "del touchpad" per radiante di rotazione (taratura di base). L'utente la regola sul
+         * telefono (Impostazioni → Orologio), che moltiplica i GYRO_MOVE ricevuti.
+         */
         const val GYRO_GAIN = 1200f
         /** Velocità di rotazione (rad/s) sotto cui il movimento si ignora (tremolio della mano). */
         const val DEAD_ZONE = 0.03f
@@ -127,5 +208,16 @@ class GyroPointer(context: Context, private val sender: PointerSender) : SensorE
          * (polso destro), si mette -1.
          */
         const val FORWARD_SIGN = 1f
+
+        /** Rotazione attorno all'avambraccio (rad/s) che vale come click: da tarare insieme. */
+        const val ROLL_TRIGGER = 5f
+        /** Oltre questa rotazione (rad/s) il cursore si trattiene: potrebbe essere l'inizio di un click. */
+        const val ROLL_HOLD = 1.5f
+        /** Sotto questa rotazione (rad/s) il polso è considerato fermo dopo un click. */
+        const val ROLL_CALM = 1f
+        /** Per quanto il polso deve restare fermo dopo un click prima di accettarne un altro (ns). */
+        const val TWIST_CALM_NS = 120_000_000L
+        /** Tempo per la seconda rotazione del tasto destro (ms): è anche il ritardo del click. */
+        const val DOUBLE_TWIST_MS = 450L
     }
 }

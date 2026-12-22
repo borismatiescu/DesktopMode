@@ -35,14 +35,9 @@ class WearPointerService : WearableListenerService() {
         val context = applicationContext
         main.post {
             commands.forEach { c ->
-                // Play/pausa e volume (dalla tessera dell'orologio): come i tasti multimediali del
-                // trackpad, funzionano anche senza monitor (musica del telefono, PC con KDE).
-                when (c.type) {
-                    PLAY_PAUSE -> MediaKeys.send(context, MediaAction.PLAY_PAUSE)
-                    VOLUME_UP -> MediaKeys.send(context, MediaAction.VOLUME_UP)
-                    VOLUME_DOWN -> MediaKeys.send(context, MediaAction.VOLUME_DOWN)
-                    else -> apply(c)
-                }
+                // Play/pausa (tasto fisico dell'orologio): come il tasto multimediale del trackpad,
+                // funziona anche senza monitor (musica del telefono, PC con KDE).
+                if (c.type == PLAY_PAUSE) MediaKeys.send(context, MediaAction.PLAY_PAUSE) else apply(c)
             }
         }
     }
@@ -68,8 +63,11 @@ class WearPointerService : WearableListenerService() {
         const val SCROLL_END = 8
         const val KEEPALIVE = 9
         const val PLAY_PAUSE = 10
-        const val VOLUME_UP = 11
-        const val VOLUME_DOWN = 12
+        // 11 e 12 (volume dalla tessera) non più usati: l'host tessere di Xiaomi non richiama l'app.
+        /** Movimento dal giroscopio: come MOVE, ma moltiplicato per la sensibilità scelta sul telefono. */
+        const val GYRO_MOVE = 13
+        /** Trascinamento col giroscopio: come DRAG_MOVE, con la stessa sensibilità. */
+        const val GYRO_DRAG_MOVE = 14
 
         val main = Handler(Looper.getMainLooper())
 
@@ -86,7 +84,15 @@ class WearPointerService : WearableListenerService() {
             openGesture = -1
         }
 
-        fun apply(c: Command) {
+        fun apply(command: Command) {
+            // Giroscopio: stessa cosa del dito, con la sensibilità dell'orologio (Impostazioni → Orologio).
+            val c = when (command.type) {
+                GYRO_MOVE, GYRO_DRAG_MOVE -> {
+                    val k = DisplaySettings.wearGyroSpeed
+                    Command(if (command.type == GYRO_MOVE) MOVE else DRAG_MOVE, command.x * k, command.y * k)
+                }
+                else -> command
+            }
             val cursor = DesktopSession.cursor
             // Senza un monitor (o un PC KDE) collegato non c'è niente da muovere: si ignora
             // (ma un gesto rimasto aperto si chiude comunque).

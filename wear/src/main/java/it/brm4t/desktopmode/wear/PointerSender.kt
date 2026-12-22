@@ -6,10 +6,8 @@ import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.google.android.gms.tasks.Tasks
 import com.google.android.gms.wearable.Wearable
 import java.nio.ByteBuffer
-import java.util.concurrent.TimeUnit
 
 /**
  * Manda al telefono i comandi del touchpad via Data Layer (MessageClient).
@@ -82,8 +80,11 @@ class PointerSender(context: Context) {
     fun move(dx: Float, dy: Float) = accumulate(MOVE, dx, dy)
     fun dragMove(dx: Float, dy: Float) = accumulate(DRAG_MOVE, dx, dy)
     fun scrollMove(dx: Float, dy: Float) = accumulate(SCROLL_MOVE, dx, dy)
+    fun gyroMove(dx: Float, dy: Float) = accumulate(GYRO_MOVE, dx, dy)
+    fun gyroDragMove(dx: Float, dy: Float) = accumulate(GYRO_DRAG_MOVE, dx, dy)
 
     fun click() = event(CLICK)
+    fun playPause() = event(PLAY_PAUSE)
     fun rightClick() = event(RIGHT_CLICK)
     fun dragStart() = event(DRAG_START)
     fun dragEnd() = event(DRAG_END)
@@ -184,23 +185,9 @@ class PointerSender(context: Context) {
         /** Nessuna azione: "il gesto è ancora aperto". */
         const val KEEPALIVE = 9
         const val PLAY_PAUSE = 10
-        const val VOLUME_UP = 11
-        const val VOLUME_DOWN = 12
-
-        /**
-         * Manda un comando singolo senza il touchpad aperto (dalla tessera). Bloccante: chiamarlo
-         * fuori dal thread principale. false se il telefono non si trova o l'invio fallisce.
-         */
-        fun sendOnce(context: Context, type: Int): Boolean {
-            return try {
-                val list = Tasks.await(Wearable.getNodeClient(context).connectedNodes, 3, TimeUnit.SECONDS)
-                val node = list.firstOrNull { it.isNearby } ?: list.firstOrNull() ?: return false
-                val data = ByteBuffer.allocate(COMMAND_SIZE).put(type.toByte()).putFloat(0f).putFloat(0f).array()
-                Tasks.await(Wearable.getMessageClient(context).sendMessage(node.id, PATH, data), 3, TimeUnit.SECONDS)
-                true
-            } catch (_: Exception) {
-                false
-            }
-        }
+        // 11 e 12 (volume dalla tessera) non più usati: l'host tessere di Xiaomi non richiama l'app.
+        /** Movimento dal giroscopio: il telefono lo moltiplica per la sensibilità scelta nelle sue impostazioni. */
+        const val GYRO_MOVE = 13
+        const val GYRO_DRAG_MOVE = 14
     }
 }

@@ -181,6 +181,16 @@ internal fun PhoneSettingsDialog(onOrientationChanged: () -> Unit, onDismiss: ()
                     onDone = { PhoneTouchpad.chooseOpacity(opacity) },
                 )
             }
+
+            Section("Orologio")
+            Text(
+                "Puntatore col giroscopio: quanto si muove il cursore ruotando il polso",
+                color = Dim,
+                fontSize = 11.sp,
+            )
+            SpeedSlider("Sensibilità giroscopio", DisplaySettings.wearGyroSpeed) {
+                DisplaySettings.chooseWearGyroSpeed(it)
+            }
         }
     }
 }

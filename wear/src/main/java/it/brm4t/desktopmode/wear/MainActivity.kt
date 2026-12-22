@@ -2,7 +2,14 @@ package it.brm4t.desktopmode.wear
 
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.InputDevice
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.ViewConfiguration
 import android.view.WindowManager
+import androidx.core.view.ViewConfigurationCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -31,7 +38,9 @@ import androidx.compose.ui.unit.sp
  * - un dito: sposta il cursore; un tocco = click;
  * - tieni premuto e poi muovi: trascinamento;
  * - due dita: scorrimento; un tocco con due dita = tasto destro.
- * Con [EXTRA_GYRO] (dalla tessera) si aggiunge il puntatore col giroscopio ([GyroPointer]).
+ * Con [EXTRA_GYRO] (dalla tessera) si aggiunge il puntatore col giroscopio ([GyroPointer]),
+ * con il click fatto ruotando il polso. La corona girevole scorre come la rotella del mouse,
+ * il tasto fisico in basso fa play/pausa.
  * Lo schermo resta acceso finché l'app è aperta (altrimenti il touchpad si spegne a metà gesto).
  * Lo "scorri a destra per chiudere" è tolto dal tema: si esce col tasto dell'orologio.
  */
@@ -68,6 +77,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         started = false
+        handler.removeCallbacks(endCrownScroll)
+        crownScrolling = false // la fine dello scorrimento la manda sender.stop()
         gyro.stop()
         sender.stop()
         super.onStop()
@@ -78,9 +89,58 @@ class MainActivity : ComponentActivity() {
         if (gyroMode) gyro.start() else gyro.stop()
     }
 
+    // --- Corona girevole = rotella del mouse ---
+    // Intercettata qui (prima di Compose): nessun elemento a schermo ha il focus per riceverla.
+    // Ogni giro apre uno scorrimento sul telefono e lo chiude dopo [CROWN_IDLE_MS] di quiete.
+
+    private val handler = Handler(Looper.getMainLooper())
+    private var crownScrolling = false
+    private val endCrownScroll = Runnable {
+        if (crownScrolling) {
+            crownScrolling = false
+            sender.scrollEnd()
+        }
+    }
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (event.action == MotionEvent.ACTION_SCROLL &&
+            event.isFromSource(InputDevice.SOURCE_ROTARY_ENCODER)
+        ) {
+            if (gyro.touching) return true
+            // Positivo = contenuto verso il basso (come la rotella girata verso di sé).
+            val down = -event.getAxisValue(MotionEvent.AXIS_SCROLL) *
+                ViewConfigurationCompat.getScaledVerticalScrollFactor(ViewConfiguration.get(this), this)
+            if (!crownScrolling) {
+                crownScrolling = true
+                sender.scrollStart()
+            }
+            // Scorrere = trascinare il contenuto: per farlo scendere il "dito" va verso l'alto.
+            sender.scrollMove(0f, -down * CROWN_GAIN)
+            handler.removeCallbacks(endCrownScroll)
+            handler.postDelayed(endCrownScroll, CROWN_IDLE_MS)
+            return true
+        }
+        return super.dispatchGenericMotionEvent(event)
+    }
+
+    /** Tasto fisico in basso (arriva come STEM_1 sullo Xiaomi Watch 2 Pro) = play/pausa. */
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_STEM_1 || keyCode == KeyEvent.KEYCODE_STEM_2 ||
+            keyCode == KeyEvent.KEYCODE_STEM_3
+        ) {
+            if (event.repeatCount == 0) sender.playPause()
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
     companion object {
         /** true = touchpad + puntatore col giroscopio. */
         const val EXTRA_GYRO = "gyro"
+        /** Moltiplicatore della corona: da tarare insieme. */
+        private const val CROWN_GAIN = 1.5f
+        /** Quiete della corona (ms) dopo cui lo scorrimento si chiude. */
+        private const val CROWN_IDLE_MS = 250L
     }
 }
 
@@ -201,7 +261,7 @@ private fun Touchpad(sender: PointerSender, gyro: GyroPointer, gyroMode: Boolean
             text = when {
                 !sender.connected -> "Cerco il telefono…"
                 gyroMode && !gyro.available -> "Touchpad\n(giroscopio assente)"
-                gyroMode -> "Puntatore\nabbassa il braccio\nper fermarlo"
+                gyroMode -> "Puntatore\nruota il polso = click\nabbassa il braccio\nper fermarlo"
                 else -> "Touchpad"
             },
             style = TextStyle(color = Color(0x55FFFFFF), fontSize = 14.sp, textAlign = TextAlign.Center),
