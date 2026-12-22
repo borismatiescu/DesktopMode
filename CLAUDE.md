@@ -10,7 +10,8 @@ Shizuku opzionale, KDE Connect integrato. ~30k righe.
 - **Lingua:** commenti nel codice, testi dell'interfaccia, messaggi di commit e risposte all'utente in **italiano**.
   Commenti che spiegano il *perché* (il codice ne è pieno: mantenerne lo stile).
 - **Deploy dopo ogni modifica, sempre in RELEASE** (mai il "Run"/deploy dell'IDE, che installa la debug TEST_ONLY):
-  1. **commit prima** (il `versionCode` = 100 + `git rev-list --count HEAD`, uguale in locale e nella CI);
+  1. **commit prima** (il `versionCode` = 106 + `git rev-list --count HEAD`, uguale in locale e nella CI;
+     106 e non 100 perché sei commit sono stati riuniti in uno: il numero non deve mai scendere);
   2. `.\gradlew.bat :app:assembleRelease --console=plain` (in background, ~1 min);
   3. `adb install -r app\build\outputs\apk\release\app-release.apk`;
   4. `adb push app\build\outputs\apk\release\app-release.apk /sdcard/Download/ForcedDesktopCaster.apk`.
