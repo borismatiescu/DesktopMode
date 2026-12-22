@@ -226,6 +226,25 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|keyboard|keyboardHidden|navigation|uiMode"
             android:theme="@style/Theme.DesktopMode" />
 
+        <!-- Icona "Android Auto": apre le impostazioni di Android Auto, che non ha un'icona sua.
+             Spenta di default, si accende insieme a "Desktop Auto" (car/CarLauncher). -->
+        <activity
+            android:name=".car.AndroidAutoSettingsActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:icon="@mipmap/ic_android_auto"
+            android:roundIcon="@mipmap/ic_android_auto"
+            android:label="Android Auto"
+            android:taskAffinity="it.brm4t.desktopmode.aasettings"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
         <!-- Icona "Desktop Auto", come DroidDeck: un alias con LAUNCHER e CAR_LAUNCHER nello stesso
              filtro, così compare nel launcher di Android Auto (con le "Origini sconosciute" attive).
              Solo CAR_LAUNCHER non basta; come navigatore (Car App Library) Android Auto non la mostra.

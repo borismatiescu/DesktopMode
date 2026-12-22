@@ -89,12 +89,13 @@ internal fun PhoneSettingsDialog(onOrientationChanged: () -> Unit, onDismiss: ()
                 onOrientationChanged()
             }
 
-            // Seconda icona "Desktop Auto": serve ad Android Auto per mostrare l'app nell'auto.
+            // Icone "Desktop Auto" (serve ad Android Auto per mostrare l'app nell'auto) e "Android Auto".
             Section("Android Auto")
             Text(
-                "Aggiunge l'icona \"Desktop Auto\": con le Origini sconosciute attive in Android Auto, " +
-                    "il desktop si apre sullo schermo dell'auto (a macchina ferma). Dopo averla accesa " +
-                    "scollega e ricollega l'auto.",
+                "Aggiunge due icone. \"Desktop Auto\": con le Origini sconosciute attive in Android Auto, " +
+                    "il desktop si apre sullo schermo dell'auto (a macchina ferma); dopo averla accesa " +
+                    "scollega e ricollega l'auto. \"Android Auto\": apre le impostazioni di Android Auto " +
+                    "in qualsiasi momento.",
                 color = Dim,
                 fontSize = 11.sp,
             )
