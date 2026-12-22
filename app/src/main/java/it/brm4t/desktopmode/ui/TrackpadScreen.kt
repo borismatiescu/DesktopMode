@@ -509,8 +509,9 @@ fun TrackpadScreen(
             if (landscape) {
                 // Orizzontale: tutti i comandi su una riga in alto, sotto il trackpad a tutta larghezza.
                 Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    // La riga dei comandi resta anche con la tastiera PC aperta (come in modalità KDE).
-                    Row(
+                    // Con la tastiera PC sotto il touchpad la riga dei comandi lascia spazio al touchpad
+                    // (la tastiera ha ✕); con la tastiera a sinistra lo spazio c'è e la riga resta.
+                    if (!pcKeyboardOpen || PcKeyboardPrefs.sideLeft) Row(
                         Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),

@@ -343,7 +343,10 @@ private fun HomeTouchpad(
             if (landscape) {
                 // Orizzontale: tutti i comandi in una riga in alto (icone piccole), sotto il riquadro grande.
                 Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
+                    // Con la tastiera PC sotto il touchpad la riga dei comandi lascia spazio al touchpad
+                    // (la tastiera ha ✕); con la tastiera a sinistra lo spazio c'è e la riga resta.
+                    val keyboardBelow = pcKeyboardOpen && kdePc != null && !PcKeyboardPrefs.sideLeft
+                    if (!keyboardBelow) Row(
                         Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
