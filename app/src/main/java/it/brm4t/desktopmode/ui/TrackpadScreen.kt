@@ -77,6 +77,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.foundation.combinedClickable
 import it.brm4t.desktopmode.desktop.CursorController
 import it.brm4t.desktopmode.desktop.DesktopSession
+import it.brm4t.desktopmode.desktop.DisplaySettings
 import it.brm4t.desktopmode.desktop.OpenWindow
 import it.brm4t.desktopmode.desktop.PresentationHost
 import it.brm4t.desktopmode.desktop.SystemControl
@@ -1159,6 +1160,15 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.trackpad
         var ctrlZoom = false
         var ctrlZoomSum = 0f
         val ctrlZoomStep = 40.dp.toPx()
+        // Scorrimento dal bordo: conta solo dove il dito si APPOGGIA (se il puntatore arriva al
+        // bordo muovendosi resta puntatore). Dopo un tocco vale il doppio tocco + trascinamento.
+        val edge = DisplaySettings.edgeScroll
+        val edgeRight = edge > 0f && down.position.x >= size.width * (1f - edge)
+        val edgeBottom = edge > 0f && down.position.y >= size.height * (1f - edge)
+        /** Il dito è partito da un bordo: si decide al primo movimento se è uno scorrimento. */
+        var edgeCandidate = (edgeRight || edgeBottom) && !dragArmed
+        /** Scorrimento dal bordo in corso: true = su e giù (bordo destro), false = destra e sinistra. */
+        var edgeVertical: Boolean? = null
 
         while (true) {
             val event = awaitPointerEvent()
@@ -1198,7 +1208,26 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.trackpad
                 val delta = sum / moving.size.toFloat()
                 travelled += abs(delta.x) + abs(delta.y)
 
-                if (threeFinger) {
+                // Un secondo dito prima della decisione: valgono i gesti normali.
+                if (pressed.size >= 2 && edgeVertical == null) edgeCandidate = false
+                if (edgeCandidate && edgeVertical == null && travelled > viewConfiguration.touchSlop) {
+                    // Direzione prevalente dall'appoggio: in verticale sul bordo destro, in
+                    // orizzontale su quello in basso (nell'angolo valgono tutte e due).
+                    val total = pressed.first().position - down.position
+                    val vertical = abs(total.y) >= abs(total.x)
+                    if (vertical && edgeRight || !vertical && edgeBottom) {
+                        edgeVertical = vertical
+                        scrolling = true
+                        cursor.beginScroll()
+                    }
+                    edgeCandidate = false
+                }
+
+                if (edgeVertical != null) {
+                    cursor.scrollBy(if (edgeVertical == true) Offset(0f, delta.y) else Offset(delta.x, 0f))
+                } else if (edgeCandidate) {
+                    // Ancora sotto la soglia: il puntatore aspetta di sapere se è uno scorrimento.
+                } else if (threeFinger) {
                     threeFingerSum += delta
                 } else if (pinching) {
                     // Durante il pinch niente scroll né cursore.
