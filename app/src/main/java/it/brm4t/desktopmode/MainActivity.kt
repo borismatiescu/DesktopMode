@@ -125,6 +125,8 @@ class MainActivity : ComponentActivity() {
         displayManager = getSystemService(DisplayManager::class.java)
         displayManager.registerDisplayListener(displayListener, handler)
         WebShare.resizeHooks = webResizeHooks
+        // Android Auto: con l'app aperta lo schermo dell'auto diventa un monitor (vedi CarDisplay).
+        it.brm4t.desktopmode.car.CarDisplay.attachHost(this)
         it.brm4t.desktopmode.desktop.DisplaySettings.addListener(displaySettingsListener)
         // Ogni nuovo avvio parte in modalità desktop.
         DesktopSession.exitMirroring()
@@ -280,12 +282,18 @@ class MainActivity : ComponentActivity() {
 
     /**
      * Si era usciti da "Lancia su telefono" col tasto Home (non col pulsante ⌂ Launcher):
-     * riaprendo l'app si torna lì, con finestre e schede com'erano. Non quando l'app è aperta
-     * come Home del telefono (il tasto Home deve portare alla pagina iniziale).
+     * riaprendo l'app si torna lì, con finestre e schede com'erano.
      */
     private fun reopenPhoneDesktop() {
+        // Aperta dall'auto, o con l'app sullo schermo dell'auto: il telefono fa da trackpad, non
+        // la plancia. La scelta salvata si cancella, così non torna nemmeno rientrando nell'app
+        // (lo schermo virtuale dell'auto può arrivare un attimo dopo: externalDisplay è ancora null).
+        val fromCar = intent?.getBooleanExtra(it.brm4t.desktopmode.car.CarDisplay.EXTRA_FROM_CAR, false) == true
+        if (fromCar || it.brm4t.desktopmode.car.CarDisplay.active) {
+            DesktopSession.phoneDesktopWanted = false
+            return
+        }
         if (externalDisplay != null || !DesktopSession.phoneDesktopWanted) return
-        if (intent?.hasCategory(Intent.CATEGORY_HOME) == true) return
         if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
         // Riaprendo l'app (singleTask) Android chiude la plancia del telefono che stava sopra:
         // aspettiamo che abbia rilasciato le schede del browser e la riapriamo.
@@ -392,8 +400,12 @@ class MainActivity : ComponentActivity() {
         // Chiudendo DesktopMode lo schermo esterno torna a duplicare il telefono
         // (il browser invece non avrebbe più niente da mostrare: la condivisione si ferma).
         if (WebShare.resizeHooks === webResizeHooks) WebShare.resizeHooks = null
+        // (l'auto nemmeno: lo schermo virtuale sparisce e torna il messaggio "Apri l'app").
         if (WebShare.active) WebShare.stop()
-        else if (externalDisplay != null && !DesktopSession.mirroring) DesktopSession.enterMirroring()
+        else if (externalDisplay != null && !DesktopSession.mirroring && !isCarDisplay(externalDisplay)) {
+            DesktopSession.enterMirroring()
+        }
+        it.brm4t.desktopmode.car.CarDisplay.detachHost()
         displayManager.unregisterDisplayListener(displayListener)
         it.brm4t.desktopmode.desktop.DisplaySettings.removeListener(displaySettingsListener)
         handler.removeCallbacks(ensureDesktop)
@@ -461,8 +473,8 @@ class MainActivity : ComponentActivity() {
 
         // Schermo nuovo: riproviamo la modalità scelta dall'utente.
         if (display.displayId != appliedDisplayId) DesktopSession.resetRejection()
-        // Nello schermo del browser le app del telefono non si aprono: sempre la Presentazione.
-        if (WebShare.isWebDisplay(display)) DesktopSession.onExternalDisplayRejected()
+        // Negli schermi del browser e dell'auto le app del telefono non si aprono: sempre la Presentazione.
+        if (WebShare.isWebDisplay(display) || isCarDisplay(display)) DesktopSession.onExternalDisplayRejected()
         val mode = DesktopSession.effectiveMode
         val displayIds = externals.map { it.displayId }.toSet()
         // Dov'era il cursore prima del reset qui sotto (per lasciarlo sul monitor rimasto collegato).
@@ -488,8 +500,8 @@ class MainActivity : ComponentActivity() {
                 dismissPresentation()
                 applyLandscapeChoice()
                 cursor.setDisplay(display.displayId, IntSize(size.x, size.y))
-                // Diamo al sistema il tempo di avviare da solo il desktop (SECONDARY_HOME),
-                // altrimenti lo apriamo noi.
+                // Breve attesa e poi apriamo il desktop (lo avviava il sistema quando l'app era
+                // anche Home, con SECONDARY_HOME).
                 handler.removeCallbacks(ensureDesktop)
                 handler.postDelayed(ensureDesktop, 1_200)
             }
@@ -847,6 +859,11 @@ class MainActivity : ComponentActivity() {
             WebShare.stop()
             return
         }
+        // Android Auto non si scollega da qui: si esce dall'app sullo schermo dell'auto.
+        if (isCarDisplay(externalDisplay)) {
+            Toast.makeText(this, "Per staccare l'auto apri un'altra app su Android Auto", Toast.LENGTH_SHORT).show()
+            return
+        }
         runCatching {
             val router = getSystemService(MediaRouter::class.java)
             router.selectRoute(MediaRouter.ROUTE_TYPE_LIVE_VIDEO, router.defaultRoute)
@@ -867,6 +884,8 @@ class MainActivity : ComponentActivity() {
 
     private fun isTrackpadMode() = externalDisplay != null && !DesktopSession.mirroring
 
+    private fun isCarDisplay(d: Display?) = it.brm4t.desktopmode.car.CarDisplay.isCarDisplay(d)
+
     /** Riporta in cima lo schermo del telefono (e quindi il focus alla nostra finestra). */
     private fun focusPhoneDisplay() {
         handler.post {
@@ -884,6 +903,10 @@ class MainActivity : ComponentActivity() {
         // Il browser non può duplicare lo schermo del telefono (non è un vero monitor).
         if (WebShare.isWebDisplay(externalDisplay)) {
             Toast.makeText(this, "Nel browser si vede solo il desktop", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (isCarDisplay(externalDisplay)) {
+            Toast.makeText(this, "Sull'auto si vede solo il desktop", Toast.LENGTH_SHORT).show()
             return
         }
         keyboardOpen = false

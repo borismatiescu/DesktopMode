@@ -51,6 +51,9 @@ non per displayId che cambia a ogni collegamento). Tastiera Bluetooth + mouse 2.
 - **ui/**: `TrackpadScreen` (schermata del telefono col monitor), `DirectKeyboard` (`DirectInputView`: scrittura nei
   campi del monitor), `PcKeyboard` (tastiera PC integrata), `NotificationsUi`, `PhoneLauncherScreen`, `KdeUi`.
 - **kde/**: `KdeCore` (protocollo KDE Connect), `KdeConnect` (mouse, tastiera, MPRIS verso il PC).
+- **car/** (Android Auto): `CarDisplay` (Surface dell'auto → schermo virtuale "Android Auto" che MainActivity
+  tratta come monitor), `CarDesktopActivity` (icona dell'app = alias `.Launcher` con LAUNCHER+CAR_LAUNCHER; l'app
+  è `isGame` e NON è Home: servono tutte e tre le cose). Come navigatore (Car App Library) Android Auto non la mostra.
 - **shizuku/**: `ShizukuShell` + `ShellService` (uid 2000; se cambia aumentare `SERVICE_VERSION`), `AdvancedFeatures`.
 
 **Aggiungere un'app interna:** costante `APP_X` in `PresentationController` → voce in `builtInApps` (o

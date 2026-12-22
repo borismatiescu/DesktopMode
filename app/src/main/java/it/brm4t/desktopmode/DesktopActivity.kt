@@ -33,8 +33,8 @@ import kotlinx.coroutines.launch
 /**
  * Il "desktop" sullo schermo esterno. È una vera Activity (non un Presentation),
  * così le app aperte come finestre stanno SOPRA di lei.
- * È dichiarata anche come SECONDARY_HOME: se DesktopMode è la Home predefinita,
- * il sistema la avvia da solo sugli schermi esterni in modalità desktop.
+ * La apre MainActivity (ensureDesktopRunning): non è più una Home secondaria, perché l'app non
+ * si dichiara più Home (Android Auto scarta le app Home).
  */
 class DesktopActivity : ComponentActivity() {
 

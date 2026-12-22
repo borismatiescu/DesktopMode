@@ -7,7 +7,8 @@ plugins {
 
 // Numero di build = 100 + numero di commit, uguale su GitHub Actions (checkout con fetch-depth 0)
 // e in locale: le APK di GitHub e quelle compilate qui si installano una sopra l'altra.
-// (100 di partenza: le vecchie build di GitHub usavano il numero del run, fino a 29.)
+// (100 di partenza: le vecchie build di GitHub usavano il numero del run, fino a 29. +6: sei
+// commit di prova di Android Auto riuniti in uno, già installati fino alla 176; il numero non deve scendere.)
 val gitCommitCount: Int = runCatching {
     providers.exec { commandLine("git", "rev-list", "--count", "HEAD") }
         .standardOutput.asText.get().trim().toInt()
@@ -16,7 +17,7 @@ val gitShortSha: String = runCatching {
     providers.exec { commandLine("git", "rev-parse", "--short=7", "HEAD") }
         .standardOutput.asText.get().trim()
 }.getOrDefault("?")
-val buildNumber = 100 + gitCommitCount
+val buildNumber = 106 + gitCommitCount
 val ciBuildNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
 
 android {
