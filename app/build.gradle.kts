@@ -98,6 +98,8 @@ dependencies {
     // La libreria Wear porta con sé un Fragment vecchio (1.1): il lint di release lo segnala come
     // errore fatale su registerForActivityResult. Lo alziamo noi.
     implementation(libs.androidx.fragment)
+    // Codice QR dell'indirizzo per la condivisione nel browser (solo la parte che genera il codice)
+    implementation(libs.zxing.core)
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)

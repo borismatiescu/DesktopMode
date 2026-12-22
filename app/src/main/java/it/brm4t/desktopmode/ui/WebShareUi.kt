@@ -1,0 +1,256 @@
+package it.brm4t.desktopmode.ui
+
+import android.text.format.DateUtils
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.EncodeHintType
+import com.google.zxing.qrcode.QRCodeWriter
+import it.brm4t.desktopmode.kde.KdeConnect
+import it.brm4t.desktopmode.web.WebShare
+import it.brm4t.desktopmode.web.WebShareAuth
+
+private val DialogBg = Color(0xFF1B1D22)
+private val RowBg = Color(0xFF24262D)
+private val Dim = Color(0xFF9AA0AA)
+private val Danger = Color(0xFFFF8A80)
+private val Link = Color(0xFF6EA8FE)
+
+/**
+ * Tasto Trasmetti: scelta fra schermo wireless (pannello Trasmetti di Android) e browser web.
+ * Il lanciatore del permesso sta fuori dalla finestra: chiudendola non si perde la risposta.
+ */
+@Composable
+fun CastChoiceDialog(open: Boolean, onDismiss: () -> Unit, onWireless: () -> Unit) {
+    val context = LocalContext.current
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        // Anche se rifiutato proviamo: su alcuni telefoni la rete locale funziona lo stesso.
+        WebShare.start(context)
+    }
+    if (!open) return
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(DialogBg)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text("Trasmetti", color = Color.White, fontSize = 17.sp)
+            ChoiceRow("📺", "Schermo wireless", "TV o monitor Miracast / Chromecast") {
+                onDismiss()
+                onWireless()
+            }
+            ChoiceRow("🌐", "Browser web", "PC, tablet o telefono sulla stessa rete Wi‑Fi") {
+                onDismiss()
+                if (KdeConnect.needsLocalNetworkPermission(context)) {
+                    launcher.launch(KdeConnect.LOCAL_NETWORK_PERMISSION)
+                } else {
+                    WebShare.start(context)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChoiceRow(icon: String, title: String, subtitle: String, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(RowBg)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(icon, fontSize = 22.sp)
+        Box(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Color.White, fontSize = 15.sp)
+            Text(subtitle, color = Dim, fontSize = 12.sp)
+        }
+    }
+}
+
+/**
+ * Finestra della condivisione nel browser: indirizzo, codice, QR, browser ricordati, Ferma.
+ * Si apre scegliendo "Browser web" e dalla notifica; si chiude da sola quando un browser si collega.
+ */
+@Composable
+fun WebShareDialog() {
+    if (!WebShare.dialogOpen) return
+    val context = LocalContext.current
+    LaunchedEffect(Unit) { WebShare.refreshAddress() }
+    Dialog(onDismissRequest = { WebShare.dialogOpen = false }) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(max = 640.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(DialogBg)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Desktop nel browser", color = Color.White, fontSize = 17.sp, modifier = Modifier.weight(1f))
+                Action("Chiudi") { WebShare.dialogOpen = false }
+            }
+            if (WebShare.active) ActivePanel() else {
+                WebShare.message?.let { Text(it, color = Danger, fontSize = 13.sp) }
+                Action("Avvia") { WebShare.start(context) }
+            }
+            BrowsersList()
+        }
+    }
+}
+
+@Composable
+private fun ActivePanel() {
+    val address = WebShare.address
+    if (address == null) {
+        Text(
+            "Il telefono non è collegato a una rete Wi‑Fi: collegalo, oppure attiva l'hotspot e collega lì l'altro dispositivo.",
+            color = Danger,
+            fontSize = 13.sp,
+        )
+        Action("Riprova") { WebShare.refreshAddress() }
+    } else {
+        Text("Apri il browser sull'altro dispositivo (stessa Wi‑Fi) e scrivi:", color = Dim, fontSize = 13.sp)
+        BigBox("$address/${WebShare.code}", 20.sp)
+        Text("oppure scrivi solo l'indirizzo e poi il codice:", color = Dim, fontSize = 12.sp)
+        BigBox(WebShare.code, 32.sp, letterSpacing = true)
+        WebShare.qrUrl?.let { url ->
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                QrCode(url, Modifier.size(180.dp))
+            }
+            Text(
+                "Da un telefono o tablet: inquadra il codice QR",
+                color = Dim,
+                fontSize = 12.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+    Text(
+        when (val n = WebShare.viewers) {
+            0 -> "In attesa di un browser…"
+            1 -> "1 browser collegato"
+            else -> "$n browser collegati"
+        },
+        color = if (WebShare.viewers > 0) Color(0xFF8BD17C) else Dim,
+        fontSize = 13.sp,
+    )
+    WebShare.message?.let { Text(it, color = Danger, fontSize = 13.sp) }
+    Action("Ferma la condivisione", color = Danger) { WebShare.stop() }
+}
+
+@Composable
+private fun BrowsersList() {
+    val list = WebShareAuth.browsers
+    if (list.isEmpty()) return
+    Text("Browser ricordati (entrano senza codice)", color = Dim, fontSize = 13.sp)
+    list.forEach { b ->
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(RowBg)
+                .padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(b.name, color = Color.White, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    "Ultimo accesso " + DateUtils.getRelativeTimeSpanString(b.lastSeen),
+                    color = Dim,
+                    fontSize = 11.sp,
+                )
+            }
+            Action("Togli", color = Danger) { WebShareAuth.revoke(b.hash) }
+        }
+    }
+}
+
+@Composable
+private fun BigBox(text: String, size: androidx.compose.ui.unit.TextUnit, letterSpacing: Boolean = false) {
+    Box(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(RowBg).padding(12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            color = Color.White,
+            fontSize = size,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = if (letterSpacing) 8.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+/** Codice QR disegnato a quadratini (zxing calcola solo la matrice). */
+@Composable
+private fun QrCode(text: String, modifier: Modifier) {
+    val matrix = remember(text) {
+        runCatching {
+            QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 0, 0, mapOf(EncodeHintType.MARGIN to 2))
+        }.getOrNull()
+    } ?: return
+    Canvas(modifier.clip(RoundedCornerShape(8.dp)).background(Color.White)) {
+        val n = matrix.width
+        val cell = size.minDimension / n
+        for (y in 0 until n) {
+            for (x in 0 until n) {
+                if (matrix[x, y]) drawRect(Color.Black, Offset(x * cell, y * cell), Size(cell + 0.5f, cell + 0.5f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun Action(label: String, color: Color = Link, onClick: () -> Unit) {
+    Text(
+        label,
+        color = color,
+        fontSize = 14.sp,
+        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick).padding(8.dp),
+    )
+}

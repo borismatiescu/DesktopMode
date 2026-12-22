@@ -13,7 +13,10 @@ import android.os.IBinder
 import android.os.Looper
 import android.util.Log
 import it.brm4t.desktopmode.MainActivity
+import it.brm4t.desktopmode.EXTRA_WEB_SHARE
 import it.brm4t.desktopmode.R
+import it.brm4t.desktopmode.web.WebShare
+import it.brm4t.desktopmode.web.WebShareStopReceiver
 
 /**
  * Servizio in primo piano attivo finché c'è la plancia sui monitor (App interne).
@@ -48,14 +51,38 @@ class DesktopKeepAliveService : Service() {
             Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val notification = Notification.Builder(this, CHANNEL)
+        val web = WebShare.active
+        shownWeb = web
+        val builder = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notif_pc)
-            .setContentTitle("Desktop attivo sul monitor")
-            .setContentText("Browser e lettori restano attivi anche usando altre app")
             .setContentIntent(open)
             .setOngoing(true)
             .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
-            .build()
+        if (web) {
+            // Condivisione nel browser: indirizzo e codice sempre a portata, e Ferma.
+            val webOpen = PendingIntent.getActivity(
+                this,
+                1,
+                Intent(this, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    .putExtra(EXTRA_WEB_SHARE, true),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            val stop = PendingIntent.getBroadcast(
+                this,
+                2,
+                Intent(this, WebShareStopReceiver::class.java),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            builder.setContentTitle("Desktop condiviso nel browser")
+                .setContentText(WebShare.address?.let { "$it · codice ${WebShare.code}" } ?: "Codice ${WebShare.code}")
+                .setContentIntent(webOpen)
+                .addAction(Notification.Action.Builder(null, "Ferma", stop).build())
+        } else {
+            builder.setContentTitle("Desktop attivo sul monitor")
+                .setContentText("Browser e lettori restano attivi anche usando altre app")
+        }
+        val notification = builder.build()
         runCatching {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
             alive = true
@@ -79,6 +106,9 @@ class DesktopKeepAliveService : Service() {
         /** Il servizio è davvero in primo piano (non solo "chiesto"): si azzera se Android lo chiude o fallisce. */
         @Volatile
         private var alive = false
+
+        /** La notifica pubblicata è quella della condivisione nel browser. */
+        private var shownWeb = false
         private val handler = Handler(Looper.getMainLooper())
         private var pendingStop: Runnable? = null
 
@@ -90,10 +120,13 @@ class DesktopKeepAliveService : Service() {
         fun update(context: Context, on: Boolean) {
             val app = context.applicationContext
             val intent = Intent(app, DesktopKeepAliveService::class.java)
-            if (on) {
+            // La condivisione nel browser lo tiene acceso anche prima che si colleghi un browser.
+            if (on || WebShare.active) {
                 // Una chiusura in attesa (plancia appena chiusa e riaperta) si annulla: niente buco.
                 pendingStop?.let { handler.removeCallbacks(it) }
                 pendingStop = null
+                // Già attivo ma con la notifica dell'altro tipo (monitor ↔ browser): la ripubblichiamo.
+                if (alive && shownWeb != WebShare.active) alive = false
                 if (alive) return
                 // Si avvia solo con l'app in primo piano; se ora non si può, riprova al prossimo onResume.
                 runCatching { app.startForegroundService(intent) }

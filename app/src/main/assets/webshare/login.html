@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Desktop del telefono</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #111318; color: #e6e8ec; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 24px; box-sizing: border-box; text-align: center; }
+  h1 { font-size: 22px; font-weight: 600; margin: 0; }
+  p { margin: 0; color: #9aa0aa; font-size: 15px; }
+  input { width: 220px; font-size: 40px; letter-spacing: 14px; text-align: center; text-transform: uppercase;
+          padding: 10px 0 10px 14px; border-radius: 14px; border: 1px solid #2e3138; background: #1b1d22; color: #fff;
+          font-family: ui-monospace, Consolas, monospace; outline: none; }
+  input:focus { border-color: #3d7be0; }
+  button { font-size: 16px; padding: 10px 28px; border-radius: 12px; border: 0; background: #3d7be0; color: #fff; cursor: pointer; }
+  .err { color: #ff8a80; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Desktop del telefono</h1>
+  <p>Scrivi il codice di 4 lettere mostrato sul telefono</p>
+  <!--ERROR-->
+  <form id="f" autocomplete="off">
+    <input id="code" maxlength="4" autofocus autocapitalize="characters" spellcheck="false" inputmode="text" aria-label="Codice">
+  </form>
+  <button form="f" type="submit">Entra</button>
+  <p style="font-size:12px">Questo browser verrà ricordato: la prossima volta non servirà il codice.</p>
+</main>
+<script>
+  const input = document.getElementById('code');
+  const go = () => {
+    const c = input.value.replace(/[^a-z]/gi, '');
+    if (c.length === 4) location.href = '/' + c.toUpperCase();
+  };
+  document.getElementById('f').addEventListener('submit', e => { e.preventDefault(); go(); });
+  // Quattro lettere scritte: si entra senza premere nulla.
+  input.addEventListener('input', () => {
+    input.value = input.value.replace(/[^a-z]/gi, '').toUpperCase();
+    if (input.value.length === 4) go();
+  });
+</script>
+</body>
+</html>

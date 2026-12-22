@@ -1,0 +1,295 @@
+package it.brm4t.desktopmode.web
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.net.wifi.WifiManager
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import android.view.Display
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import it.brm4t.desktopmode.desktop.DesktopKeepAliveService
+import java.net.Inet4Address
+import java.net.NetworkInterface
+
+/**
+ * Trasmetti → "Browser web": il desktop si vede nel browser di un altro dispositivo della stessa rete.
+ *
+ * Lo schermo è uno schermo virtuale privato dell'app, di tipo "presentazione": per il resto
+ * dell'app è un monitor come gli altri (MainActivity ci apre la plancia, il telefono fa da
+ * trackpad). Quello che vi si disegna entra direttamente nell'encoder H.264 hardware
+ * ([H264Stream]) e va ai browser via WebSocket ([WebShareServer]).
+ *
+ * Lo schermo nasce quando il primo browser autorizzato si collega, con le proporzioni della sua
+ * finestra (massimo 1080p). Senza nessun browser collegato l'encoder si ferma (niente consumo)
+ * ma lo schermo, con le finestre aperte, resta finché non si preme Ferma.
+ */
+object WebShare {
+    private const val TAG = "FDC-Web"
+    const val DISPLAY_NAME = "Browser web"
+
+    /** Il browser cambia misura (finestra trascinata): aspettiamo che si fermi prima di rifare lo schermo. */
+    private const val RESIZE_DELAY_MS = 800L
+
+    var active by mutableStateOf(false)
+        private set
+    var code by mutableStateOf("")
+        private set
+
+    /** Indirizzo da scrivere nel browser, senza "http://" (es. 192.168.1.37:8080). */
+    var address by mutableStateOf<String?>(null)
+        private set
+    var viewers by mutableIntStateOf(0)
+        private set
+
+    /** Finestra con codice, indirizzo e QR sul telefono. */
+    var dialogOpen by mutableStateOf(false)
+    var message by mutableStateOf<String?>(null)
+
+    private var appContext: Context? = null
+    private var server: WebShareServer? = null
+    private var virtualDisplay: VirtualDisplay? = null
+    @Volatile private var stream: H264Stream? = null
+    private var wifiLock: WifiManager.WifiLock? = null
+    private val main = Handler(Looper.getMainLooper())
+
+    private var curW = 0
+    private var curH = 0
+    private var curDpi = 0
+    private var pendingResize: Runnable? = null
+
+    val displayId: Int? get() = virtualDisplay?.display?.displayId
+
+    fun isWebDisplay(d: Display?): Boolean = d != null && virtualDisplay != null && d.displayId == displayId
+
+    /** Indirizzo completo col codice (per il QR): chi lo inquadra entra senza scrivere nulla. */
+    val qrUrl: String? get() = address?.let { "http://$it/$code" }
+
+    fun onMain(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) block() else main.post(block)
+    }
+
+    fun start(context: Context) {
+        val app = context.applicationContext
+        appContext = app
+        WebShareAuth.init(app)
+        if (active) {
+            refreshAddress()
+            dialogOpen = true
+            return
+        }
+        val s = WebShareServer.start(app)
+        if (s == null) {
+            message = "Non riesco ad aprire il collegamento: rete non disponibile"
+            dialogOpen = true
+            return
+        }
+        server = s
+        code = WebShareAuth.newCode()
+        refreshAddress()
+        // Wi‑Fi senza risparmio energetico mentre si trasmette: altrimenti il video va a scatti.
+        wifiLock = runCatching {
+            app.getSystemService(WifiManager::class.java)
+                ?.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "fdc:webshare")
+                ?.apply {
+                    setReferenceCounted(false)
+                    acquire()
+                }
+        }.getOrNull()
+        message = null
+        active = true
+        dialogOpen = true
+        DesktopKeepAliveService.update(app, true)
+    }
+
+    /** Ferma tutto: i browser vedono "condivisione terminata", lo schermo virtuale sparisce. */
+    fun stop(reason: String? = null) {
+        if (!active) return
+        active = false
+        viewers = 0
+        pendingResize?.let { main.removeCallbacks(it) }
+        pendingResize = null
+        server?.stop()
+        server = null
+        stream?.release()
+        stream = null
+        runCatching { virtualDisplay?.release() }
+        virtualDisplay = null
+        runCatching { wifiLock?.release() }
+        wifiLock = null
+        code = ""
+        message = reason
+        if (reason == null) dialogOpen = false
+        appContext?.let { DesktopKeepAliveService.update(it, false) }
+    }
+
+    fun refreshAddress() {
+        val port = server?.port ?: return
+        address = localIp()?.let { if (port == 80) it else "$it:$port" }
+    }
+
+    fun requestKeyFrame() {
+        stream?.requestKeyFrame()
+    }
+
+    /** Un browser revocato dalla lista: se sta guardando viene scollegato. */
+    fun disconnectRevoked() {
+        server?.disconnectWhere { !WebShareAuth.isKnownHash(it.tokenHash) }
+    }
+
+    /** Un browser si è collegato, scollegato o ha cambiato misura (dai thread del server). */
+    fun onViewersChanged(s: WebShareServer) = onMain {
+        if (s !== server || !active) return@onMain
+        viewers = s.viewerCount()
+        if (viewers == 0) {
+            pauseEncoder()
+            return@onMain
+        }
+        val mainViewer = s.mainViewer() ?: return@onMain
+        val (w, h, dpi) = sizeFor(mainViewer.width, mainViewer.height, mainViewer.cssWidth)
+        when {
+            virtualDisplay == null -> createDisplay(w, h, dpi)
+            stream == null -> resumeEncoder()
+        }
+        if (virtualDisplay != null && (w != curW || h != curH || dpi != curDpi)) scheduleResize(w, h, dpi)
+    }
+
+    // ------------------------------------------------------------------ Schermo ed encoder
+
+    private fun createDisplay(w: Int, h: Int, dpi: Int) {
+        val app = appContext ?: return
+        val st = newStream(w, h) ?: run {
+            message = "Il telefono non riesce a comprimere il video a ${w}×$h"
+            return
+        }
+        val dm = app.getSystemService(DisplayManager::class.java)
+        val flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION or
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
+        val vd = runCatching { dm.createVirtualDisplay(DISPLAY_NAME, w, h, dpi, st.surface, flags) }
+            .onFailure { Log.w(TAG, "Schermo virtuale non creato", it) }
+            .getOrNull()
+        if (vd == null) {
+            st.release()
+            message = "Non riesco a creare lo schermo per il browser"
+            return
+        }
+        virtualDisplay = vd
+        stream = st
+        curW = w
+        curH = h
+        curDpi = dpi
+        // Il collegamento ora c'è: la finestra col codice non serve più (resta nella notifica).
+        dialogOpen = false
+    }
+
+    private fun scheduleResize(w: Int, h: Int, dpi: Int) {
+        pendingResize?.let { main.removeCallbacks(it) }
+        val r = Runnable {
+            pendingResize = null
+            val vd = virtualDisplay ?: return@Runnable
+            val old = stream
+            val st = newStream(w, h) ?: return@Runnable
+            vd.resize(w, h, dpi)
+            vd.surface = st.surface
+            stream = st
+            old?.release()
+            curW = w
+            curH = h
+            curDpi = dpi
+        }
+        pendingResize = r
+        main.postDelayed(r, RESIZE_DELAY_MS)
+    }
+
+    /** Nessun browser collegato: l'encoder si ferma, lo schermo (con le finestre) resta. */
+    private fun pauseEncoder() {
+        val vd = virtualDisplay ?: return
+        vd.surface = null
+        stream?.release()
+        stream = null
+    }
+
+    private fun resumeEncoder() {
+        val vd = virtualDisplay ?: return
+        val st = newStream(curW, curH) ?: return
+        vd.surface = st.surface
+        stream = st
+    }
+
+    private fun newStream(w: Int, h: Int): H264Stream? = H264Stream.create(
+        w,
+        h,
+        onConfig = { st, csd ->
+            // [1][larghezza 2][altezza 2][SPS/PPS in formato Annex-B]
+            val msg = ByteArray(5 + csd.size)
+            msg[0] = 1
+            msg[1] = (st.width shr 8).toByte()
+            msg[2] = st.width.toByte()
+            msg[3] = (st.height shr 8).toByte()
+            msg[4] = st.height.toByte()
+            System.arraycopy(csd, 0, msg, 5, csd.size)
+            server?.broadcastConfig(msg)
+        },
+        onFrame = { data, ptsUs, key ->
+            // [2][1 = fotogramma completo][tempo in µs, 8 byte][fotogramma in formato Annex-B]
+            val msg = ByteArray(10 + data.size)
+            msg[0] = 2
+            msg[1] = if (key) 1 else 0
+            for (i in 0 until 8) msg[2 + i] = (ptsUs shr (8 * (7 - i))).toByte()
+            System.arraycopy(data, 0, msg, 10, data.size)
+            server?.broadcastFrame(msg, key)
+        },
+    )
+
+    /**
+     * Misura dello schermo virtuale per un browser di [pw]×[ph] pixel veri ([cssW] = larghezza in
+     * pixel CSS). Massimo 1920×1080 (o 1080×1920 in verticale), multipli di 16 per l'encoder.
+     * La densità fa sì che il desktop sia largo quanto la finestra del browser (minimo 900 dp,
+     * altrimenti su un telefono non ci starebbe niente): testi della stessa misura delle pagine web.
+     */
+    private fun sizeFor(pw: Int, ph: Int, cssW: Int): Triple<Int, Int, Int> {
+        val landscape = pw >= ph
+        val maxW = if (landscape) 1920 else 1080
+        val maxH = if (landscape) 1080 else 1920
+        val scale = minOf(1f, maxW / pw.toFloat(), maxH / ph.toFloat())
+        val w = ((pw * scale).toInt() / 16 * 16).coerceAtLeast(320)
+        val h = ((ph * scale).toInt() / 16 * 16).coerceAtLeast(240)
+        val dpWidth = maxOf(cssW, 900)
+        val dpi = (160f * w / dpWidth).toInt().coerceIn(100, 320)
+        return Triple(w, h, dpi)
+    }
+
+    /** IPv4 del telefono nella rete locale: prima il Wi‑Fi, poi l'hotspot. */
+    private fun localIp(): String? {
+        val all = runCatching { NetworkInterface.getNetworkInterfaces()?.toList().orEmpty() }.getOrDefault(emptyList())
+        val candidates = all.filter { runCatching { it.isUp && !it.isLoopback }.getOrDefault(false) }
+            .flatMap { nif ->
+                nif.inetAddresses.toList()
+                    .filterIsInstance<Inet4Address>()
+                    .filter { it.isSiteLocalAddress }
+                    .map { nif.name to it.hostAddress }
+            }
+        fun rank(name: String): Int = when {
+            name.startsWith("wlan") -> 0
+            name.startsWith("ap") || name.startsWith("swlan") -> 1
+            name.startsWith("eth") -> 2
+            // Rete mobile e VPN: non raggiungibili dagli altri dispositivi.
+            name.startsWith("rmnet") || name.startsWith("ccmni") || name.startsWith("tun") -> 9
+            else -> 5
+        }
+        return candidates.filter { rank(it.first) < 9 }.minByOrNull { rank(it.first) }?.second
+    }
+}
+
+/** Tasto "Ferma" della notifica. */
+class WebShareStopReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        WebShare.stop()
+    }
+}

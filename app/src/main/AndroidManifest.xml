@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- KDE Connect: trovare i PC sulla rete Wi‑Fi (Android 17 e successivi lo chiedono a parte). -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+    <!-- Desktop nel browser: Wi‑Fi senza risparmio energetico mentre si trasmette (WifiLock) -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <!-- FireBrowser: videochiamate e siti che chiedono la posizione (solo se l'utente consente) -->
     <uses-permission android:name="android.permission.CAMERA" />
@@ -191,6 +193,11 @@
         <!-- Pulsanti della notifica multimediale (PC con KDE Connect, browser, Lettore) -->
         <receiver
             android:name=".desktop.MediaNotificationReceiver"
+            android:exported="false" />
+
+        <!-- Tasto "Ferma" della notifica del desktop nel browser -->
+        <receiver
+            android:name=".web.WebShareStopReceiver"
             android:exported="false" />
 
         <!-- Pulsanti della notifica di prova (Impostazioni → Notifiche) -->

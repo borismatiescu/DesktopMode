@@ -47,16 +47,23 @@ import it.brm4t.desktopmode.presentation.PresentationController
 import it.brm4t.desktopmode.presentation.PresentationDesktop
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.drop
+import it.brm4t.desktopmode.web.WebShare
 
 /** Dopo quanto tempo senza tocchi il trackpad si abbassa, e a che luminosità (0..1). */
 private const val DIM_DELAY_MS = 30_000L
 private const val DIM_BRIGHTNESS = 0.02f
+
+/** Extra dell'intent della notifica: apre la finestra della condivisione nel browser. */
+const val EXTRA_WEB_SHARE = "it.brm4t.desktopmode.WEB_SHARE"
 
 /** Schermo del telefono: launcher normale, oppure trackpad quando c'è un monitor. */
 class MainActivity : ComponentActivity() {
 
     private val cursor = DesktopSession.cursor
     private var externalDisplay by mutableStateOf<Display?>(null)
+
+    /** Tasto Trasmetti: finestra "Schermo wireless / Browser web". */
+    private var castChoiceOpen by mutableStateOf(false)
 
     private lateinit var displayManager: DisplayManager
     private val handler = Handler(Looper.getMainLooper())
@@ -128,6 +135,13 @@ class MainActivity : ComponentActivity() {
                 androidx.compose.runtime.LaunchedEffect(kdeInput, tvOn) { updateExternalMouse() }
                 // Finestra di KDE Connect (ricerca dei PC, associazione), sopra qualsiasi pagina.
                 it.brm4t.desktopmode.ui.KdeConnectDialog()
+                // Trasmetti: schermo wireless o browser web; poi codice e indirizzo per il browser.
+                it.brm4t.desktopmode.ui.CastChoiceDialog(
+                    open = castChoiceOpen,
+                    onDismiss = { castChoiceOpen = false },
+                    onWireless = ::openCastPanel,
+                )
+                it.brm4t.desktopmode.ui.WebShareDialog()
                 // Lucchetto (schermo nero): stessa gestione con la TV e in modalità KDE.
                 val onScreenLockChanged: (Boolean) -> Unit = { locked ->
                     screenLocked = locked
@@ -172,7 +186,7 @@ class MainActivity : ComponentActivity() {
                         mirroringDisplayName = display?.name,
                         mirrorOnly = false,
                         onDesktopMode = ::exitMirroring,
-                        onCast = ::openCastPanel,
+                        onCast = { castChoiceOpen = true },
                         onDisconnect = ::disconnectTv,
                         onLaunchOnPhone = {
                             startActivity(Intent(this, PhoneDesktopActivity::class.java))
@@ -232,6 +246,11 @@ class MainActivity : ComponentActivity() {
         it.brm4t.desktopmode.presentation.DownloadNotifier.handleIntent(this, intent)
         // Aperta toccando la notifica di un sito: clic al sito e scheda davanti sul monitor.
         it.brm4t.desktopmode.presentation.FireWebNotifications.handleIntent(intent)
+        // Aperta dalla notifica della condivisione nel browser: codice e indirizzo.
+        if (intent?.getBooleanExtra(EXTRA_WEB_SHARE, false) == true) {
+            intent.removeExtra(EXTRA_WEB_SHARE)
+            if (WebShare.active) WebShare.dialogOpen = true
+        }
     }
 
     /**
@@ -345,8 +364,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         handler.removeCallbacks(dimRunnable)
-        // Chiudendo DesktopMode lo schermo esterno torna a duplicare il telefono.
-        if (externalDisplay != null && !DesktopSession.mirroring) DesktopSession.enterMirroring()
+        // Chiudendo DesktopMode lo schermo esterno torna a duplicare il telefono
+        // (il browser invece non avrebbe più niente da mostrare: la condivisione si ferma).
+        if (WebShare.active) WebShare.stop()
+        else if (externalDisplay != null && !DesktopSession.mirroring) DesktopSession.enterMirroring()
         displayManager.unregisterDisplayListener(displayListener)
         it.brm4t.desktopmode.desktop.DisplaySettings.removeListener(displaySettingsListener)
         handler.removeCallbacks(ensureDesktop)
@@ -359,9 +380,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun refreshExternalDisplay() {
-        val externals = displayManager
+        var externals = displayManager
             .getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
             .filter { it.displayId != Display.DEFAULT_DISPLAY }
+        // Condivisione nel browser solo senza monitor: se se ne collega uno, si ferma e vince il monitor.
+        if (WebShare.active && externals.any { !WebShare.isWebDisplay(it) }) {
+            WebShare.stop("Monitor collegato: condivisione nel browser fermata")
+            externals = externals.filter { !WebShare.isWebDisplay(it) }
+        }
         // Con due monitor: lo schermo 1 scelto nell'app Schermi (altrimenti il primo trovato).
         val primary = externals.firstOrNull { ScreenLayout.keyOf(it) == ScreenLayout.primaryKey }
             ?: externals.firstOrNull()
@@ -409,6 +435,8 @@ class MainActivity : ComponentActivity() {
 
         // Schermo nuovo: riproviamo la modalità scelta dall'utente.
         if (display.displayId != appliedDisplayId) DesktopSession.resetRejection()
+        // Nello schermo del browser le app del telefono non si aprono: sempre la Presentazione.
+        if (WebShare.isWebDisplay(display)) DesktopSession.onExternalDisplayRejected()
         val mode = DesktopSession.effectiveMode
         val displayIds = externals.map { it.displayId }.toSet()
         // Dov'era il cursore prima del reset qui sotto (per lasciarlo sul monitor rimasto collegato).
@@ -786,6 +814,11 @@ class MainActivity : ComponentActivity() {
     @Suppress("DEPRECATION")
     private fun disconnectTv() {
         castRequested = false
+        // Desktop nel browser: "Scollega" ferma la condivisione.
+        if (WebShare.isWebDisplay(externalDisplay)) {
+            WebShare.stop()
+            return
+        }
         runCatching {
             val router = getSystemService(MediaRouter::class.java)
             router.selectRoute(MediaRouter.ROUTE_TYPE_LIVE_VIDEO, router.defaultRoute)
@@ -820,6 +853,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun enterMirroring() {
+        // Il browser non può duplicare lo schermo del telefono (non è un vero monitor).
+        if (WebShare.isWebDisplay(externalDisplay)) {
+            Toast.makeText(this, "Nel browser si vede solo il desktop", Toast.LENGTH_SHORT).show()
+            return
+        }
         keyboardOpen = false
         handler.removeCallbacks(ensureDesktop)
         DesktopSession.enterMirroring()

@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Desktop del telefono</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; color: #e6e8ec;
+               font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  video { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+  #msg { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); text-align: center; font-size: 17px;
+         padding: 18px 22px; background: rgba(24, 26, 32, .9); border-radius: 14px; max-width: 80%; }
+  #fs { position: fixed; right: 12px; bottom: 12px; padding: 8px 14px; border-radius: 10px; border: 0;
+        background: rgba(40, 44, 52, .8); color: #fff; font-size: 14px; cursor: pointer; opacity: 0; transition: opacity .3s; }
+  body.ui #fs, #fs:focus { opacity: 1; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<video id="v" muted autoplay playsinline disablepictureinpicture></video>
+<div id="msg">Collegamento…</div>
+<button id="fs" type="button">⛶ Schermo intero</button>
+<script>
+'use strict';
+/*
+ * Il telefono manda il video H.264 (formato Annex-B) su WebSocket:
+ *   [1][larghezza 2][altezza 2][SPS/PPS]                    parametri (all'inizio e a ogni cambio di misura)
+ *   [2][1 = completo][tempo µs 8 byte][fotogramma]          un fotogramma
+ * Qui ogni fotogramma diventa un pezzo di MP4 frammentato e va al lettore del browser (Media Source).
+ * WebCodecs sarebbe più semplice ma su http:// (non https) i browser non lo concedono.
+ */
+const video = document.getElementById('v');
+const msg = document.getElementById('msg');
+const MS = window.ManagedMediaSource || window.MediaSource;
+
+let ws = null, ms = null, sb = null, queue = [];
+let initSeg = null, codec = null, seq = 1, baseTime = 0, lastPts = -1, waitingKey = true, ended = false;
+
+function show(text) {
+  msg.textContent = text || '';
+  msg.classList.toggle('hidden', !text);
+}
+
+// ------------------------------------------------------------------ MP4 frammentato
+
+const enc = new TextEncoder();
+function concat(arrs) {
+  let len = 0;
+  for (const a of arrs) len += a.length;
+  const out = new Uint8Array(len);
+  let o = 0;
+  for (const a of arrs) { out.set(a, o); o += a.length; }
+  return out;
+}
+function be16(n) { const b = new Uint8Array(2); new DataView(b.buffer).setUint16(0, n); return b; }
+function be32(n) { const b = new Uint8Array(4); new DataView(b.buffer).setUint32(0, n >>> 0); return b; }
+function be64(n) {
+  const b = new Uint8Array(8), dv = new DataView(b.buffer);
+  dv.setUint32(0, Math.floor(n / 4294967296));
+  dv.setUint32(4, n >>> 0);
+  return b;
+}
+function bytes(...v) { return new Uint8Array(v); }
+function box(type, ...payload) {
+  const body = concat(payload);
+  const out = new Uint8Array(8 + body.length);
+  new DataView(out.buffer).setUint32(0, out.length);
+  out.set(enc.encode(type), 4);
+  out.set(body, 8);
+  return out;
+}
+function fullbox(type, version, flags, ...payload) {
+  return box(type, bytes(version, (flags >> 16) & 255, (flags >> 8) & 255, flags & 255), ...payload);
+}
+
+/** Divide un flusso Annex-B (00 00 01 / 00 00 00 01) nelle sue unità NAL. */
+function nals(buf) {
+  const out = [];
+  let i = 0, start = -1;
+  const n = buf.length;
+  while (i + 2 < n) {
+    if (buf[i] === 0 && buf[i + 1] === 0) {
+      let sc = 0;
+      if (buf[i + 2] === 1) sc = 3;
+      else if (buf[i + 2] === 0 && i + 3 < n && buf[i + 3] === 1) sc = 4;
+      if (sc) {
+        if (start >= 0) out.push(buf.subarray(start, i));
+        i += sc;
+        start = i;
+        continue;
+      }
+    }
+    i++;
+  }
+  if (start >= 0 && start < n) out.push(buf.subarray(start, n));
+  return out;
+}
+
+const TIMESCALE = 1000000; // microsecondi, come i tempi dell'encoder
+const MATRIX = [0x00010000, 0, 0, 0, 0x00010000, 0, 0, 0, 0x40000000].map(be32);
+
+function initSegment(w, h, sps, pps) {
+  const avcC = box('avcC', bytes(1, sps[1], sps[2], sps[3], 0xff, 0xe1), be16(sps.length), sps,
+                   bytes(1), be16(pps.length), pps);
+  const avc1 = box('avc1', new Uint8Array(6), be16(1), new Uint8Array(16), be16(w), be16(h),
+                   be32(0x00480000), be32(0x00480000), be32(0), be16(1), new Uint8Array(32),
+                   be16(0x18), be16(0xffff), avcC);
+  const stbl = box('stbl',
+    fullbox('stsd', 0, 0, be32(1), avc1),
+    fullbox('stts', 0, 0, be32(0)),
+    fullbox('stsc', 0, 0, be32(0)),
+    fullbox('stsz', 0, 0, be32(0), be32(0)),
+    fullbox('stco', 0, 0, be32(0)));
+  const dinf = box('dinf', fullbox('dref', 0, 0, be32(1), fullbox('url ', 0, 1)));
+  const minf = box('minf', fullbox('vmhd', 0, 1, new Uint8Array(8)), dinf, stbl);
+  const hdlr = fullbox('hdlr', 0, 0, be32(0), enc.encode('vide'), new Uint8Array(12), enc.encode('fdc\0'));
+  const mdhd = fullbox('mdhd', 0, 0, be32(0), be32(0), be32(TIMESCALE), be32(0), be16(0x55c4), be16(0));
+  const tkhd = fullbox('tkhd', 0, 3, be32(0), be32(0), be32(1), be32(0), be32(0), new Uint8Array(8),
+                       be16(0), be16(0), be16(0), be16(0), ...MATRIX, be32(w * 65536), be32(h * 65536));
+  const trak = box('trak', tkhd, box('mdia', mdhd, hdlr, minf));
+  const mvhd = fullbox('mvhd', 0, 0, be32(0), be32(0), be32(TIMESCALE), be32(0), be32(0x00010000), be16(0x0100),
+                       new Uint8Array(10), ...MATRIX, new Uint8Array(24), be32(2));
+  const mvex = box('mvex', fullbox('trex', 0, 0, be32(1), be32(1), be32(0), be32(0), be32(0)));
+  const ftyp = box('ftyp', enc.encode('isom'), be32(0x200), enc.encode('isomiso5avc1mp41'));
+  return concat([ftyp, box('moov', mvhd, trak, mvex)]);
+}
+
+function mediaSegment(seqNo, time, dur, key, data) {
+  const sampleFlags = key ? 0x02000000 : 0x01010000;
+  const mfhd = fullbox('mfhd', 0, 0, be32(seqNo));
+  const tfhd = fullbox('tfhd', 0, 0x020000, be32(1)); // default-base-is-moof
+  const tfdt = fullbox('tfdt', 1, 0, be64(time));
+  const moofWith = off => box('moof', mfhd, box('traf', tfhd, tfdt,
+    fullbox('trun', 0, 0x000701, be32(1), be32(off), be32(dur), be32(data.length), be32(sampleFlags))));
+  const size = moofWith(0).length;
+  return concat([moofWith(size + 8), box('mdat', data)]);
+}
+
+// ------------------------------------------------------------------ Lettore
+
+function onConfig(w, h, csd) {
+  let sps = null, pps = null;
+  for (const n of nals(csd)) {
+    const t = n[0] & 31;
+    if (t === 7) sps = n; else if (t === 8) pps = n;
+  }
+  if (!sps || !pps) return;
+  codec = 'avc1.' + [sps[1], sps[2], sps[3]].map(x => x.toString(16).padStart(2, '0')).join('');
+  initSeg = initSegment(w, h, sps, pps);
+  openSource();
+}
+
+function openSource() {
+  queue = [];
+  sb = null;
+  seq = 1;
+  baseTime = 0;
+  lastPts = -1;
+  waitingKey = true;
+  const source = new MS();
+  ms = source;
+  if (window.ManagedMediaSource) video.disableRemotePlayback = true;
+  const url = URL.createObjectURL(source);
+  source.addEventListener('sourceopen', () => {
+    URL.revokeObjectURL(url);
+    if (ms !== source) return;
+    try {
+      sb = source.addSourceBuffer('video/mp4; codecs="' + codec + '"');
+    } catch (e) {
+      show('Questo browser non riesce a mostrare il video (' + codec + ')');
+      return;
+    }
+    // "sequence": i pezzi si mettono uno dopo l'altro, senza buchi anche se il desktop è fermo.
+    sb.mode = 'sequence';
+    sb.addEventListener('updateend', pump);
+    sb.addEventListener('error', () => openSource());
+    queue.unshift(initSeg);
+    pump();
+  }, { once: true });
+  video.src = url;
+}
+
+function onFrame(data, pts, key) {
+  if (!initSeg) return;
+  if (waitingKey) {
+    if (!key) return;
+    waitingKey = false;
+  }
+  const parts = [];
+  for (const n of nals(data)) {
+    const t = n[0] & 31;
+    if (t === 7 || t === 8 || t === 9) continue; // parametri e delimitatori: già nell'init
+    parts.push(be32(n.length), n);
+  }
+  if (!parts.length) return;
+  const dur = lastPts < 0 ? 33333 : Math.min(Math.max(pts - lastPts, 5000), 100000);
+  lastPts = pts;
+  queue.push(mediaSegment(seq++, baseTime, dur, key, concat(parts)));
+  baseTime += dur;
+  // Il browser non sta dietro (scheda in secondo piano?): si riparte dal prossimo fotogramma completo.
+  if (queue.length > 90) {
+    queue = queue.slice(0, 1).filter(q => q === initSeg);
+    waitingKey = true;
+  }
+  pump();
+}
+
+function pump() {
+  if (!sb || sb.updating || !queue.length) return;
+  const b = video.buffered;
+  // Teniamo solo gli ultimi secondi: la memoria del lettore non si riempie.
+  if (b.length && video.currentTime - b.start(0) > 15) {
+    try { sb.remove(0, video.currentTime - 5); return; } catch (_) {}
+  }
+  try {
+    sb.appendBuffer(queue.shift());
+  } catch (e) {
+    console.warn(e);
+    openSource();
+  }
+}
+
+// Sempre in diretta: se il lettore resta indietro salta all'ultimo fotogramma.
+setInterval(() => {
+  const b = video.buffered;
+  if (!b.length) return;
+  const end = b.end(b.length - 1);
+  if (video.paused) video.play().catch(() => {});
+  if (end - video.currentTime > 0.3 || video.currentTime < b.start(0)) video.currentTime = Math.max(b.start(0), end - 0.03);
+}, 200);
+
+video.addEventListener('playing', () => show(''));
+
+// ------------------------------------------------------------------ Collegamento
+
+function sendSize(type) {
+  if (!ws || ws.readyState !== 1) return;
+  ws.send(JSON.stringify({ t: type, w: window.innerWidth, h: window.innerHeight, dpr: window.devicePixelRatio || 1 }));
+}
+
+function connect() {
+  ws = new WebSocket('ws://' + location.host + '/ws');
+  ws.binaryType = 'arraybuffer';
+  ws.onopen = () => { show('In attesa dell\'immagine…'); sendSize('hello'); };
+  ws.onmessage = e => {
+    if (typeof e.data === 'string') {
+      if (!e.data) return;
+      try {
+        const o = JSON.parse(e.data);
+        if (o.t === 'bye') { ended = true; show('Condivisione terminata dal telefono'); ws.close(); }
+      } catch (_) {}
+      return;
+    }
+    const b = new Uint8Array(e.data);
+    if (b[0] === 1) {
+      onConfig((b[1] << 8) | b[2], (b[3] << 8) | b[4], b.subarray(5));
+    } else if (b[0] === 2) {
+      let pts = 0;
+      for (let i = 2; i < 10; i++) pts = pts * 256 + b[i];
+      onFrame(b.subarray(10), pts, b[1] === 1);
+    }
+  };
+  ws.onclose = () => {
+    if (ended) return;
+    show('Collegamento perso, riprovo…');
+    // Se il browser è stato tolto dalla lista sul telefono torna la pagina del codice.
+    setTimeout(() => {
+      fetch('/', { cache: 'no-store' })
+        .then(r => r.text())
+        .then(t => { if (t.includes('id="code"')) location.reload(); else connect(); })
+        .catch(() => setTimeout(connect, 2000));
+    }, 1500);
+  };
+}
+
+setInterval(() => { if (ws && ws.readyState === 1) ws.send('{"t":"ping"}'); }, 5000);
+
+let resizeTimer = 0;
+window.addEventListener('resize', () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => sendSize('size'), 300);
+});
+
+// Tasto schermo intero: compare muovendo il mouse o toccando, sparisce dopo 3 secondi.
+const fsButton = document.getElementById('fs');
+let uiTimer = 0;
+function showUi() {
+  document.body.classList.add('ui');
+  clearTimeout(uiTimer);
+  uiTimer = setTimeout(() => document.body.classList.remove('ui'), 3000);
+}
+window.addEventListener('pointermove', showUi);
+window.addEventListener('pointerdown', showUi);
+function toggleFullscreen() {
+  const d = document;
+  if (d.fullscreenElement || d.webkitFullscreenElement) {
+    (d.exitFullscreen || d.webkitExitFullscreen).call(d);
+  } else {
+    const el = d.documentElement;
+    if (el.requestFullscreen) el.requestFullscreen().catch(() => {});
+    else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+    else if (video.webkitEnterFullscreen) video.webkitEnterFullscreen(); // iPhone
+  }
+}
+fsButton.addEventListener('click', toggleFullscreen);
+video.addEventListener('dblclick', toggleFullscreen);
+
+if (!MS) show('Questo browser non riesce a mostrare il video: usa Chrome, Edge, Firefox o Safari aggiornati');
+else connect();
+</script>
+</body>
+</html>
