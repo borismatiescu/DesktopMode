@@ -213,6 +213,19 @@
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
 
+        <!-- Touchpad dall'orologio Wear OS (modulo :wear), via Data Layer di Google -->
+        <service
+            android:name=".desktop.WearPointerService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
+                <data
+                    android:host="*"
+                    android:pathPrefix="/fdc/pointer"
+                    android:scheme="wear" />
+            </intent-filter>
+        </service>
+
         <!-- Cursore sopra tutte le finestre + click/trascinamenti nelle altre app -->
         <service
             android:name=".desktop.CursorAccessibilityService"

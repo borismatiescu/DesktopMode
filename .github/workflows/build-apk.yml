@@ -85,6 +85,13 @@ jobs:
           path: app/build/outputs/apk/${{ env.BUILD_TYPE }}/*.apk
           if-no-files-found: error
 
+      # APK dell'orologio Wear OS (modulo :wear): si installa sull'orologio con adb.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DesktopMode-wear-${{ env.BUILD_TYPE }}-${{ github.run_number }}
+          path: wear/build/outputs/apk/${{ env.BUILD_TYPE }}/*.apk
+          if-no-files-found: warn
+
       # Release firmata compilata su main o su un branch di Claude mobile (claude…): Release
       # "Build N" con l'APK, scaricabile con un tocco da github.com/<repo>/releases (dal telefono,
       # senza zip). N = versionCode dell'APK (100 + numero di commit, vedi app/build.gradle.kts):
@@ -97,12 +104,14 @@ jobs:
           N=$((100 + $(git rev-list --count HEAD)))
           APK=$(ls app/build/outputs/apk/release/*.apk | head -n 1)
           cp "$APK" "DesktopMode-build-$N.apk"
+          WEAR=$(ls wear/build/outputs/apk/release/*.apk 2>/dev/null | head -n 1)
+          [ -n "$WEAR" ] && cp "$WEAR" "DesktopMode-wear-build-$N.apk"
           # Stesso commit già pubblicato (es. stesso push su due branch): niente doppione.
           if gh release view "build-$N" >/dev/null 2>&1; then
             echo "Release build-$N già presente."
             exit 0
           fi
-          gh release create "build-$N" "DesktopMode-build-$N.apk" \
+          gh release create "build-$N" DesktopMode-build-$N.apk DesktopMode-wear-build-$N.apk \
             --target "${{ github.sha }}" \
             --title "Build $N" \
             --notes "APK release firmato, commit ${GITHUB_SHA::7} (${GITHUB_REF_NAME})" \

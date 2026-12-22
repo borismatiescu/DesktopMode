@@ -93,6 +93,8 @@ dependencies {
     // Shizuku (opzionale): funzioni avanzate con i permessi della shell adb
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)
+    // Data Layer: riceve i comandi del touchpad dall'orologio Wear OS
+    implementation(libs.play.services.wearable)
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)

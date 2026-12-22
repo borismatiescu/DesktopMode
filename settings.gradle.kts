@@ -28,4 +28,6 @@ dependencyResolutionManagement {
 
 rootProject.name = "DesktopMode"
 include(":app")
+// Orologio Wear OS: touchpad che comanda il cursore del desktop
+include(":wear")
  

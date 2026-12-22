@@ -1,0 +1,154 @@
+package it.brm4t.desktopmode.wear
+
+import android.os.Bundle
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
+
+/**
+ * Touchpad a schermo intero:
+ * - un dito: sposta il cursore; un tocco = click;
+ * - tieni premuto e poi muovi: trascinamento;
+ * - due dita: scorrimento; un tocco con due dita = tasto destro.
+ * Lo schermo resta acceso finché l'app è aperta (altrimenti il touchpad si spegne a metà gesto).
+ */
+class MainActivity : ComponentActivity() {
+
+    private lateinit var sender: PointerSender
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        sender = PointerSender(applicationContext)
+        setContent { Touchpad(sender) }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        sender.start()
+    }
+
+    override fun onStop() {
+        sender.stop()
+        super.onStop()
+    }
+}
+
+/** Moltiplicatore dello spostamento del dito: lo schermo dell'orologio è minuscolo, serve un po' di guadagno. */
+private const val GAIN = 2.5f
+/** Pressione prolungata (ms) per iniziare il trascinamento. */
+private const val LONG_PRESS_MS = 450L
+/** Un tocco a due dita più breve di così (ms) e senza scorrimento vale come tasto destro. */
+private const val TWO_FINGER_TAP_MS = 300L
+
+private enum class Phase { TAP, MOVE, LONG_PRESS, TWO_FINGERS }
+private enum class Mode { MOVE, DRAG, SCROLL }
+
+@Composable
+private fun Touchpad(sender: PointerSender) {
+    val slop = LocalViewConfiguration.current.touchSlop
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .pointerInput(sender, slop) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val startTime = down.uptimeMillis
+
+                    // Fase 1: capire che gesto è (tocco, movimento, pressione lunga, due dita).
+                    var phase = Phase.LONG_PRESS
+                    try {
+                        withTimeout(LONG_PRESS_MS) {
+                            while (true) {
+                                val e = awaitPointerEvent()
+                                if (e.changes.count { it.pressed } >= 2) { phase = Phase.TWO_FINGERS; break }
+                                val c = e.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!c.pressed) { phase = Phase.TAP; break }
+                                if ((c.position - down.position).getDistance() > slop) { phase = Phase.MOVE; break }
+                            }
+                        }
+                    } catch (_: PointerEventTimeoutCancellationException) {
+                        // Scaduto il tempo senza muoversi: pressione lunga.
+                    }
+
+                    if (phase == Phase.TAP) {
+                        sender.click()
+                        return@awaitEachGesture
+                    }
+
+                    var mode = when (phase) {
+                        Phase.TWO_FINGERS -> Mode.SCROLL
+                        Phase.LONG_PRESS -> { sender.dragStart(); Mode.DRAG }
+                        else -> Mode.MOVE
+                    }
+                    var scrollStarted = false
+                    var scrolled = 0f
+                    val twoStart = if (mode == Mode.SCROLL) startTime else 0L
+                    var lastTime = startTime
+
+                    // Fase 2: segue il dito fino al rilascio.
+                    while (true) {
+                        val e = awaitPointerEvent()
+                        val pressed = e.changes.filter { it.pressed }
+                        if (pressed.isEmpty()) break
+                        lastTime = e.changes.maxOf { it.uptimeMillis }
+                        if (mode == Mode.MOVE && pressed.size >= 2) mode = Mode.SCROLL
+
+                        // Spostamento medio dei diti appoggiati.
+                        var d = Offset.Zero
+                        pressed.forEach { d += it.position - it.previousPosition }
+                        d = d / pressed.size.toFloat() * GAIN
+
+                        when (mode) {
+                            Mode.MOVE -> sender.move(d.x, d.y)
+                            Mode.DRAG -> sender.dragMove(d.x, d.y)
+                            Mode.SCROLL -> {
+                                scrolled += d.getDistance()
+                                // Si parte a scorrere solo dopo un po' di movimento, così un tocco
+                                // a due dita non diventa un clic fantasma.
+                                if (!scrollStarted && scrolled > slop * GAIN) {
+                                    scrollStarted = true
+                                    sender.scrollStart()
+                                }
+                                if (scrollStarted) sender.scrollMove(d.x, d.y)
+                            }
+                        }
+                        e.changes.forEach { it.consume() }
+                    }
+
+                    when (mode) {
+                        Mode.DRAG -> sender.dragEnd()
+                        Mode.SCROLL -> {
+                            if (scrollStarted) sender.scrollEnd()
+                            else if (twoStart != 0L && lastTime - twoStart < TWO_FINGER_TAP_MS) sender.rightClick()
+                        }
+                        Mode.MOVE -> Unit
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicText(
+            text = if (sender.connected) "Touchpad" else "Cerco il telefono…",
+            style = TextStyle(color = Color(0x55FFFFFF), fontSize = 14.sp, textAlign = TextAlign.Center),
+        )
+    }
+}
