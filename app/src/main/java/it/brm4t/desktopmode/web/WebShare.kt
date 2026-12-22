@@ -91,6 +91,19 @@ object WebShare {
     private var curDpi = 0
     private var pendingResize: Runnable? = null
 
+    /**
+     * Cambio di misura dello schermo del browser (es. schermo intero). Android chiude da solo la
+     * plancia di uno schermo che cambia misura, e MainActivity lo tratterebbe come un monitor
+     * scollegato (finestre spostate altrove, desktop senza plancia): prima la toglie lei,
+     * come per il cambio di densità, e dopo la riapre con le finestre al loro posto.
+     */
+    interface ResizeHooks {
+        fun beforeResize(displayId: Int)
+        fun afterResize(displayId: Int)
+    }
+
+    var resizeHooks: ResizeHooks? = null
+
     val displayId: Int? get() = virtualDisplay?.display?.displayId
 
     fun isWebDisplay(d: Display?): Boolean = d != null && virtualDisplay != null && d.displayId == displayId
@@ -333,8 +346,11 @@ object WebShare {
             val vd = virtualDisplay ?: return@Runnable
             val old = stream
             val st = newStream(w, h) ?: return@Runnable
+            val id = displayId
+            id?.let { resizeHooks?.beforeResize(it) }
             vd.resize(w, h, dpi)
             vd.surface = st.surface
+            id?.let { resizeHooks?.afterResize(it) }
             stream = st
             old?.release()
             curW = w

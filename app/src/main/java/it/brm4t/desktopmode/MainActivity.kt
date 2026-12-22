@@ -95,6 +95,28 @@ class MainActivity : ComponentActivity() {
         override fun onDisplayChanged(displayId: Int) = refreshExternalDisplay()
     }
 
+    /** Lo schermo del browser sta cambiando misura: la sua plancia si riapre dopo, non prima. */
+    private var webResizing = false
+
+    /**
+     * Browser a schermo intero (o finestra ridimensionata): come recreatePresentation, la plancia
+     * esce dall'elenco PRIMA di chiuderla, così non è un "monitor scollegato" e le finestre
+     * restano dove sono; si riapre alla misura nuova appena Android l'ha applicata.
+     */
+    private val webResizeHooks = object : WebShare.ResizeHooks {
+        override fun beforeResize(displayId: Int) {
+            webResizing = true
+            presentations.remove(displayId)?.let { runCatching { it.dismiss() } }
+        }
+
+        override fun afterResize(displayId: Int) {
+            handler.postDelayed({
+                webResizing = false
+                refreshExternalDisplay()
+            }, 300)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -102,6 +124,7 @@ class MainActivity : ComponentActivity() {
         it.brm4t.desktopmode.desktop.PhoneTouchpad.install(application)
         displayManager = getSystemService(DisplayManager::class.java)
         displayManager.registerDisplayListener(displayListener, handler)
+        WebShare.resizeHooks = webResizeHooks
         it.brm4t.desktopmode.desktop.DisplaySettings.addListener(displaySettingsListener)
         // Ogni nuovo avvio parte in modalità desktop.
         DesktopSession.exitMirroring()
@@ -368,6 +391,7 @@ class MainActivity : ComponentActivity() {
         handler.removeCallbacks(dimRunnable)
         // Chiudendo DesktopMode lo schermo esterno torna a duplicare il telefono
         // (il browser invece non avrebbe più niente da mostrare: la condivisione si ferma).
+        if (WebShare.resizeHooks === webResizeHooks) WebShare.resizeHooks = null
         if (WebShare.active) WebShare.stop()
         else if (externalDisplay != null && !DesktopSession.mirroring) DesktopSession.enterMirroring()
         displayManager.unregisterDisplayListener(displayListener)
@@ -528,6 +552,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showPresentation(display: Display, controller: PresentationController) {
+        // Schermo del browser a metà del cambio di misura: la plancia si riapre in afterResize.
+        if (webResizing && WebShare.isWebDisplay(display)) return
         val id = display.displayId
         val key = ScreenLayout.keyOf(display)
         val current = presentations[id]
