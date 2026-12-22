@@ -1,5 +1,10 @@
 package it.brm4t.desktopmode.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.media.projection.MediaProjectionConfig
+import android.media.projection.MediaProjectionManager
+import android.os.Build
 import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -18,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -177,8 +183,77 @@ private fun ActivePanel() {
         color = if (WebShare.viewers > 0) Color(0xFF8BD17C) else Dim,
         fontSize = 13.sp,
     )
+    AudioRow()
     WebShare.message?.let { Text(it, color = Danger, fontSize = 13.sp) }
     Action("Ferma la condivisione", color = Danger) { WebShare.stop() }
+}
+
+/** Interruttore "Audio nel browser": acceso chiede il consenso di Android (a ogni avvio). */
+@Composable
+private fun AudioRow() {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(RowBg)
+            .clickable { WebShare.setAudio(!WebShare.audioWanted) }
+            .padding(start = 14.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Audio nel browser", color = Color.White, fontSize = 14.sp)
+            Text(
+                when {
+                    WebShare.audioActive -> "Attivo: nel browser tocca \"Attiva audio\""
+                    WebShare.audioWanted -> "In attesa del consenso di Android"
+                    else -> "Chiede il consenso a ogni avvio"
+                },
+                color = if (WebShare.audioActive) Color(0xFF8BD17C) else Dim,
+                fontSize = 11.sp,
+            )
+        }
+        Switch(checked = WebShare.audioWanted, onCheckedChange = { WebShare.setAudio(it) })
+    }
+}
+
+/**
+ * Permesso del microfono (Android lo richiede per catturare l'audio riprodotto) e finestra di
+ * consenso "registrazione dello schermo". Sempre presente in MainActivity: parte quando
+ * [WebShare.needsAudioConsent] diventa vero.
+ */
+@Composable
+fun WebShareAudioConsent() {
+    val context = LocalContext.current
+    val capture = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        WebShare.onAudioConsent(context, r.resultCode, r.data)
+    }
+    val captureIntent = {
+        val mpm = context.getSystemService(MediaProjectionManager::class.java)
+        // Android 14+: solo lo schermo intero (con "una sola app" si catturerebbe l'audio di quella app).
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            mpm.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
+        } else {
+            mpm.createScreenCaptureIntent()
+        }
+    }
+    val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            runCatching { capture.launch(captureIntent()) }
+                .onFailure { WebShare.onAudioDenied("Finestra di consenso non disponibile") }
+        } else {
+            WebShare.onAudioDenied("Senza il permesso del microfono Android non lascia catturare l'audio")
+        }
+    }
+    val needed = WebShare.needsAudioConsent
+    LaunchedEffect(needed) {
+        if (!needed) return@LaunchedEffect
+        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            runCatching { capture.launch(captureIntent()) }
+                .onFailure { WebShare.onAudioDenied("Finestra di consenso non disponibile") }
+        } else {
+            mic.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
 }
 
 @Composable

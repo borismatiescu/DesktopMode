@@ -42,6 +42,9 @@ class WebShareServer private constructor(
     /** Ultimi parametri SPS/PPS (messaggio già pronto): il primo pacchetto per chi si collega. */
     @Volatile private var config: ByteArray? = null
 
+    /** Parametri dell'audio AAC (null = audio spento). */
+    @Volatile private var audioConfig: ByteArray? = null
+
     @Volatile private var closed = false
 
     inner class Viewer(val id: Int, private val s: Socket, val tokenHash: String) {
@@ -78,6 +81,12 @@ class WebShareServer private constructor(
                     return
                 }
             }
+            enqueue(frame(OP_BINARY, msg))
+        }
+
+        /** Audio: niente fotogrammi completi da aspettare; se il browser è indietro il pacchetto si perde. */
+        fun sendAudio(msg: ByteArray) {
+            if (!alive || !ready || queuedBytes.get() > MAX_QUEUE) return
             enqueue(frame(OP_BINARY, msg))
         }
 
@@ -128,6 +137,22 @@ class WebShareServer private constructor(
 
     fun broadcastFrame(msg: ByteArray, key: Boolean) {
         viewers.forEach { it.sendVideo(msg, key) }
+    }
+
+    fun broadcastAudioConfig(msg: ByteArray) {
+        audioConfig = msg
+        viewers.forEach { if (it.ready) it.sendAudio(msg) }
+    }
+
+    fun broadcastAudio(msg: ByteArray) {
+        if (audioConfig == null) return
+        viewers.forEach { it.sendAudio(msg) }
+    }
+
+    /** Audio spento: le pagine chiudono il loro lettore audio. */
+    fun audioOff() {
+        audioConfig = null
+        viewers.forEach { if (it.ready) it.sendText("""{"t":"noaudio"}""") }
     }
 
     fun viewerCount(): Int = viewers.count { it.ready }
@@ -323,6 +348,7 @@ class WebShareServer private constructor(
                 if (o.optString("t") == "hello") {
                     viewer.ready = true
                     config?.let { viewer.sendConfig(it) }
+                    audioConfig?.let { viewer.sendAudio(it) }
                     WebShare.onViewersChanged(this)
                     WebShare.requestKeyFrame()
                 } else {

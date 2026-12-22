@@ -142,6 +142,8 @@ class MainActivity : ComponentActivity() {
                     onWireless = ::openCastPanel,
                 )
                 it.brm4t.desktopmode.ui.WebShareDialog()
+                // Audio nel browser: permesso del microfono e consenso di Android quando servono.
+                it.brm4t.desktopmode.ui.WebShareAudioConsent()
                 // Lucchetto (schermo nero): stessa gestione con la TV e in modalità KDE.
                 val onScreenLockChanged: (Boolean) -> Unit = { locked ->
                     screenLocked = locked

@@ -83,14 +83,33 @@ class DesktopKeepAliveService : Service() {
                 .setContentText("Browser e lettori restano attivi anche usando altre app")
         }
         val notification = builder.build()
+        // Audio nel browser: la cattura è concessa solo a un servizio in primo piano di tipo "mediaProjection".
+        val projection = WebShare.projectionInUse
+        shownProjection = projection
+        val withProjection = runCatching {
+            if (!projection) error("non richiesto")
+            startForeground(
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION,
+            )
+        }
+        if (projection && withProjection.isFailure) {
+            Log.w(TAG, "Tipo mediaProjection non concesso", withProjection.exceptionOrNull())
+            WebShare.onProjectionForegroundFailed()
+            shownProjection = false
+        }
         runCatching {
-            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+            if (withProjection.isFailure) {
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+            }
             alive = true
         }.onFailure {
             Log.w(TAG, "Servizio in primo piano non avviato", it)
             alive = false
             stopSelf()
         }
+        if (alive && withProjection.isSuccess) WebShare.onProjectionForeground(this)
         return START_NOT_STICKY
     }
 
@@ -109,6 +128,9 @@ class DesktopKeepAliveService : Service() {
 
         /** La notifica pubblicata è quella della condivisione nel browser. */
         private var shownWeb = false
+
+        /** In primo piano anche col tipo "mediaProjection" (audio nel browser). */
+        private var shownProjection = false
         private val handler = Handler(Looper.getMainLooper())
         private var pendingStop: Runnable? = null
 
@@ -127,6 +149,8 @@ class DesktopKeepAliveService : Service() {
                 pendingStop = null
                 // Già attivo ma con la notifica dell'altro tipo (monitor ↔ browser): la ripubblichiamo.
                 if (alive && shownWeb != WebShare.active) alive = false
+                // Audio nel browser acceso o spento: cambia il tipo del servizio.
+                if (alive && shownProjection != WebShare.projectionInUse) alive = false
                 if (alive) return
                 // Si avvia solo con l'app in primo piano; se ora non si può, riprova al prossimo onResume.
                 runCatching { app.startForegroundService(intent) }

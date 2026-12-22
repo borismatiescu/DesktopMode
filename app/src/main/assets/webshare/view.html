@@ -10,31 +10,39 @@
   video { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
   #msg { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); text-align: center; font-size: 17px;
          padding: 18px 22px; background: rgba(24, 26, 32, .9); border-radius: 14px; max-width: 80%; }
-  #fs { position: fixed; right: 12px; bottom: 12px; padding: 8px 14px; border-radius: 10px; border: 0;
-        background: rgba(40, 44, 52, .8); color: #fff; font-size: 14px; cursor: pointer; opacity: 0; transition: opacity .3s; }
+  .btn { position: fixed; bottom: 12px; padding: 8px 14px; border-radius: 10px; border: 0;
+         background: rgba(40, 44, 52, .8); color: #fff; font-size: 14px; cursor: pointer; }
+  #fs { right: 12px; opacity: 0; transition: opacity .3s; }
   body.ui #fs, #fs:focus { opacity: 1; }
+  /* "Attiva audio" resta visibile finché non si tocca: i browser non fanno partire il suono da soli. */
+  #snd { left: 12px; background: rgba(61, 123, 224, .9); }
   .hidden { display: none; }
 </style>
 </head>
 <body>
-<video id="v" muted autoplay playsinline disablepictureinpicture></video>
+<video id="v" muted autoplay playsinline></video>
+<audio id="a" muted autoplay></audio>
 <div id="msg">Collegamento…</div>
-<button id="fs" type="button">⛶ Schermo intero</button>
+<button id="snd" class="btn hidden" type="button">🔊 Attiva audio</button>
+<button id="fs" class="btn" type="button">⛶ Schermo intero</button>
 <script>
 'use strict';
 /*
- * Il telefono manda il video H.264 (formato Annex-B) su WebSocket:
- *   [1][larghezza 2][altezza 2][SPS/PPS]                    parametri (all'inizio e a ogni cambio di misura)
- *   [2][1 = completo][tempo µs 8 byte][fotogramma]          un fotogramma
- * Qui ogni fotogramma diventa un pezzo di MP4 frammentato e va al lettore del browser (Media Source).
- * WebCodecs sarebbe più semplice ma su http:// (non https) i browser non lo concedono.
+ * Il telefono manda su WebSocket:
+ *   [1][larghezza 2][altezza 2][SPS/PPS]           parametri del video (all'inizio e a ogni cambio di misura)
+ *   [2][1 = completo][tempo µs 8 byte][fotogramma]  un fotogramma H.264 (formato Annex-B)
+ *   [3][AudioSpecificConfig]                        parametri dell'audio AAC (se l'audio è acceso)
+ *   [4][tempo µs 8 byte][pacchetto AAC]             1024 campioni di audio
+ * Qui ogni pezzo diventa MP4 frammentato e va ai lettori del browser (Media Source), uno per il
+ * video e uno per l'audio. WebCodecs sarebbe più semplice ma su http:// i browser non lo concedono.
  */
 const video = document.getElementById('v');
+const audio = document.getElementById('a');
 const msg = document.getElementById('msg');
+const sndButton = document.getElementById('snd');
 const MS = window.ManagedMediaSource || window.MediaSource;
 
-let ws = null, ms = null, sb = null, queue = [];
-let initSeg = null, codec = null, seq = 1, baseTime = 0, lastPts = -1, waitingKey = true, ended = false;
+let ws = null, ended = false;
 
 function show(text) {
   msg.textContent = text || '';
@@ -96,96 +104,179 @@ function nals(buf) {
   return out;
 }
 
-const TIMESCALE = 1000000; // microsecondi, come i tempi dell'encoder
 const MATRIX = [0x00010000, 0, 0, 0, 0x00010000, 0, 0, 0, 0x40000000].map(be32);
 
-function initSegment(w, h, sps, pps) {
-  const avcC = box('avcC', bytes(1, sps[1], sps[2], sps[3], 0xff, 0xe1), be16(sps.length), sps,
-                   bytes(1), be16(pps.length), pps);
-  const avc1 = box('avc1', new Uint8Array(6), be16(1), new Uint8Array(16), be16(w), be16(h),
-                   be32(0x00480000), be32(0x00480000), be32(0), be16(1), new Uint8Array(32),
-                   be16(0x18), be16(0xffff), avcC);
+/** Segmento iniziale (ftyp + moov) di una traccia sola. */
+function initSegment(timescale, handler, mediaHeader, sampleEntry, w, h, volume) {
   const stbl = box('stbl',
-    fullbox('stsd', 0, 0, be32(1), avc1),
+    fullbox('stsd', 0, 0, be32(1), sampleEntry),
     fullbox('stts', 0, 0, be32(0)),
     fullbox('stsc', 0, 0, be32(0)),
     fullbox('stsz', 0, 0, be32(0), be32(0)),
     fullbox('stco', 0, 0, be32(0)));
   const dinf = box('dinf', fullbox('dref', 0, 0, be32(1), fullbox('url ', 0, 1)));
-  const minf = box('minf', fullbox('vmhd', 0, 1, new Uint8Array(8)), dinf, stbl);
-  const hdlr = fullbox('hdlr', 0, 0, be32(0), enc.encode('vide'), new Uint8Array(12), enc.encode('fdc\0'));
-  const mdhd = fullbox('mdhd', 0, 0, be32(0), be32(0), be32(TIMESCALE), be32(0), be16(0x55c4), be16(0));
+  const minf = box('minf', mediaHeader, dinf, stbl);
+  const hdlr = fullbox('hdlr', 0, 0, be32(0), enc.encode(handler), new Uint8Array(12), enc.encode('fdc\0'));
+  const mdhd = fullbox('mdhd', 0, 0, be32(0), be32(0), be32(timescale), be32(0), be16(0x55c4), be16(0));
   const tkhd = fullbox('tkhd', 0, 3, be32(0), be32(0), be32(1), be32(0), be32(0), new Uint8Array(8),
-                       be16(0), be16(0), be16(0), be16(0), ...MATRIX, be32(w * 65536), be32(h * 65536));
+                       be16(0), be16(0), be16(volume), be16(0), ...MATRIX, be32(w * 65536), be32(h * 65536));
   const trak = box('trak', tkhd, box('mdia', mdhd, hdlr, minf));
-  const mvhd = fullbox('mvhd', 0, 0, be32(0), be32(0), be32(TIMESCALE), be32(0), be32(0x00010000), be16(0x0100),
+  const mvhd = fullbox('mvhd', 0, 0, be32(0), be32(0), be32(timescale), be32(0), be32(0x00010000), be16(0x0100),
                        new Uint8Array(10), ...MATRIX, new Uint8Array(24), be32(2));
   const mvex = box('mvex', fullbox('trex', 0, 0, be32(1), be32(1), be32(0), be32(0), be32(0)));
   const ftyp = box('ftyp', enc.encode('isom'), be32(0x200), enc.encode('isomiso5avc1mp41'));
   return concat([ftyp, box('moov', mvhd, trak, mvex)]);
 }
 
-function mediaSegment(seqNo, time, dur, key, data) {
-  const sampleFlags = key ? 0x02000000 : 0x01010000;
-  const mfhd = fullbox('mfhd', 0, 0, be32(seqNo));
-  const tfhd = fullbox('tfhd', 0, 0x020000, be32(1)); // default-base-is-moof
-  const tfdt = fullbox('tfdt', 1, 0, be64(time));
-  const moofWith = off => box('moof', mfhd, box('traf', tfhd, tfdt,
-    fullbox('trun', 0, 0x000701, be32(1), be32(off), be32(dur), be32(data.length), be32(sampleFlags))));
-  const size = moofWith(0).length;
-  return concat([moofWith(size + 8), box('mdat', data)]);
+function initVideo(w, h, sps, pps) {
+  const avcC = box('avcC', bytes(1, sps[1], sps[2], sps[3], 0xff, 0xe1), be16(sps.length), sps,
+                   bytes(1), be16(pps.length), pps);
+  const avc1 = box('avc1', new Uint8Array(6), be16(1), new Uint8Array(16), be16(w), be16(h),
+                   be32(0x00480000), be32(0x00480000), be32(0), be16(1), new Uint8Array(32),
+                   be16(0x18), be16(0xffff), avcC);
+  return initSegment(1000000, 'vide', fullbox('vmhd', 0, 1, new Uint8Array(8)), avc1, w, h, 0);
 }
 
-// ------------------------------------------------------------------ Lettore
+function initAudio(asc, rate, channels) {
+  // Descrittori MPEG-4 (tutti piccoli: lunghezza in un byte).
+  const desc = (tag, ...p) => { const body = concat(p); return concat([bytes(tag, body.length), body]); };
+  const dcd = desc(0x04, bytes(0x40, 0x15, 0, 0, 0), be32(128000), be32(128000), desc(0x05, asc));
+  const esds = fullbox('esds', 0, 0, desc(0x03, be16(1), bytes(0), dcd, desc(0x06, bytes(0x02))));
+  const mp4a = box('mp4a', new Uint8Array(6), be16(1), new Uint8Array(8), be16(channels), be16(16),
+                   be16(0), be16(0), be32(rate * 65536), esds);
+  return initSegment(rate, 'soun', fullbox('smhd', 0, 0, be16(0), be16(0)), mp4a, 0, 0, 0x0100);
+}
 
-function onConfig(w, h, csd) {
+/**
+ * Un lettore (video o audio) alimentato a pezzi di MP4. Modalità "sequence": i pezzi si mettono
+ * uno dopo l'altro senza buchi, anche quando il desktop è fermo o c'è silenzio.
+ */
+class Track {
+  constructor(el, maxLag, jumpTo) {
+    this.el = el;
+    this.maxLag = maxLag;   // ritardo oltre il quale si salta in avanti (secondi)
+    this.jumpTo = jumpTo;   // dove si salta, prima della fine (secondi)
+    this.source = null;
+    this.sb = null;
+    this.queue = [];
+    this.init = null;
+    this.mime = null;
+    this.seq = 1;
+    this.time = 0;
+    this.needKey = true;
+  }
+  open(mime, init) {
+    this.mime = mime;
+    this.init = init;
+    this.reset();
+  }
+  reset() {
+    this.queue = [];
+    this.sb = null;
+    this.seq = 1;
+    this.time = 0;
+    this.needKey = true;
+    const source = new MS();
+    this.source = source;
+    if (window.ManagedMediaSource) this.el.disableRemotePlayback = true;
+    const url = URL.createObjectURL(source);
+    source.addEventListener('sourceopen', () => {
+      URL.revokeObjectURL(url);
+      if (this.source !== source) return;
+      try {
+        this.sb = source.addSourceBuffer(this.mime);
+      } catch (e) {
+        show('Questo browser non riesce a riprodurre ' + this.mime);
+        return;
+      }
+      this.sb.mode = 'sequence';
+      this.sb.addEventListener('updateend', () => this.pump());
+      this.sb.addEventListener('error', () => this.reset());
+      this.queue.unshift(this.init);
+      this.pump();
+    }, { once: true });
+    this.el.src = url;
+  }
+  close() {
+    this.source = null;
+    this.sb = null;
+    this.queue = [];
+    this.init = null;
+    this.el.removeAttribute('src');
+    this.el.load();
+  }
+  /** Aggiunge un campione lungo [dur] (nella scala dei tempi della traccia). */
+  add(data, dur, key) {
+    if (!this.init) return;
+    if (this.needKey) {
+      if (!key) return;
+      this.needKey = false;
+    }
+    const flags = key ? 0x02000000 : 0x01010000;
+    const mfhd = fullbox('mfhd', 0, 0, be32(this.seq++));
+    const tfhd = fullbox('tfhd', 0, 0x020000, be32(1)); // default-base-is-moof
+    const tfdt = fullbox('tfdt', 1, 0, be64(this.time));
+    const moofWith = off => box('moof', mfhd, box('traf', tfhd, tfdt,
+      fullbox('trun', 0, 0x000701, be32(1), be32(off), be32(dur), be32(data.length), be32(flags))));
+    const size = moofWith(0).length;
+    this.queue.push(concat([moofWith(size + 8), box('mdat', data)]));
+    this.time += dur;
+    // Il browser non sta dietro (scheda in secondo piano?): si riparte dal prossimo campione completo.
+    if (this.queue.length > 120) {
+      this.queue = this.queue.filter(q => q === this.init);
+      this.needKey = true;
+    }
+    this.pump();
+  }
+  pump() {
+    const sb = this.sb;
+    if (!sb || sb.updating || !this.queue.length) return;
+    const b = this.el.buffered;
+    // Teniamo solo gli ultimi secondi: la memoria del lettore non si riempie.
+    if (b.length && this.el.currentTime - b.start(0) > 15) {
+      try { sb.remove(0, this.el.currentTime - 5); return; } catch (_) {}
+    }
+    try {
+      sb.appendBuffer(this.queue.shift());
+    } catch (e) {
+      console.warn(e);
+      this.reset();
+    }
+  }
+  /** Sempre in diretta: se il lettore resta indietro salta all'ultimo pezzo arrivato. */
+  tick() {
+    if (!this.init) return;
+    const b = this.el.buffered;
+    if (!b.length) return;
+    const end = b.end(b.length - 1);
+    if (this.el.paused) this.el.play().catch(() => {});
+    if (end - this.el.currentTime > this.maxLag || this.el.currentTime < b.start(0)) {
+      this.el.currentTime = Math.max(b.start(0), end - this.jumpTo);
+    }
+  }
+}
+
+// ------------------------------------------------------------------ Video e audio
+
+const videoTrack = new Track(video, 0.3, 0.03);
+// L'audio salta meno volentieri (ogni salto è un piccolo "clic").
+const audioTrack = new Track(audio, 0.5, 0.1);
+let lastPts = -1;
+const AUDIO_RATE = 48000, AUDIO_CHANNELS = 2, AAC_FRAME = 1024;
+
+function onVideoConfig(w, h, csd) {
   let sps = null, pps = null;
   for (const n of nals(csd)) {
     const t = n[0] & 31;
     if (t === 7) sps = n; else if (t === 8) pps = n;
   }
   if (!sps || !pps) return;
-  codec = 'avc1.' + [sps[1], sps[2], sps[3]].map(x => x.toString(16).padStart(2, '0')).join('');
-  initSeg = initSegment(w, h, sps, pps);
-  openSource();
-}
-
-function openSource() {
-  queue = [];
-  sb = null;
-  seq = 1;
-  baseTime = 0;
+  const codec = 'avc1.' + [sps[1], sps[2], sps[3]].map(x => x.toString(16).padStart(2, '0')).join('');
   lastPts = -1;
-  waitingKey = true;
-  const source = new MS();
-  ms = source;
-  if (window.ManagedMediaSource) video.disableRemotePlayback = true;
-  const url = URL.createObjectURL(source);
-  source.addEventListener('sourceopen', () => {
-    URL.revokeObjectURL(url);
-    if (ms !== source) return;
-    try {
-      sb = source.addSourceBuffer('video/mp4; codecs="' + codec + '"');
-    } catch (e) {
-      show('Questo browser non riesce a mostrare il video (' + codec + ')');
-      return;
-    }
-    // "sequence": i pezzi si mettono uno dopo l'altro, senza buchi anche se il desktop è fermo.
-    sb.mode = 'sequence';
-    sb.addEventListener('updateend', pump);
-    sb.addEventListener('error', () => openSource());
-    queue.unshift(initSeg);
-    pump();
-  }, { once: true });
-  video.src = url;
+  videoTrack.open('video/mp4; codecs="' + codec + '"', initVideo(w, h, sps, pps));
 }
 
-function onFrame(data, pts, key) {
-  if (!initSeg) return;
-  if (waitingKey) {
-    if (!key) return;
-    waitingKey = false;
-  }
+function onVideoFrame(data, pts, key) {
   const parts = [];
   for (const n of nals(data)) {
     const t = n[0] & 31;
@@ -195,39 +286,26 @@ function onFrame(data, pts, key) {
   if (!parts.length) return;
   const dur = lastPts < 0 ? 33333 : Math.min(Math.max(pts - lastPts, 5000), 100000);
   lastPts = pts;
-  queue.push(mediaSegment(seq++, baseTime, dur, key, concat(parts)));
-  baseTime += dur;
-  // Il browser non sta dietro (scheda in secondo piano?): si riparte dal prossimo fotogramma completo.
-  if (queue.length > 90) {
-    queue = queue.slice(0, 1).filter(q => q === initSeg);
-    waitingKey = true;
-  }
-  pump();
+  videoTrack.add(concat(parts), dur, key);
 }
 
-function pump() {
-  if (!sb || sb.updating || !queue.length) return;
-  const b = video.buffered;
-  // Teniamo solo gli ultimi secondi: la memoria del lettore non si riempie.
-  if (b.length && video.currentTime - b.start(0) > 15) {
-    try { sb.remove(0, video.currentTime - 5); return; } catch (_) {}
-  }
-  try {
-    sb.appendBuffer(queue.shift());
-  } catch (e) {
-    console.warn(e);
-    openSource();
-  }
+function onAudioConfig(asc) {
+  audioTrack.open('audio/mp4; codecs="mp4a.40.2"', initAudio(asc, AUDIO_RATE, AUDIO_CHANNELS));
+  sndButton.classList.toggle('hidden', !audio.muted);
 }
 
-// Sempre in diretta: se il lettore resta indietro salta all'ultimo fotogramma.
-setInterval(() => {
-  const b = video.buffered;
-  if (!b.length) return;
-  const end = b.end(b.length - 1);
-  if (video.paused) video.play().catch(() => {});
-  if (end - video.currentTime > 0.3 || video.currentTime < b.start(0)) video.currentTime = Math.max(b.start(0), end - 0.03);
-}, 200);
+function onAudioOff() {
+  audioTrack.close();
+  sndButton.classList.add('hidden');
+}
+
+sndButton.addEventListener('click', () => {
+  audio.muted = false;
+  audio.play().catch(() => {});
+  sndButton.classList.add('hidden');
+});
+
+setInterval(() => { videoTrack.tick(); audioTrack.tick(); }, 200);
 
 video.addEventListener('playing', () => show(''));
 
@@ -247,21 +325,33 @@ function connect() {
       if (!e.data) return;
       try {
         const o = JSON.parse(e.data);
-        if (o.t === 'bye') { ended = true; show('Condivisione terminata dal telefono'); ws.close(); }
+        if (o.t === 'bye') { ended = true; onAudioOff(); show('Condivisione terminata dal telefono'); ws.close(); }
+        else if (o.t === 'noaudio') onAudioOff();
       } catch (_) {}
       return;
     }
     const b = new Uint8Array(e.data);
-    if (b[0] === 1) {
-      onConfig((b[1] << 8) | b[2], (b[3] << 8) | b[4], b.subarray(5));
-    } else if (b[0] === 2) {
-      let pts = 0;
-      for (let i = 2; i < 10; i++) pts = pts * 256 + b[i];
-      onFrame(b.subarray(10), pts, b[1] === 1);
+    switch (b[0]) {
+      case 1:
+        onVideoConfig((b[1] << 8) | b[2], (b[3] << 8) | b[4], b.subarray(5));
+        break;
+      case 2: {
+        let pts = 0;
+        for (let i = 2; i < 10; i++) pts = pts * 256 + b[i];
+        onVideoFrame(b.subarray(10), pts, b[1] === 1);
+        break;
+      }
+      case 3:
+        onAudioConfig(b.slice(1));
+        break;
+      case 4:
+        audioTrack.add(b.slice(9), AAC_FRAME, true);
+        break;
     }
   };
   ws.onclose = () => {
     if (ended) return;
+    onAudioOff();
     show('Collegamento perso, riprovo…');
     // Se il browser è stato tolto dalla lista sul telefono torna la pagina del codice.
     setTimeout(() => {

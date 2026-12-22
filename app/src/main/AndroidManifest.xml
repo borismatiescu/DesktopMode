@@ -22,6 +22,8 @@
     <!-- Plancia sui monitor: browser e lettori restano attivi mentre sul telefono si usano altre app -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- Desktop nel browser con l'audio: cattura del suono riprodotto (consenso a ogni avvio) -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
 
     <!-- Notifiche dei download di FireBrowser (avanzamento, Annulla, file scaricato) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -218,7 +220,7 @@
         <service
             android:name=".desktop.DesktopKeepAliveService"
             android:exported="false"
-            android:foregroundServiceType="mediaPlayback" />
+            android:foregroundServiceType="mediaPlayback|mediaProjection" />
 
         <!-- Touchpad dall'orologio Wear OS (modulo :wear), via Data Layer di Google -->
         <service

@@ -4,7 +4,10 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.hardware.display.DisplayManager
+import android.content.SharedPreferences
 import android.hardware.display.VirtualDisplay
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
 import android.net.wifi.WifiManager
 import android.os.Handler
 import android.os.Looper
@@ -33,6 +36,8 @@ import java.net.NetworkInterface
 object WebShare {
     private const val TAG = "FDC-Web"
     const val DISPLAY_NAME = "Browser web"
+    private const val PREFS = "web_share"
+    private const val KEY_AUDIO = "audio"
 
     /** Il browser cambia misura (finestra trascinata): aspettiamo che si fermi prima di rifare lo schermo. */
     private const val RESIZE_DELAY_MS = 800L
@@ -51,6 +56,28 @@ object WebShare {
     /** Finestra con codice, indirizzo e QR sul telefono. */
     var dialogOpen by mutableStateOf(false)
     var message by mutableStateOf<String?>(null)
+
+    // --- Audio (facoltativo): serve il consenso "registrazione dello schermo" a ogni avvio ---
+
+    /** Interruttore "Audio nel browser" (ricordato). */
+    var audioWanted by mutableStateOf(false)
+        private set
+
+    /** L'audio sta andando ai browser. */
+    var audioActive by mutableStateOf(false)
+        private set
+
+    /** Da chiedere: permesso del microfono e consenso di Android (li lancia WebShareAudioConsent). */
+    var needsAudioConsent by mutableStateOf(false)
+        private set
+
+    /** Consenso dato, in attesa che il servizio sia in primo piano col tipo "mediaProjection". */
+    private var pendingGrant: Pair<Int, Intent>? = null
+    private var projection: MediaProjection? = null
+    private var aac: AacStream? = null
+
+    /** Il servizio in primo piano deve avere anche il tipo "mediaProjection". */
+    val projectionInUse: Boolean get() = pendingGrant != null || projection != null
 
     private var appContext: Context? = null
     private var server: WebShareServer? = null
@@ -75,10 +102,14 @@ object WebShare {
         if (Looper.myLooper() == Looper.getMainLooper()) block() else main.post(block)
     }
 
+    private fun prefs(): SharedPreferences? =
+        appContext?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
     fun start(context: Context) {
         val app = context.applicationContext
         appContext = app
         WebShareAuth.init(app)
+        audioWanted = prefs()?.getBoolean(KEY_AUDIO, false) == true
         if (active) {
             refreshAddress()
             dialogOpen = true
@@ -106,11 +137,14 @@ object WebShare {
         active = true
         dialogOpen = true
         DesktopKeepAliveService.update(app, true)
+        if (audioWanted) needsAudioConsent = true
     }
 
     /** Ferma tutto: i browser vedono "condivisione terminata", lo schermo virtuale sparisce. */
     fun stop(reason: String? = null) {
         if (!active) return
+        stopAudio()
+        needsAudioConsent = false
         active = false
         viewers = 0
         pendingResize?.let { main.removeCallbacks(it) }
@@ -127,6 +161,109 @@ object WebShare {
         message = reason
         if (reason == null) dialogOpen = false
         appContext?.let { DesktopKeepAliveService.update(it, false) }
+    }
+
+    // ------------------------------------------------------------------ Audio
+
+    /** Interruttore della finestra: acceso con la condivisione attiva chiede subito il consenso. */
+    fun setAudio(on: Boolean) {
+        audioWanted = on
+        prefs()?.edit()?.putBoolean(KEY_AUDIO, on)?.apply()
+        if (on) {
+            if (active && !projectionInUse) needsAudioConsent = true
+        } else {
+            needsAudioConsent = false
+            stopAudio()
+        }
+    }
+
+    /** Permesso del microfono rifiutato: Android non lascia catturare l'audio senza. */
+    fun onAudioDenied(reason: String) {
+        needsAudioConsent = false
+        // Interruttore spento solo per ora: la scelta salvata resta, al prossimo avvio si richiede.
+        audioWanted = false
+        message = reason
+    }
+
+    /** Risposta alla finestra di consenso di Android. */
+    fun onAudioConsent(context: Context, resultCode: Int, data: Intent?) {
+        needsAudioConsent = false
+        if (resultCode != android.app.Activity.RESULT_OK || data == null) {
+            audioWanted = false
+            message = "Audio non consentito: il browser riceve solo l'immagine"
+            return
+        }
+        if (!active) return
+        message = null
+        pendingGrant = resultCode to data
+        // Il servizio si ripubblica col tipo "mediaProjection" e poi chiama onProjectionForeground.
+        DesktopKeepAliveService.update(context, true)
+    }
+
+    /**
+     * Chiamato dal servizio appena è in primo piano col tipo "mediaProjection": solo da qui
+     * Android concede la cattura (altrimenti SecurityException).
+     */
+    fun onProjectionForeground(service: Context) {
+        val (code, data) = pendingGrant ?: return
+        pendingGrant = null
+        if (!active) return
+        val mpm = service.getSystemService(MediaProjectionManager::class.java)
+        val p = runCatching { mpm.getMediaProjection(code, data) }
+            .onFailure { Log.w(TAG, "Cattura non concessa", it) }
+            .getOrNull()
+        if (p == null) {
+            message = "Android non ha concesso la cattura dell'audio"
+            appContext?.let { DesktopKeepAliveService.update(it, true) }
+            return
+        }
+        // Fermata da fuori (chip "Interrompi condivisione" di Android): l'audio si spegne, l'immagine resta.
+        p.registerCallback(object : MediaProjection.Callback() {
+            override fun onStop() = onMain { if (projection === p) stopAudio() }
+        }, main)
+        projection = p
+        val stream = AacStream(
+            p,
+            onConfig = { asc ->
+                // [3][AudioSpecificConfig]
+                val msg = ByteArray(1 + asc.size)
+                msg[0] = 3
+                System.arraycopy(asc, 0, msg, 1, asc.size)
+                server?.broadcastAudioConfig(msg)
+            },
+            onFrame = { data, ptsUs ->
+                // [4][tempo in µs, 8 byte][pacchetto AAC]
+                val msg = ByteArray(9 + data.size)
+                msg[0] = 4
+                for (i in 0 until 8) msg[1 + i] = (ptsUs shr (8 * (7 - i))).toByte()
+                System.arraycopy(data, 0, msg, 9, data.size)
+                server?.broadcastAudio(msg)
+            },
+        )
+        aac = stream
+        stream.start()
+        audioActive = true
+    }
+
+    /** Il servizio non è riuscito a mettersi in primo piano col tipo "mediaProjection". */
+    fun onProjectionForegroundFailed() {
+        pendingGrant = null
+        message = "Android non ha concesso la cattura dell'audio"
+    }
+
+    private fun stopAudio() {
+        aac?.release()
+        aac = null
+        val p = projection
+        projection = null
+        pendingGrant = null
+        runCatching { p?.stop() }
+        if (audioActive) {
+            audioActive = false
+            server?.audioOff()
+        }
+        // Il servizio torna senza il tipo "mediaProjection" (via l'icona di cattura).
+        if (active) appContext?.let { DesktopKeepAliveService.update(it, true) }
     }
 
     fun refreshAddress() {
