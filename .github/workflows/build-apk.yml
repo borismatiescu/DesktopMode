@@ -104,14 +104,19 @@ jobs:
           N=$((100 + $(git rev-list --count HEAD)))
           APK=$(ls app/build/outputs/apk/release/*.apk | head -n 1)
           cp "$APK" "DesktopMode-build-$N.apk"
+          FILES=("DesktopMode-build-$N.apk")
+          # APK dell'orologio solo se c'è: se manca, la Release del telefono esce lo stesso.
           WEAR=$(ls wear/build/outputs/apk/release/*.apk 2>/dev/null | head -n 1)
-          [ -n "$WEAR" ] && cp "$WEAR" "DesktopMode-wear-build-$N.apk"
+          if [ -n "$WEAR" ]; then
+            cp "$WEAR" "DesktopMode-wear-build-$N.apk"
+            FILES+=("DesktopMode-wear-build-$N.apk")
+          fi
           # Stesso commit già pubblicato (es. stesso push su due branch): niente doppione.
           if gh release view "build-$N" >/dev/null 2>&1; then
             echo "Release build-$N già presente."
             exit 0
           fi
-          gh release create "build-$N" DesktopMode-build-$N.apk DesktopMode-wear-build-$N.apk \
+          gh release create "build-$N" "${FILES[@]}" \
             --target "${{ github.sha }}" \
             --title "Build $N" \
             --notes "APK release firmato, commit ${GITHUB_SHA::7} (${GITHUB_REF_NAME})" \

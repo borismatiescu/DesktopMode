@@ -58,7 +58,7 @@ private const val LONG_PRESS_MS = 450L
 /** Un tocco a due dita più breve di così (ms) e senza scorrimento vale come tasto destro. */
 private const val TWO_FINGER_TAP_MS = 300L
 
-private enum class Phase { TAP, MOVE, LONG_PRESS, TWO_FINGERS }
+private enum class Phase { TAP, MOVE, LONG_PRESS, TWO_FINGERS, LOST }
 private enum class Mode { MOVE, DRAG, SCROLL }
 
 @Composable
@@ -69,6 +69,9 @@ private fun Touchpad(sender: PointerSender) {
             .fillMaxSize()
             .background(Color.Black)
             .pointerInput(sender, slop) {
+                // Se il gestore del touch viene interrotto a metà gesto (schermata ricomposta,
+                // app chiusa) il rilascio non arriva mai: chiudiamo noi il gesto aperto.
+                try {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val startTime = down.uptimeMillis
@@ -80,7 +83,10 @@ private fun Touchpad(sender: PointerSender) {
                             while (true) {
                                 val e = awaitPointerEvent()
                                 if (e.changes.count { it.pressed } >= 2) { phase = Phase.TWO_FINGERS; break }
-                                val c = e.changes.firstOrNull { it.id == down.id } ?: break
+                                val c = e.changes.firstOrNull { it.id == down.id }
+                                // Dito sparito senza un rilascio vero (touch annullato): nessun gesto,
+                                // altrimenti resterebbe LONG_PRESS e partirebbe un trascinamento.
+                                if (c == null) { phase = Phase.LOST; break }
                                 if (!c.pressed) { phase = Phase.TAP; break }
                                 if ((c.position - down.position).getDistance() > slop) { phase = Phase.MOVE; break }
                             }
@@ -89,6 +95,7 @@ private fun Touchpad(sender: PointerSender) {
                         // Scaduto il tempo senza muoversi: pressione lunga.
                     }
 
+                    if (phase == Phase.LOST) return@awaitEachGesture
                     if (phase == Phase.TAP) {
                         sender.click()
                         return@awaitEachGesture
@@ -142,6 +149,10 @@ private fun Touchpad(sender: PointerSender) {
                         }
                         Mode.MOVE -> Unit
                     }
+                }
+                } finally {
+                    // awaitEachGesture non finisce mai da solo: qui si arriva solo se interrotto.
+                    sender.endOpenGesture()
                 }
             },
         contentAlignment = Alignment.Center,
