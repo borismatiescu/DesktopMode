@@ -1,5 +1,6 @@
 package it.brm4t.desktopmode.car
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
 import android.os.Build
@@ -21,6 +22,7 @@ import it.brm4t.desktopmode.MainActivity
  */
 class CarDesktopActivity : Activity() {
 
+    @SuppressLint("ClickableViewAccessibility") // i tocchi non sono clic: vanno girati alla plancia
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Sul telefono non ha senso (succedeva quando l'icona apriva direttamente questa activity).
@@ -47,6 +49,8 @@ class CarDesktopActivity : Activity() {
                 CarDisplay.onSurfaceDestroyed()
             }
         })
+        // Tocchi sullo schermo dell'auto: alla plancia, come se si toccasse lei (vedi CarDisplay).
+        view.setOnTouchListener { _, e -> CarDisplay.onCarTouch(e) }
         setContentView(view)
     }
 

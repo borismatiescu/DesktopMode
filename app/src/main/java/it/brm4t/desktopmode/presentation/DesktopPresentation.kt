@@ -6,6 +6,7 @@ import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.view.Display
 import android.view.Gravity
+import android.view.View
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
@@ -13,6 +14,7 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import it.brm4t.desktopmode.car.CarDisplay
 import it.brm4t.desktopmode.desktop.CastViewport
 import it.brm4t.desktopmode.desktop.CursorController
 import it.brm4t.desktopmode.desktop.DisplayScale
@@ -78,7 +80,12 @@ class DesktopPresentation(
         // Una plancia per display: il cursore usa quella dello schermo su cui si trova.
         // Con Shizuku (opzione "mouse vero") eventi iniettati nel display, altrimenti tocchi simulati.
         backend = ShizukuInputBackend(displayId, ViewInputBackend(view)).also { cursor.registerBackend(displayId, it) }
+        // Schermo dell'auto: i tocchi sul display dell'auto arrivano a questa vista.
+        contentView = view
+        CarDisplay.attachTouchTarget(displayId, view)
     }
+
+    private var contentView: View? = null
 
     override fun onStart() {
         super.onStart()
@@ -88,6 +95,7 @@ class DesktopPresentation(
     override fun onStop() {
         backend?.let { cursor.unregisterBackend(displayId, it) }
         backend = null
+        contentView?.let { CarDisplay.detachTouchTarget(it) }
         owner.stop()
         super.onStop()
     }

@@ -175,6 +175,16 @@ class CursorController(
         backend?.hover(position)
     }
 
+    /**
+     * Tocco diretto sullo schermo [id] (auto): il cursore salta nel punto toccato, così menu del
+     * tasto destro, finestra attiva e trackpad del telefono ripartono da lì. Niente "hover" sotto
+     * il dito: i tocchi che seguono arrivano alla plancia come quelli veri.
+     */
+    fun touchAt(id: Int, size: IntSize, p: Offset) {
+        jumpTo(id, size, p)
+        displayBackends[id]?.hoverExit()
+    }
+
     private fun applySpeed(size: IntSize) {
         // Velocità tarata su Full HD: su schermi più grandi (es. 4K) il cursore va più veloce.
         val scale = (size.width / 1920f).coerceAtLeast(1f)

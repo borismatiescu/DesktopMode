@@ -5,6 +5,7 @@ import android.app.ActivityOptions
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
@@ -12,8 +13,13 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.Display
+import android.view.MotionEvent
 import android.view.Surface
+import android.view.View
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.IntSize
 import it.brm4t.desktopmode.MainActivity
+import it.brm4t.desktopmode.desktop.DesktopSession
 import java.lang.ref.WeakReference
 
 /**
@@ -112,6 +118,49 @@ object CarDisplay {
         if (host?.get() !== activity) return@onMain
         host = null
         update()
+    }
+
+    // ------------------------------------------------------------------ Tocco sullo schermo dell'auto
+
+    /** Vista della plancia aperta sullo schermo virtuale dell'auto: riceve i tocchi della Surface. */
+    private var touchView: WeakReference<View>? = null
+
+    /** Chiamata da DesktopPresentation per ogni plancia: tiene solo quella dello schermo dell'auto. */
+    fun attachTouchTarget(displayId: Int, view: View) {
+        if (displayId == this.displayId) touchView = WeakReference(view)
+    }
+
+    fun detachTouchTarget(view: View) {
+        if (touchView?.get() === view) touchView = null
+    }
+
+    /**
+     * Tocco sullo schermo dell'auto (la SurfaceView di [CarDesktopActivity]): va alla plancia così
+     * com'è, dita multiple comprese. Tocco, trascinamento, pressione lunga (= tasto destro) e pinch
+     * li riconoscono Compose e GeckoView come per i tocchi simulati del trackpad.
+     * Coordinate 1:1: lo schermo virtuale ha la stessa misura della Surface.
+     */
+    fun onCarTouch(e: MotionEvent): Boolean {
+        val view = touchView?.get()
+        val id = displayId
+        if (e.actionMasked == MotionEvent.ACTION_DOWN || e.actionMasked == MotionEvent.ACTION_UP) {
+            Log.d("FDC-Car", "tocco ${MotionEvent.actionToString(e.action)} (${e.x}, ${e.y}) " +
+                "surface=${surfaceW}x$surfaceH vista=${view?.width}x${view?.height} display=$id")
+        }
+        if (view == null || id == null) return true
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) {
+            DesktopSession.cursor.touchAt(id, IntSize(surfaceW, surfaceH), Offset(e.x, e.y))
+        }
+        val copy = MotionEvent.obtain(e)
+        // Per sicurezza, se la plancia non è grande come la Surface (non dovrebbe succedere).
+        if (view.width > 0 && view.height > 0 && (view.width != surfaceW || view.height != surfaceH)) {
+            copy.transform(Matrix().apply {
+                setScale(view.width.toFloat() / surfaceW, view.height.toFloat() / surfaceH)
+            })
+        }
+        view.dispatchTouchEvent(copy)
+        copy.recycle()
+        return true
     }
 
     // ------------------------------------------------------------------ Schermo virtuale
