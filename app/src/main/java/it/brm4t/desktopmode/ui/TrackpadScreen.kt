@@ -614,7 +614,7 @@ internal fun LockedScreen(onUnlock: () -> Unit, onMedia: (MediaAction) -> Unit) 
         kotlinx.coroutines.delay(LOCKED_CONTROLS_MS)
         controlsVisible = false
     }
-    Box(
+    androidx.compose.foundation.layout.BoxWithConstraints(
         Modifier
             .fillMaxSize()
             .background(Color.Black)
@@ -633,10 +633,13 @@ internal fun LockedScreen(onUnlock: () -> Unit, onMedia: (MediaAction) -> Unit) 
             // Tutti i tocchi fuori da slider e tasti finiscono qui e non fanno niente.
             .pointerInput(Unit) { detectTapGestures { } },
     ) {
+        // In orizzontale i controlli restano larghi come in verticale (l'altezza dello schermo è il
+        // lato corto), tutti a destra; comunque meno di metà schermo.
+        val landscape = maxWidth > maxHeight
         Column(
             Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
+                .align(if (landscape) Alignment.BottomEnd else Alignment.BottomCenter)
+                .then(if (landscape) Modifier.width(minOf(maxHeight, maxWidth * 0.48f)) else Modifier.fillMaxWidth())
                 .safeDrawingPadding()
                 .padding(horizontal = 24.dp, vertical = 32.dp)
                 .then(if (controlsVisible) Modifier else Modifier.alpha(0f)),
