@@ -133,6 +133,7 @@ object DesktopSession {
         it.brm4t.desktopmode.presentation.WebApps.init(context.applicationContext, p)
         it.brm4t.desktopmode.presentation.PadSettings.init(p)
         initAdvanced(context.applicationContext)
+        TempFiles.cleanOld(context)
     }
 
     /**

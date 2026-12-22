@@ -5,6 +5,7 @@ import android.graphics.PixelFormat
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.view.Display
+import android.view.Gravity
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
@@ -12,6 +13,7 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import it.brm4t.desktopmode.desktop.CastViewport
 import it.brm4t.desktopmode.desktop.CursorController
 import it.brm4t.desktopmode.desktop.DisplayScale
 import it.brm4t.desktopmode.desktop.InputBackend
@@ -54,6 +56,13 @@ class DesktopPresentation(
         window?.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
         window?.setFormat(PixelFormat.TRANSLUCENT)
         window?.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
+        // Cast di Google: al televisore arriva solo l'angolo in alto a sinistra del display
+        // (vedi CastViewport), quindi la plancia occupa solo quello.
+        val visible = CastViewport.visibleSize(display)
+        if (visible != CastViewport.realSize(display)) {
+            window?.setGravity(Gravity.TOP or Gravity.START)
+            window?.setLayout(visible.width, visible.height)
+        }
         // Se la risoluzione cambia (wm size, Impostazioni) Android chiude la Presentation e la riapriamo.
         // Interfaccia scalata in base alla risoluzione (in 4K non diventa minuscola).
         val scaled = DisplayScale.wrap(context, display)

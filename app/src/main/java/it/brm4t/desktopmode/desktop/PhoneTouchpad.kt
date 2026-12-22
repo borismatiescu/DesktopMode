@@ -27,6 +27,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import it.brm4t.desktopmode.kde.KdeConnect
+import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.min
 
@@ -262,6 +263,18 @@ object PhoneTouchpad {
         /** Dita giù durante il tocco (due dita = tasto destro). */
         private var maxPointers = 1
 
+        // Scorrimento dal bordo (stessa fascia dei touchpad nell'app, DisplaySettings.edgeScroll):
+        // conta solo dove il dito si appoggia.
+        private var edgeRight = false
+        private var edgeBottom = false
+        /** Scorrimento dal bordo in corso: true = su e giù, false = destra e sinistra. */
+        private var edgeVertical: Boolean? = null
+
+        private fun endEdgeScroll() {
+            if (edgeVertical != null) DesktopSession.cursor.endScroll()
+            edgeVertical = null
+        }
+
         /** Dopo tre tocchi il prossimo trascinamento sposta il touchpad. */
         private var moveMode = false
         private var relocated = false
@@ -287,6 +300,7 @@ object PhoneTouchpad {
         }
 
         fun stop() {
+            endEdgeScroll()
             dragging = false
             removeCallbacks(flushTaps)
         }
@@ -304,6 +318,10 @@ object PhoneTouchpad {
                     dragging = false
                     relocated = false
                     maxPointers = 1
+                    endEdgeScroll()
+                    val edge = DisplaySettings.edgeScroll
+                    edgeRight = edge > 0f && e.x >= width * (1f - edge)
+                    edgeBottom = edge > 0f && e.y >= height * (1f - edge)
                     // Nuovo tocco: aspettiamo di sapere se sono due o tre.
                     removeCallbacks(flushTaps)
                 }
@@ -327,8 +345,21 @@ object PhoneTouchpad {
                         lastX = e.x
                         lastY = e.y
                         lastMoveAt = e.eventTime
+                        // Partito da un bordo con un dito: direzione prevalente dall'appoggio.
+                        val vertical = abs(e.y - downY) >= abs(e.x - downX)
+                        if (maxPointers == 1 && (vertical && edgeRight || !vertical && edgeBottom)) {
+                            edgeVertical = vertical
+                            DesktopSession.cursor.beginScroll()
+                        }
                     }
                     if (!dragging) return true
+                    edgeVertical?.let { vertical ->
+                        val d = if (vertical) Offset(0f, e.y - lastY) else Offset(e.x - lastX, 0f)
+                        DesktopSession.cursor.scrollBy(d * DisplaySettings.edgeScrollGain)
+                        lastX = e.x
+                        lastY = e.y
+                        return true
+                    }
                     val mx = e.x - lastX
                     val my = e.y - lastY
                     val dt = (e.eventTime - lastMoveAt).coerceAtLeast(1L)
@@ -344,6 +375,7 @@ object PhoneTouchpad {
                 MotionEvent.ACTION_UP -> {
                     val wasDrag = dragging
                     dragging = false
+                    endEdgeScroll()
                     if (moveMode) {
                         // Spostato: torna normale. Anche un tocco senza spostarlo esce dalla modalità.
                         moveMode = false
@@ -374,6 +406,7 @@ object PhoneTouchpad {
                 }
                 MotionEvent.ACTION_CANCEL -> {
                     dragging = false
+                    endEdgeScroll()
                     if (relocated) savePosition()
                     moveMode = false
                     invalidate()

@@ -77,6 +77,8 @@ fun PhoneLauncherScreen(
     mode: CastMode,
     onModeChange: (CastMode) -> Unit,
     onOrientationChanged: () -> Unit,
+    /** Schermo nero bloccato (lucchetto, col PC KDE collegato): come nella pagina con la TV. */
+    onScreenLockChanged: (Boolean) -> Unit = {},
 ) {
     var showApps by rememberSaveable { mutableStateOf(false) }
     if (mirroringDisplayName == null && !showApps) {
@@ -87,6 +89,7 @@ fun PhoneLauncherScreen(
             mode = mode,
             onModeChange = onModeChange,
             onOrientationChanged = onOrientationChanged,
+            onScreenLockChanged = onScreenLockChanged,
         )
         return
     }
@@ -197,8 +200,16 @@ private fun HomeTouchpad(
     mode: CastMode,
     onModeChange: (CastMode) -> Unit,
     onOrientationChanged: () -> Unit,
+    onScreenLockChanged: (Boolean) -> Unit,
 ) {
     val context = LocalContext.current
+    // Lucchetto come con la TV: schermo nero che ignora i tocchi, si sblocca con lo slider.
+    var screenLocked by androidx.compose.runtime.remember { mutableStateOf(false) }
+    // Pagina chiusa (es. si collega la TV) col blocco attivo: barre e luminosità tornano normali.
+    val lockCallback = androidx.compose.runtime.rememberUpdatedState(onScreenLockChanged)
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose { if (screenLocked) lockCallback.value(false) }
+    }
     // Aperta o chiusa resta salvata (stessa scelta del trackpad). Aprendola si richiedono i player del PC.
     val mediaKeysOpen = it.brm4t.desktopmode.desktop.DesktopSession.mediaKeysOpen
     androidx.compose.runtime.LaunchedEffect(mediaKeysOpen, KdeConnect.connected?.id) {
@@ -209,13 +220,14 @@ private fun HomeTouchpad(
     var pcKeyboardOpen by rememberSaveable { mutableStateOf(false) }
     if (kdePc == null) pcKeyboardOpen = false
     val hostView = androidx.compose.ui.platform.LocalView.current
+    Box(Modifier.fillMaxSize()) {
     Column(
         Modifier
             .fillMaxSize()
             // Nero pieno: sugli schermi OLED i pixel neri sono spenti (meno consumo).
             .background(Color.Black)
             .safeDrawingPadding()
-            .padding(16.dp),
+            .padding(SCREEN_MARGIN),
     ) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val landscape = maxWidth > maxHeight
@@ -274,21 +286,21 @@ private fun HomeTouchpad(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(20.dp))
                             .background(if (kdePc != null) Color.Black else Color(0xFF07080B))
-                            .border(1.dp, HomeBorder, RoundedCornerShape(20.dp))
-                            .then(
-                                if (kdePc != null) {
-                                    // Touchpad del PC: stessi gesti di quello della TV (il cursore li manda al PC).
-                                    Modifier.trackpadGestures(
-                                        it.brm4t.desktopmode.desktop.DesktopSession.cursor,
-                                        onThreeFingerSwipe = { dir -> kdeSwipe(dir) },
-                                        onClickFeedback = { hostView.lightTick() },
-                                    )
-                                } else {
-                                    Modifier
-                                },
-                            ),
+                            .border(1.dp, HomeBorder, RoundedCornerShape(20.dp)),
                         contentAlignment = Alignment.Center,
                     ) {
+                        // Touchpad del PC: stessi gesti di quello della TV (il cursore li manda al PC).
+                        // Riquadro a parte sotto il tasto ♪ (come con la TV): sul contenitore i gesti
+                        // vedrebbero anche il tocco sul tasto e cliccherebbero sul PC.
+                        if (kdePc != null) Box(
+                            Modifier
+                                .matchParentSize()
+                                .trackpadGestures(
+                                    it.brm4t.desktopmode.desktop.DesktopSession.cursor,
+                                    onThreeFingerSwipe = { dir -> kdeSwipe(dir) },
+                                    onClickFeedback = { hostView.lightTick() },
+                                ),
+                        )
                         if (kdePc == null) Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
                             Text("Touchpad", color = Color(0xFF6B7180), fontSize = 18.sp)
                             Spacer(Modifier.height(8.dp))
@@ -319,8 +331,10 @@ private fun HomeTouchpad(
                 NavigationBar(
                     vertical = vertical,
                     enabled = kdePc != null,
-                    lockEnabled = false,
-                    onLock = {},
+                    onLock = {
+                        screenLocked = true
+                        onScreenLockChanged(true)
+                    },
                     onKeyboard = { pcKeyboardOpen = !pcKeyboardOpen },
                     onBack = { KdeConnect.back() },
                     onHome = { KdeConnect.home() },
@@ -328,22 +342,29 @@ private fun HomeTouchpad(
                 )
             }
             // Tastiera PC per il PC collegato (i tasti vanno al PC, non a un campo del telefono).
-            val pcKeyboard: @Composable (androidx.compose.ui.unit.Dp) -> Unit = { keyHeight ->
+            // Sotto il touchpad ([wide]) arriva fino ai bordi come con la TV: esce dal margine della
+            // schermata (non dalle zone sicure). A sinistra del touchpad resta nel suo spazio.
+            val pcKeyboard: @Composable (androidx.compose.ui.unit.Dp, Boolean) -> Unit = { keyHeight, wide ->
                 if (pcKeyboardOpen && kdePc != null) {
-                    PcKeyboard(
-                        target = null,
-                        presentation = null,
-                        keyHeight = keyHeight,
-                        onTargetDone = {},
-                        onSwitchToSystem = {},
-                        onClose = { pcKeyboardOpen = false },
-                    )
+                    Box(if (wide) Modifier.fillMaxWidth().bleed(SCREEN_MARGIN) else Modifier) {
+                        PcKeyboard(
+                            target = null,
+                            presentation = null,
+                            keyHeight = keyHeight,
+                            onTargetDone = {},
+                            onSwitchToSystem = {},
+                            onClose = { pcKeyboardOpen = false },
+                        )
+                    }
                 }
             }
             if (landscape) {
                 // Orizzontale: tutti i comandi in una riga in alto (icone piccole), sotto il riquadro grande.
                 Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
+                    // Con la tastiera PC sotto il touchpad la riga dei comandi lascia spazio al touchpad
+                    // (la tastiera ha ✕); con la tastiera a sinistra lo spazio c'è e la riga resta.
+                    val keyboardBelow = pcKeyboardOpen && kdePc != null && !PcKeyboardPrefs.sideLeft
+                    if (!keyboardBelow) Row(
                         Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -355,23 +376,34 @@ private fun HomeTouchpad(
                     if (pcKeyboardOpen && kdePc != null && PcKeyboardPrefs.sideLeft) {
                         // Tastiera alta a sinistra (impostazioni della tastiera), touchpad a destra.
                         Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SideKeyboardBox(Modifier.fillMaxWidth(0.55f).fillMaxHeight()) { keyHeight -> pcKeyboard(keyHeight) }
-                            center(Modifier.weight(1f).fillMaxHeight())
+                            SideKeyboardBox(Modifier.fillMaxWidth(0.55f).fillMaxHeight()) { keyHeight -> pcKeyboard(keyHeight, false) }
+                            center(Modifier.weight(1f).fillMaxHeight().bleed(0.dp, TOUCHPAD_BLEED))
                         }
                     } else {
-                        center(Modifier.weight(1f).fillMaxWidth())
-                        pcKeyboard(32.dp)
+                        center(Modifier.weight(1f).fillMaxWidth().bleed(TOUCHPAD_BLEED))
+                        pcKeyboard(32.dp, true)
                     }
                 }
             } else {
                 Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     header()
                     modeRow()
-                    center(Modifier.weight(1f).fillMaxWidth())
+                    center(Modifier.weight(1f).fillMaxWidth().bleed(TOUCHPAD_BLEED))
                     nav(false)
-                    pcKeyboard(44.dp)
+                    pcKeyboard(44.dp, true)
                 }
             }
         }
+    }
+    if (screenLocked) {
+        // Tasti multimediali come sopra il touchpad (con KDE vanno anche al PC).
+        LockedScreen(
+            onUnlock = {
+                screenLocked = false
+                onScreenLockChanged(false)
+            },
+            onMedia = { MediaKeys.send(context, it) },
+        )
+    }
     }
 }

@@ -130,13 +130,12 @@ object FireEngine {
         val dm = context.getSystemService(android.hardware.display.DisplayManager::class.java)
         val display = dm.getDisplays(android.hardware.display.DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
             .firstOrNull { it.displayId != android.view.Display.DEFAULT_DISPLAY } ?: return@runCatching null
-        val size = android.graphics.Point()
-        @Suppress("DEPRECATION")
-        display.getRealSize(size)
-        val longSide = maxOf(size.x, size.y).toFloat()
+        // Zona visibile (col Cast di Google è più piccola del display, vedi CastViewport).
+        val size = it.brm4t.desktopmode.desktop.CastViewport.visibleSize(display)
+        val longSide = maxOf(size.width, size.height).toFloat()
         val ui = DisplayScale.densityDpiFor(display) / 160f
         minOf(ui, longSide / DESKTOP_CSS_WIDTH).coerceAtLeast(1f)
-            .also { d -> Log.i(FIRE_TAG, "Densità pagine sul monitor ${size.x}x${size.y}: $d") }
+            .also { d -> Log.i(FIRE_TAG, "Densità pagine sul monitor ${size.width}x${size.height}: $d") }
     }.getOrNull()
 
     private const val DESKTOP_CSS_WIDTH = 1320f

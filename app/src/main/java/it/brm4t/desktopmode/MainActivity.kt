@@ -128,6 +128,15 @@ class MainActivity : ComponentActivity() {
                 androidx.compose.runtime.LaunchedEffect(kdeInput, tvOn) { updateExternalMouse() }
                 // Finestra di KDE Connect (ricerca dei PC, associazione), sopra qualsiasi pagina.
                 it.brm4t.desktopmode.ui.KdeConnectDialog()
+                // Lucchetto (schermo nero): stessa gestione con la TV e in modalità KDE.
+                val onScreenLockChanged: (Boolean) -> Unit = { locked ->
+                    screenLocked = locked
+                    handler.removeCallbacks(dimRunnable)
+                    // Blocco finto: schermo nero senza barre ma luminosità normale.
+                    dimmed = false
+                    applyScreenLook()
+                    if (!locked) scheduleDim()
+                }
                 if (display != null && !DesktopSession.mirroring) {
                     TrackpadScreen(
                         cursor = cursor,
@@ -155,14 +164,7 @@ class MainActivity : ComponentActivity() {
                         onModeChange = DesktopSession::setMode,
                         presentation = DesktopSession.presentationHost,
                         onOrientationChanged = ::applyLandscapeChoice,
-                        onScreenLockChanged = { locked ->
-                            screenLocked = locked
-                            handler.removeCallbacks(dimRunnable)
-                            // Blocco finto: schermo nero senza barre ma luminosità normale.
-                            dimmed = false
-                            applyScreenLook()
-                            if (!locked) scheduleDim()
-                        },
+                        onScreenLockChanged = onScreenLockChanged,
                     )
                 } else {
                     PhoneLauncherScreen(
@@ -179,6 +181,7 @@ class MainActivity : ComponentActivity() {
                         mode = DesktopSession.effectiveMode,
                         onModeChange = DesktopSession::setMode,
                         onOrientationChanged = ::applyLandscapeChoice,
+                        onScreenLockChanged = onScreenLockChanged,
                     )
                 }
             }
@@ -463,12 +466,9 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun realSize(display: Display): IntSize {
-        val size = Point()
-        @Suppress("DEPRECATION")
-        display.getRealSize(size)
-        return IntSize(size.x, size.y)
-    }
+    /** Dimensione della plancia: il display intero, tranne col Cast di Google (vedi CastViewport). */
+    private fun realSize(display: Display): IntSize =
+        it.brm4t.desktopmode.desktop.CastViewport.visibleSize(display)
 
     // ------------------------------------------------------------ Presentazione
 
@@ -535,8 +535,24 @@ class MainActivity : ComponentActivity() {
             p.show()
             presentations[id] = p
             controller.attachScreen(key, id, realSize(display))
+            measureCastViewport(display, key)
         } catch (e: WindowManager.InvalidDisplayException) {
             Log.w("MainActivity", "Presentazione non mostrabile", e)
+        }
+    }
+
+    /**
+     * Cast di Google: con Shizuku leggiamo la dimensione vera del video al posto della stima;
+     * se è diversa, la plancia si riapre alla misura giusta e il cursore si adegua.
+     * Non cicla: la seconda volta la misura è già quella in uso.
+     */
+    private fun measureCastViewport(display: Display, key: String) {
+        if (!it.brm4t.desktopmode.desktop.CastViewport.isGoogleCast(display)) return
+        lifecycleScope.launch {
+            if (it.brm4t.desktopmode.desktop.CastViewport.measure(display)) {
+                recreatePresentation(key)
+                refreshExternalDisplay()
+            }
         }
     }
 
@@ -572,7 +588,16 @@ class MainActivity : ComponentActivity() {
     private fun applyLandscapeChoice() {
         // Con un pad a tutto schermo aperto vale il suo orizzontale (prima un cambio del monitor
         // rimetteva l'orientamento delle impostazioni e il pad tornava in verticale).
-        val want = DesktopSession.wantedOrientation
+        var want = DesktopSession.wantedOrientation
+        // Cast di Google (Nest): il display trasmesso segue la rotazione del telefono, e un desktop
+        // in verticale sul televisore non serve a niente. Se l'utente non ha scelto un orientamento,
+        // il telefono va in orizzontale (sul televisore restano le bande del formato del telefono).
+        if (want == ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED &&
+            displayManager.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
+                .any { d -> it.brm4t.desktopmode.desktop.CastViewport.isGoogleCast(d) }
+        ) {
+            want = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
         if (requestedOrientation != want) requestedOrientation = want
     }
 

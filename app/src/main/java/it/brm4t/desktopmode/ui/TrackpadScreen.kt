@@ -77,6 +77,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.foundation.combinedClickable
 import it.brm4t.desktopmode.desktop.CursorController
 import it.brm4t.desktopmode.desktop.DesktopSession
+import it.brm4t.desktopmode.desktop.DisplaySettings
 import it.brm4t.desktopmode.desktop.OpenWindow
 import it.brm4t.desktopmode.desktop.PresentationHost
 import it.brm4t.desktopmode.desktop.SystemControl
@@ -273,7 +274,7 @@ fun TrackpadScreen(
             // Nero pieno: sugli schermi OLED i pixel neri sono spenti (meno consumo).
             .background(Color.Black)
             .safeDrawingPadding()
-            .padding(16.dp),
+            .padding(SCREEN_MARGIN),
     ) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val landscape = maxWidth > maxHeight
@@ -487,14 +488,7 @@ fun TrackpadScreen(
 
             val pcKeyboard: @Composable (androidx.compose.ui.unit.Dp) -> Unit = { keyHeight ->
                 // Fino ai bordi: la tastiera esce dal margine di 16 dp della schermata (non dalle zone sicure).
-                Box(
-                    Modifier.fillMaxWidth().layout { measurable, constraints ->
-                        val extra = 16.dp.roundToPx()
-                        val w = constraints.maxWidth + extra * 2
-                        val p = measurable.measure(constraints.copy(minWidth = w, maxWidth = w))
-                        layout(constraints.maxWidth, p.height) { p.place(-extra, 0) }
-                    },
-                ) {
+                Box(Modifier.fillMaxWidth().bleed(SCREEN_MARGIN)) {
                     PcKeyboard(
                         target = keyboardTarget,
                         presentation = presentation,
@@ -509,8 +503,9 @@ fun TrackpadScreen(
             if (landscape) {
                 // Orizzontale: tutti i comandi su una riga in alto, sotto il trackpad a tutta larghezza.
                 Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    // Con la tastiera PC la riga dei comandi lascia spazio al touchpad (la tastiera ha ✕).
-                    if (!pcKeyboardOpen) Row(
+                    // Con la tastiera PC sotto il touchpad la riga dei comandi lascia spazio al touchpad
+                    // (la tastiera ha ✕); con la tastiera a sinistra lo spazio c'è e la riga resta.
+                    if (!pcKeyboardOpen || PcKeyboardPrefs.sideLeft) Row(
                         Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -537,10 +532,10 @@ fun TrackpadScreen(
                                     onClose = ::closeKeyboard,
                                 )
                             }
-                            center(Modifier.weight(1f).fillMaxHeight())
+                            center(Modifier.weight(1f).fillMaxHeight().bleed(0.dp, TOUCHPAD_BLEED))
                         }
                     } else {
-                        center(Modifier.weight(1f).fillMaxWidth())
+                        center(Modifier.weight(1f).fillMaxWidth().bleed(TOUCHPAD_BLEED))
                         // Sotto il touchpad, come su un portatile.
                         if (pcKeyboardOpen) pcKeyboard(32.dp)
                     }
@@ -550,7 +545,7 @@ fun TrackpadScreen(
                     header()
                     modeRow()
                     extras()
-                    center(Modifier.weight(1f).fillMaxWidth())
+                    center(Modifier.weight(1f).fillMaxWidth().bleed(TOUCHPAD_BLEED))
                     nav(false)
                     if (pcKeyboardOpen) pcKeyboard(44.dp)
                 }
@@ -609,7 +604,7 @@ fun TrackpadScreen(
  * (un tocco o una pressione lunga per sbaglio non bastano). Sopra lo slider restano i tasti multimediali.
  */
 @Composable
-private fun LockedScreen(onUnlock: () -> Unit, onMedia: (MediaAction) -> Unit) {
+internal fun LockedScreen(onUnlock: () -> Unit, onMedia: (MediaAction) -> Unit) {
     // Nero vero: dopo qualche secondo senza tocchi anche tasti e slider spariscono (sull'OLED i
     // pixel neri sono spenti). Il primo tocco li fa solo ricomparire, senza premere niente.
     var controlsVisible by remember { mutableStateOf(true) }
@@ -619,7 +614,7 @@ private fun LockedScreen(onUnlock: () -> Unit, onMedia: (MediaAction) -> Unit) {
         kotlinx.coroutines.delay(LOCKED_CONTROLS_MS)
         controlsVisible = false
     }
-    Box(
+    androidx.compose.foundation.layout.BoxWithConstraints(
         Modifier
             .fillMaxSize()
             .background(Color.Black)
@@ -638,10 +633,13 @@ private fun LockedScreen(onUnlock: () -> Unit, onMedia: (MediaAction) -> Unit) {
             // Tutti i tocchi fuori da slider e tasti finiscono qui e non fanno niente.
             .pointerInput(Unit) { detectTapGestures { } },
     ) {
+        // In orizzontale i controlli restano larghi come in verticale (l'altezza dello schermo è il
+        // lato corto), tutti a destra; comunque meno di metà schermo.
+        val landscape = maxWidth > maxHeight
         Column(
             Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
+                .align(if (landscape) Alignment.BottomEnd else Alignment.BottomCenter)
+                .then(if (landscape) Modifier.width(minOf(maxHeight, maxWidth * 0.48f)) else Modifier.fillMaxWidth())
                 .safeDrawingPadding()
                 .padding(horizontal = 24.dp, vertical = 32.dp)
                 .then(if (controlsVisible) Modifier else Modifier.alpha(0f)),
@@ -1113,6 +1111,28 @@ fun Modifier.trackpadGestures(
     }
 }
 
+/** Margine della schermata del touchpad (e di quella KDE) dentro le zone sicure. */
+internal val SCREEN_MARGIN = 16.dp
+
+/**
+ * Quanto il touchpad esce dal margine ai lati: arriva quasi al bordo dello schermo, così la
+ * fascia dello scorrimento dal bordo si prende senza finire nello spazio vuoto.
+ */
+internal val TOUCHPAD_BLEED = 12.dp
+
+/**
+ * Allarga l'elemento oltre il margine della schermata, [start] a sinistra e [end] a destra
+ * (mai oltre le zone sicure, che sono fuori dal margine).
+ */
+internal fun Modifier.bleed(start: androidx.compose.ui.unit.Dp, end: androidx.compose.ui.unit.Dp = start): Modifier =
+    layout { measurable, constraints ->
+        val s = start.roundToPx()
+        val e = end.roundToPx()
+        val w = constraints.maxWidth + s + e
+        val p = measurable.measure(constraints.copy(minWidth = w, maxWidth = w))
+        layout(constraints.maxWidth, p.height) { p.place(-s, 0) }
+    }
+
 /** Pinch: variazione della distanza fra le dita per riconoscerlo (prima che parta lo scroll). */
 private const val PINCH_START_RATIO = 0.15f
 
@@ -1158,6 +1178,15 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.trackpad
         var ctrlZoom = false
         var ctrlZoomSum = 0f
         val ctrlZoomStep = 40.dp.toPx()
+        // Scorrimento dal bordo: conta solo dove il dito si APPOGGIA (se il puntatore arriva al
+        // bordo muovendosi resta puntatore). Dopo un tocco vale il doppio tocco + trascinamento.
+        val edge = DisplaySettings.edgeScroll
+        val edgeRight = edge > 0f && down.position.x >= size.width * (1f - edge)
+        val edgeBottom = edge > 0f && down.position.y >= size.height * (1f - edge)
+        /** Il dito è partito da un bordo: si decide al primo movimento se è uno scorrimento. */
+        var edgeCandidate = (edgeRight || edgeBottom) && !dragArmed
+        /** Scorrimento dal bordo in corso: true = su e giù (bordo destro), false = destra e sinistra. */
+        var edgeVertical: Boolean? = null
 
         while (true) {
             val event = awaitPointerEvent()
@@ -1197,7 +1226,27 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.trackpad
                 val delta = sum / moving.size.toFloat()
                 travelled += abs(delta.x) + abs(delta.y)
 
-                if (threeFinger) {
+                // Un secondo dito prima della decisione: valgono i gesti normali.
+                if (pressed.size >= 2 && edgeVertical == null) edgeCandidate = false
+                if (edgeCandidate && edgeVertical == null && travelled > viewConfiguration.touchSlop) {
+                    // Direzione prevalente dall'appoggio: in verticale sul bordo destro, in
+                    // orizzontale su quello in basso (nell'angolo valgono tutte e due).
+                    val total = pressed.first().position - down.position
+                    val vertical = abs(total.y) >= abs(total.x)
+                    if (vertical && edgeRight || !vertical && edgeBottom) {
+                        edgeVertical = vertical
+                        scrolling = true
+                        cursor.beginScroll()
+                    }
+                    edgeCandidate = false
+                }
+
+                if (edgeVertical != null) {
+                    val axis = if (edgeVertical == true) Offset(0f, delta.y) else Offset(delta.x, 0f)
+                    cursor.scrollBy(axis * DisplaySettings.edgeScrollGain)
+                } else if (edgeCandidate) {
+                    // Ancora sotto la soglia: il puntatore aspetta di sapere se è uno scorrimento.
+                } else if (threeFinger) {
                     threeFingerSum += delta
                 } else if (pinching) {
                     // Durante il pinch niente scroll né cursore.

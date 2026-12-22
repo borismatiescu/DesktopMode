@@ -2,7 +2,6 @@ package it.brm4t.desktopmode.desktop
 
 import android.content.Context
 import android.content.res.Configuration
-import android.graphics.Point
 import android.view.Display
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -17,10 +16,9 @@ object DisplayScale {
     private const val TARGET_SHORT_SIDE_DP = 540f
 
     fun densityDpiFor(display: Display): Int {
-        val size = Point()
-        @Suppress("DEPRECATION")
-        display.getRealSize(size)
-        val shortSide = min(size.x, size.y).coerceAtLeast(1)
+        // Zona che arriva davvero allo schermo (col Cast di Google è più piccola del display).
+        val size = CastViewport.visibleSize(display)
+        val shortSide = min(size.width, size.height).coerceAtLeast(1)
         // Dimensione dell'interfaccia scelta per questo monitor nell'app Schermi (1 = normale).
         val userScale = DisplaySettings.uiScale(ScreenLayout.keyOf(display))
         return (shortSide * 160f / TARGET_SHORT_SIDE_DP * userScale).roundToInt().coerceAtLeast(120)

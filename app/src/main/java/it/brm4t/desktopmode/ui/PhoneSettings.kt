@@ -118,6 +118,30 @@ internal fun PhoneSettingsDialog(onOrientationChanged: () -> Unit, onDismiss: ()
             SpeedSlider("Puntatore", DisplaySettings.kdePointerSpeed) { DisplaySettings.setSensitivity(kdePointer = it) }
             SpeedSlider("Scorrimento", DisplaySettings.kdeScrollSpeed) { DisplaySettings.setSensitivity(kdeScroll = it) }
 
+            // Vale per tutti i touchpad del telefono (TV, PC, plancia, sopra le altre app).
+            Section("Scorrimento dal bordo del touchpad")
+            Text(
+                "Un dito appoggiato sul bordo destro scorre su e giù, sul bordo in basso a destra e sinistra",
+                color = Dim,
+                fontSize = 11.sp,
+            )
+            var edge by remember { mutableFloatStateOf(DisplaySettings.edgeScroll) }
+            LabeledSlider(
+                "Larghezza del bordo",
+                if ((edge * 100).roundToInt() == 0) "Spento" else "${(edge * 100).roundToInt()}%",
+                value = edge,
+                range = 0f..DisplaySettings.MAX_EDGE_SCROLL,
+                onChange = { edge = it },
+                onDone = {
+                    // A passi di 1%; a 0 il gesto è spento.
+                    edge = (edge * 100).roundToInt() / 100f
+                    DisplaySettings.chooseEdgeScroll(edge)
+                },
+            )
+            SpeedSlider("Sensibilità dello scorrimento", DisplaySettings.edgeScrollSpeed) {
+                DisplaySettings.chooseEdgeScrollSpeed(it)
+            }
+
             Section("Touchpad sopra le altre app")
             Text(
                 "2 tocchi: doppio clic · 2 dita: destro · 3 tocchi: sposta · 5 tocchi: spegni",

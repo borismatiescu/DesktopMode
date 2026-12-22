@@ -70,6 +70,39 @@ object DisplaySettings {
     var kdeScrollSpeed by mutableFloatStateOf(1f)
         private set
 
+    /**
+     * Scorrimento dal bordo dei touchpad del telefono: larghezza della fascia (frazione del lato,
+     * 0 = spento). Un dito appoggiato nella fascia destra scorre su e giù, in quella in basso a
+     * destra e sinistra. In percentuale perché il touchpad cambia molto di dimensione
+     * (verticale, orizzontale, tastiera a sinistra, touchpad sopra le altre app).
+     */
+    var edgeScroll by mutableFloatStateOf(DEFAULT_EDGE_SCROLL)
+        private set
+    const val MAX_EDGE_SCROLL = 0.25f
+
+    fun chooseEdgeScroll(value: Float) {
+        edgeScroll = value.coerceIn(0f, MAX_EDGE_SCROLL)
+        prefs?.edit()?.putFloat(KEY_EDGE_SCROLL, edgeScroll)?.apply()
+    }
+
+    /**
+     * Sensibilità dello scorrimento dal bordo (moltiplicatore, 1 = come le due dita): si somma a
+     * quella dello scorrimento sulla TV o sul PC.
+     */
+    var edgeScrollSpeed by mutableFloatStateOf(1f)
+        private set
+
+    /**
+     * Moltiplicatore effettivo dello scorrimento dal bordo: un dito solo sul bordo era lento,
+     * quindi 100% sullo slider vale il doppio delle due dita (e il resto della scala in proporzione).
+     */
+    val edgeScrollGain: Float get() = edgeScrollSpeed * 2f
+
+    fun chooseEdgeScrollSpeed(value: Float) {
+        edgeScrollSpeed = value.coerceIn(MIN_SPEED, MAX_SPEED)
+        prefs?.edit()?.putFloat(KEY_EDGE_SCROLL_SPEED, edgeScrollSpeed)?.apply()
+    }
+
     /** Limiti degli slider delle sensibilità. */
     const val MIN_SPEED = 0.3f
     const val MAX_SPEED = 3f
@@ -133,6 +166,8 @@ object DisplaySettings {
         // Prima il PC usava la velocità del puntatore: si parte da quella, poi è indipendente.
         kdePointerSpeed = p.getFloat(KEY_KDE_POINTER_SPEED, pointerSpeed)
         kdeScrollSpeed = p.getFloat(KEY_KDE_SCROLL_SPEED, 1f)
+        edgeScroll = p.getFloat(KEY_EDGE_SCROLL, DEFAULT_EDGE_SCROLL)
+        edgeScrollSpeed = p.getFloat(KEY_EDGE_SCROLL_SPEED, 1f)
     }
 
     // --- Monitor ---
@@ -198,4 +233,7 @@ object DisplaySettings {
     private const val KEY_SCROLL_SPEED = "scroll_speed"
     private const val KEY_KDE_POINTER_SPEED = "kde_pointer_speed"
     private const val KEY_KDE_SCROLL_SPEED = "kde_scroll_speed"
+    private const val KEY_EDGE_SCROLL = "edge_scroll"
+    private const val KEY_EDGE_SCROLL_SPEED = "edge_scroll_speed"
+    private const val DEFAULT_EDGE_SCROLL = 0.1f
 }
