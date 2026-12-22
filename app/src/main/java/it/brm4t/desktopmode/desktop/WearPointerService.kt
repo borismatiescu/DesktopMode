@@ -32,7 +32,19 @@ class WearPointerService : WearableListenerService() {
         if (commands.isEmpty()) return
         // I callback del Data Layer arrivano su un thread di lavoro: il cursore invece tocca
         // lo stato di Compose e gli handler, quindi si applica sempre sul thread principale.
-        main.post { commands.forEach(::apply) }
+        val context = applicationContext
+        main.post {
+            commands.forEach { c ->
+                // Play/pausa e volume (dalla tessera dell'orologio): come i tasti multimediali del
+                // trackpad, funzionano anche senza monitor (musica del telefono, PC con KDE).
+                when (c.type) {
+                    PLAY_PAUSE -> MediaKeys.send(context, MediaAction.PLAY_PAUSE)
+                    VOLUME_UP -> MediaKeys.send(context, MediaAction.VOLUME_UP)
+                    VOLUME_DOWN -> MediaKeys.send(context, MediaAction.VOLUME_DOWN)
+                    else -> apply(c)
+                }
+            }
+        }
     }
 
     private class Command(val type: Int, val x: Float, val y: Float)
@@ -55,6 +67,9 @@ class WearPointerService : WearableListenerService() {
         const val SCROLL_MOVE = 7
         const val SCROLL_END = 8
         const val KEEPALIVE = 9
+        const val PLAY_PAUSE = 10
+        const val VOLUME_UP = 11
+        const val VOLUME_DOWN = 12
 
         val main = Handler(Looper.getMainLooper())
 

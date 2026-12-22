@@ -60,4 +60,8 @@ dependencies {
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.core.ktx)
     implementation(libs.play.services.wearable)
+    // Tessera (Tile): touchpad, puntatore col giroscopio, play/pausa e volume
+    implementation(libs.androidx.wear.tiles)
+    implementation(libs.androidx.wear.protolayout)
+    implementation(libs.androidx.concurrent.futures.ktx)
 }

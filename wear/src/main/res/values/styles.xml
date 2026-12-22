@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      Touchpad: niente "scorri verso destra per chiudere" di Wear OS, altrimenti un trascinamento
+      che parte da sinistra chiude l'app. Si esce col tasto dell'orologio.
+    -->
+    <style name="Theme.Touchpad" parent="@android:style/Theme.DeviceDefault">
+        <item name="android:windowSwipeToDismiss">false</item>
+    </style>
+</resources>

@@ -17,14 +17,29 @@
             android:name="com.google.android.wearable.standalone"
             android:value="false" />
 
+        <!-- singleTask: dalla tessera si cambia modalità (touchpad/giroscopio) senza aprire una
+             seconda copia del touchpad (arriva in onNewIntent). -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:theme="@android:style/Theme.DeviceDefault">
+            android:launchMode="singleTask"
+            android:theme="@style/Theme.Touchpad">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Tessera: touchpad, puntatore col giroscopio, play/pausa e volume -->
+        <service
+            android:name=".TouchpadTileService"
+            android:description="@string/tile_description"
+            android:exported="true"
+            android:label="@string/tile_label"
+            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+            <intent-filter>
+                <action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

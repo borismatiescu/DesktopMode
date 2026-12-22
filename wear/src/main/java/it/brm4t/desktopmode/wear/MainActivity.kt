@@ -1,5 +1,6 @@
 package it.brm4t.desktopmode.wear
 
+import android.content.Intent
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -11,6 +12,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -27,27 +31,56 @@ import androidx.compose.ui.unit.sp
  * - un dito: sposta il cursore; un tocco = click;
  * - tieni premuto e poi muovi: trascinamento;
  * - due dita: scorrimento; un tocco con due dita = tasto destro.
+ * Con [EXTRA_GYRO] (dalla tessera) si aggiunge il puntatore col giroscopio ([GyroPointer]).
  * Lo schermo resta acceso finché l'app è aperta (altrimenti il touchpad si spegne a metà gesto).
+ * Lo "scorri a destra per chiudere" è tolto dal tema: si esce col tasto dell'orologio.
  */
 class MainActivity : ComponentActivity() {
 
     private lateinit var sender: PointerSender
+    private lateinit var gyro: GyroPointer
+    private var gyroMode by mutableStateOf(false)
+    private var started = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         sender = PointerSender(applicationContext)
-        setContent { Touchpad(sender) }
+        gyro = GyroPointer(applicationContext, sender)
+        gyroMode = intent.getBooleanExtra(EXTRA_GYRO, false)
+        setContent { Touchpad(sender, gyro, gyroMode) }
+    }
+
+    /** Tessera toccata col touchpad già aperto: cambia solo la modalità. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        gyroMode = intent.getBooleanExtra(EXTRA_GYRO, false)
+        if (started) updateGyro()
     }
 
     override fun onStart() {
         super.onStart()
+        started = true
         sender.start()
+        updateGyro()
     }
 
     override fun onStop() {
+        started = false
+        gyro.stop()
         sender.stop()
         super.onStop()
+    }
+
+    /** Il sensore resta acceso solo in modalità giroscopio e con l'app in primo piano (batteria). */
+    private fun updateGyro() {
+        if (gyroMode) gyro.start() else gyro.stop()
+    }
+
+    companion object {
+        /** true = touchpad + puntatore col giroscopio. */
+        const val EXTRA_GYRO = "gyro"
     }
 }
 
@@ -62,7 +95,7 @@ private enum class Phase { TAP, MOVE, LONG_PRESS, TWO_FINGERS, LOST }
 private enum class Mode { MOVE, DRAG, SCROLL }
 
 @Composable
-private fun Touchpad(sender: PointerSender) {
+private fun Touchpad(sender: PointerSender, gyro: GyroPointer, gyroMode: Boolean) {
     val slop = LocalViewConfiguration.current.touchSlop
     Box(
         modifier = Modifier
@@ -75,6 +108,9 @@ private fun Touchpad(sender: PointerSender) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val startTime = down.uptimeMillis
+                    // Col dito appoggiato il giroscopio si ferma (tocchi precisi), tranne nel trascinamento.
+                    gyro.touching = true
+                    try {
 
                     // Fase 1: capire che gesto è (tocco, movimento, pressione lunga, due dita).
                     var phase = Phase.LONG_PRESS
@@ -103,7 +139,7 @@ private fun Touchpad(sender: PointerSender) {
 
                     var mode = when (phase) {
                         Phase.TWO_FINGERS -> Mode.SCROLL
-                        Phase.LONG_PRESS -> { sender.dragStart(); Mode.DRAG }
+                        Phase.LONG_PRESS -> { sender.dragStart(); gyro.dragging = true; Mode.DRAG }
                         else -> Mode.MOVE
                     }
                     var scrollStarted = false
@@ -149,6 +185,10 @@ private fun Touchpad(sender: PointerSender) {
                         }
                         Mode.MOVE -> Unit
                     }
+                    } finally {
+                        gyro.touching = false
+                        gyro.dragging = false
+                    }
                 }
                 } finally {
                     // awaitEachGesture non finisce mai da solo: qui si arriva solo se interrotto.
@@ -158,7 +198,12 @@ private fun Touchpad(sender: PointerSender) {
         contentAlignment = Alignment.Center,
     ) {
         BasicText(
-            text = if (sender.connected) "Touchpad" else "Cerco il telefono…",
+            text = when {
+                !sender.connected -> "Cerco il telefono…"
+                gyroMode && !gyro.available -> "Touchpad\n(giroscopio assente)"
+                gyroMode -> "Puntatore\nabbassa il braccio\nper fermarlo"
+                else -> "Touchpad"
+            },
             style = TextStyle(color = Color(0x55FFFFFF), fontSize = 14.sp, textAlign = TextAlign.Center),
         )
     }

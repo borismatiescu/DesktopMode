@@ -6,8 +6,10 @@ import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.google.android.gms.tasks.Tasks
 import com.google.android.gms.wearable.Wearable
 import java.nio.ByteBuffer
+import java.util.concurrent.TimeUnit
 
 /**
  * Manda al telefono i comandi del touchpad via Data Layer (MessageClient).
@@ -181,5 +183,24 @@ class PointerSender(context: Context) {
         const val SCROLL_END = 8
         /** Nessuna azione: "il gesto è ancora aperto". */
         const val KEEPALIVE = 9
+        const val PLAY_PAUSE = 10
+        const val VOLUME_UP = 11
+        const val VOLUME_DOWN = 12
+
+        /**
+         * Manda un comando singolo senza il touchpad aperto (dalla tessera). Bloccante: chiamarlo
+         * fuori dal thread principale. false se il telefono non si trova o l'invio fallisce.
+         */
+        fun sendOnce(context: Context, type: Int): Boolean {
+            return try {
+                val list = Tasks.await(Wearable.getNodeClient(context).connectedNodes, 3, TimeUnit.SECONDS)
+                val node = list.firstOrNull { it.isNearby } ?: list.firstOrNull() ?: return false
+                val data = ByteBuffer.allocate(COMMAND_SIZE).put(type.toByte()).putFloat(0f).putFloat(0f).array()
+                Tasks.await(Wearable.getMessageClient(context).sendMessage(node.id, PATH, data), 3, TimeUnit.SECONDS)
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
     }
 }

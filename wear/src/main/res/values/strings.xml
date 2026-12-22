@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">FDC Touchpad</string>
+    <string name="tile_label">FDC Telecomando</string>
+    <string name="tile_description">Touchpad, puntatore col giroscopio, play/pausa e volume del desktop</string>
 </resources>
