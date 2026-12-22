@@ -57,8 +57,8 @@ private val orientations = listOf(
 )
 
 /**
- * Impostazioni del tasto ⚙ accanto alle modalità: orientamento del telefono, Android Auto,
- * schermo simulato e touchpad sopra le altre app.
+ * Impostazioni del tasto ⚙ accanto alle modalità: orientamento del telefono, schermo simulato,
+ * touchpad sopra le altre app e (in fondo) Android Auto.
  */
 @Composable
 internal fun PhoneSettingsDialog(onOrientationChanged: () -> Unit, onDismiss: () -> Unit) {
@@ -87,22 +87,6 @@ internal fun PhoneSettingsDialog(onOrientationChanged: () -> Unit, onDismiss: ()
                 orientation = orientations[i].second
                 DesktopSession.orientation = orientation
                 onOrientationChanged()
-            }
-
-            // Icone "Desktop Auto" (serve ad Android Auto per mostrare l'app nell'auto) e "Android Auto".
-            Section("Android Auto")
-            Text(
-                "Aggiunge due icone. \"Desktop Auto\": con le Origini sconosciute attive in Android Auto, " +
-                    "il desktop si apre sullo schermo dell'auto (a macchina ferma); dopo averla accesa " +
-                    "scollega e ricollega l'auto. \"Android Auto\": apre le impostazioni di Android Auto " +
-                    "in qualsiasi momento.",
-                color = Dim,
-                fontSize = 11.sp,
-            )
-            var carOn by remember { mutableStateOf(CarLauncher.isEnabled(context)) }
-            Grid(listOf("Abilitato", "Disabilitato"), selected = if (carOn) 0 else 1) { i ->
-                carOn = i == 0
-                CarLauncher.setEnabled(context, carOn)
             }
 
             Section("Schermo simulato")
@@ -208,6 +192,23 @@ internal fun PhoneSettingsDialog(onOrientationChanged: () -> Unit, onDismiss: ()
             )
             SpeedSlider("Sensibilità giroscopio", DisplaySettings.wearGyroSpeed) {
                 DisplaySettings.chooseWearGyroSpeed(it)
+            }
+
+            // In fondo: si usa di rado. Icone "Desktop Auto" (serve ad Android Auto per mostrare
+            // l'app nell'auto) e "Android Auto".
+            Section("Android Auto")
+            Text(
+                "Aggiunge due icone. \"Desktop Auto\": con le Origini sconosciute attive in Android Auto, " +
+                    "il desktop si apre sullo schermo dell'auto (a macchina ferma); dopo averla accesa " +
+                    "scollega e ricollega l'auto. \"Android Auto\": apre le impostazioni di Android Auto " +
+                    "in qualsiasi momento.",
+                color = Dim,
+                fontSize = 11.sp,
+            )
+            var carOn by remember { mutableStateOf(CarLauncher.isEnabled(context)) }
+            Grid(listOf("Abilitato", "Disabilitato"), selected = if (carOn) 0 else 1) { i ->
+                carOn = i == 0
+                CarLauncher.setEnabled(context, carOn)
             }
         }
     }
