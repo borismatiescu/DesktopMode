@@ -14,18 +14,16 @@ import androidx.core.view.WindowInsetsControllerCompat
 import it.brm4t.desktopmode.MainActivity
 
 /**
- * Android Auto, a macchina ferma: è l'icona "Desktop Auto" (alias .CarLauncher con LAUNCHER +
- * CAR_LAUNCHER, come DroidDeck; si accende da ⚙, vedi [CarLauncher]) e Android Auto la apre su
- * un suo schermo. Qui dentro c'è solo una superficie a tutto schermo su cui [CarDisplay] crea il
- * NOSTRO schermo virtuale, che MainActivity tratta come un monitor (plancia sull'auto, telefono
- * come trackpad). Così il resto dell'app non cambia.
- *
- * Toccata sul telefono, la stessa icona passa subito a MainActivity.
+ * Android Auto, a macchina ferma: il desktop sullo schermo dell'auto. La apre [CarEntryActivity]
+ * (icona "Desktop Auto" aperta da Android Auto) sullo schermo dell'auto. Qui dentro c'è solo una
+ * superficie a tutto schermo su cui [CarDisplay] crea il NOSTRO schermo virtuale, che MainActivity
+ * tratta come un monitor (plancia sull'auto, telefono come trackpad). Così il resto dell'app non cambia.
  */
 class CarDesktopActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Sul telefono non ha senso (succedeva quando l'icona apriva direttamente questa activity).
         if (displayIdOfWindow() == Display.DEFAULT_DISPLAY) {
             openPhoneApp()
             finish()
@@ -53,8 +51,8 @@ class CarDesktopActivity : Activity() {
     }
 
     /**
-     * Già aperta sull'auto (singleTask): l'icona toccata sul telefono arriva qui invece di aprire
-     * una copia sul telefono. Apriamo comunque l'app sul telefono (è il trackpad).
+     * Già aperta sull'auto (singleTask) e riaperta da Android Auto: l'app sul telefono (il
+     * trackpad) torna davanti, se Android lo permette.
      */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)

@@ -214,11 +214,11 @@
             android:exported="false"
             android:foregroundServiceType="mediaPlayback|mediaProjection" />
 
-        <!-- Android Auto (a macchina ferma, come app "gioco"): Android Auto la apre sul suo schermo e
-             dentro creiamo il monitor del desktop. Sul telefono (icona "Desktop Auto") passa subito a MainActivity. -->
+        <!-- Android Auto (a macchina ferma, come app "gioco"): il desktop sullo schermo dell'auto, dove
+             creiamo il monitor. La apre solo CarEntryActivity (icona "Desktop Auto" aperta dall'auto). -->
         <activity
             android:name=".car.CarDesktopActivity"
-            android:exported="true"
+            android:exported="false"
             android:excludeFromRecents="true"
             android:launchMode="singleTask"
             android:taskAffinity="it.brm4t.desktopmode.car"
@@ -226,24 +226,16 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|keyboard|keyboardHidden|navigation|uiMode"
             android:theme="@style/Theme.DesktopMode" />
 
-        <!-- Icona "Android Auto": apre le impostazioni di Android Auto, che non ha un'icona sua.
-             Spenta di default, si accende insieme a "Desktop Auto" (car/CarLauncher). -->
+        <!-- Passaggio dell'icona "Desktop Auto": dall'auto apre CarDesktopActivity, dal telefono le
+             impostazioni di Android Auto. Task suo e mai in memoria (noHistory), trasparente: dal
+             telefono non ritrova né disturba il desktop che gira sull'auto. -->
         <activity
-            android:name=".car.AndroidAutoSettingsActivity"
-            android:enabled="false"
+            android:name=".car.CarEntryActivity"
             android:exported="true"
             android:excludeFromRecents="true"
             android:noHistory="true"
-            android:icon="@mipmap/ic_android_auto"
-            android:roundIcon="@mipmap/ic_android_auto"
-            android:label="Android Auto"
-            android:taskAffinity="it.brm4t.desktopmode.aasettings"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
+            android:taskAffinity="it.brm4t.desktopmode.carentry"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <!-- Icona "Desktop Auto", come DroidDeck: un alias con LAUNCHER e CAR_LAUNCHER nello stesso
              filtro, così compare nel launcher di Android Auto (con le "Origini sconosciute" attive).
@@ -253,10 +245,10 @@
             android:name=".CarLauncher"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher"
-            android:roundIcon="@mipmap/ic_launcher_round"
+            android:icon="@mipmap/ic_android_auto"
+            android:roundIcon="@mipmap/ic_android_auto"
             android:label="Desktop Auto"
-            android:targetActivity=".car.CarDesktopActivity">
+            android:targetActivity=".car.CarEntryActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

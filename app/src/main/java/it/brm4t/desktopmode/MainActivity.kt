@@ -127,7 +127,6 @@ class MainActivity : ComponentActivity() {
         WebShare.resizeHooks = webResizeHooks
         // Android Auto: con l'app aperta lo schermo dell'auto diventa un monitor (vedi CarDisplay).
         it.brm4t.desktopmode.car.CarDisplay.attachHost(this)
-        it.brm4t.desktopmode.car.CarLauncher.sync(this)
         it.brm4t.desktopmode.desktop.DisplaySettings.addListener(displaySettingsListener)
         // Ogni nuovo avvio parte in modalità desktop.
         DesktopSession.exitMirroring()

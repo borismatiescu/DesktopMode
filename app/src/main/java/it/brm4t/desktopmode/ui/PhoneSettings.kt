@@ -194,14 +194,14 @@ internal fun PhoneSettingsDialog(onOrientationChanged: () -> Unit, onDismiss: ()
                 DisplaySettings.chooseWearGyroSpeed(it)
             }
 
-            // In fondo: si usa di rado. Icone "Desktop Auto" (serve ad Android Auto per mostrare
-            // l'app nell'auto) e "Android Auto".
+            // In fondo: si usa di rado. Icona "Desktop Auto" (serve ad Android Auto per mostrare
+            // l'app nell'auto; sul telefono apre le impostazioni di Android Auto).
             Section("Android Auto")
             Text(
-                "Aggiunge due icone. \"Desktop Auto\": con le Origini sconosciute attive in Android Auto, " +
-                    "il desktop si apre sullo schermo dell'auto (a macchina ferma); dopo averla accesa " +
-                    "scollega e ricollega l'auto. \"Android Auto\": apre le impostazioni di Android Auto " +
-                    "in qualsiasi momento.",
+                "Aggiunge l'icona \"Desktop Auto\". Nell'auto (con le Origini sconosciute attive in " +
+                    "Android Auto) apre il desktop sullo schermo dell'auto, a macchina ferma; dopo " +
+                    "averla accesa scollega e ricollega l'auto. Sul telefono apre le impostazioni di " +
+                    "Android Auto.",
                 color = Dim,
                 fontSize = 11.sp,
             )
