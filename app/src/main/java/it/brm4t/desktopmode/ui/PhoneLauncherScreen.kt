@@ -286,21 +286,21 @@ private fun HomeTouchpad(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(20.dp))
                             .background(if (kdePc != null) Color.Black else Color(0xFF07080B))
-                            .border(1.dp, HomeBorder, RoundedCornerShape(20.dp))
-                            .then(
-                                if (kdePc != null) {
-                                    // Touchpad del PC: stessi gesti di quello della TV (il cursore li manda al PC).
-                                    Modifier.trackpadGestures(
-                                        it.brm4t.desktopmode.desktop.DesktopSession.cursor,
-                                        onThreeFingerSwipe = { dir -> kdeSwipe(dir) },
-                                        onClickFeedback = { hostView.lightTick() },
-                                    )
-                                } else {
-                                    Modifier
-                                },
-                            ),
+                            .border(1.dp, HomeBorder, RoundedCornerShape(20.dp)),
                         contentAlignment = Alignment.Center,
                     ) {
+                        // Touchpad del PC: stessi gesti di quello della TV (il cursore li manda al PC).
+                        // Riquadro a parte sotto il tasto ♪ (come con la TV): sul contenitore i gesti
+                        // vedrebbero anche il tocco sul tasto e cliccherebbero sul PC.
+                        if (kdePc != null) Box(
+                            Modifier
+                                .matchParentSize()
+                                .trackpadGestures(
+                                    it.brm4t.desktopmode.desktop.DesktopSession.cursor,
+                                    onThreeFingerSwipe = { dir -> kdeSwipe(dir) },
+                                    onClickFeedback = { hostView.lightTick() },
+                                ),
+                        )
                         if (kdePc == null) Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
                             Text("Touchpad", color = Color(0xFF6B7180), fontSize = 18.sp)
                             Spacer(Modifier.height(8.dp))
