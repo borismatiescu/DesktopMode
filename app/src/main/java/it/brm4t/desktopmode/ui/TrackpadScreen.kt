@@ -786,6 +786,7 @@ internal fun ModeRow(
     /** Tasti messi nella stessa riga, prima del selettore (es. Trasmetti e Simula nella pagina iniziale). */
     leading: @Composable () -> Unit = {},
 ) {
+    val context = LocalContext.current
     val kdeSelected = showKde && KdeConnect.inputActive
     val openKde = rememberKdeOpener()
     // Schermo simulato acceso: qui la pallina per spegnerlo (la pagina con Trasmetti non si vede più).
@@ -804,6 +805,12 @@ internal fun ModeRow(
                     .padding(3.dp),
             ) {
                 ModeOption(R.drawable.ic_mode_external, "App esterne", selected = mode == CastMode.APPS && !kdeSelected, Modifier.weight(1f)) {
+                    // Schermo che non accetta app (browser, auto, cavo su HyperOS): il tasto non fa
+                    // niente, come "Torna al mirroring" dove non si può (prima una scritta fissa sotto).
+                    if (appsUnavailable) {
+                        Toast.makeText(context, "Questo schermo non accetta app esterne", Toast.LENGTH_SHORT).show()
+                        return@ModeOption
+                    }
                     KdeConnect.useForInput = false
                     onModeChange(CastMode.APPS)
                 }
@@ -844,9 +851,6 @@ internal fun ModeRow(
                 Text("⚙", color = Color.White, fontSize = 18.sp)
             }
             if (settingsOpen) PhoneSettingsDialog(onOrientationChanged = onOrientationChanged, onDismiss = { settingsOpen = false })
-        }
-        if (appsUnavailable) {
-            Text("Questo schermo non accetta app esterne: uso Internal Apps.", color = Color(0xFF8A8F99), fontSize = 12.sp)
         }
     }
 }
