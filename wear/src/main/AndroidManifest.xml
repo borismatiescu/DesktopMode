@@ -30,7 +30,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Tessera: touchpad, puntatore col giroscopio, play/pausa e volume -->
+        <!-- Tessera: apre il touchpad o il puntatore col giroscopio -->
         <service
             android:name=".TouchpadTileService"
             android:description="@string/tile_description"

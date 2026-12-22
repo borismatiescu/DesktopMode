@@ -14,6 +14,8 @@ import java.nio.ByteBuffer
  * Protocollo (identico in `wear/.../PointerSender.kt`, tenerli allineati): un messaggio su
  * [PATH] contiene uno o più comandi di 9 byte: tipo (1) + dx (float) + dy (float).
  * Chi manda accumula i movimenti e invia a blocchi (~60 Hz), così il Bluetooth non si intasa.
+ * I movimenti del giroscopio (GYRO_*) si moltiplicano per la sensibilità scelta qui sul telefono;
+ * PLAY_PAUSE (tasto fisico dell'orologio) va ai tasti multimediali come dal trackpad.
  *
  * Sicurezza: durante un trascinamento o uno scorrimento l'orologio manda un segnale di vita
  * almeno ogni mezzo secondo. Se si perde la fine del gesto (messaggio perso, orologio spento o

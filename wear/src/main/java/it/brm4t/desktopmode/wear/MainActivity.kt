@@ -9,7 +9,6 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.view.WindowManager
-import androidx.core.view.ViewConfigurationCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -26,12 +25,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
+import androidx.core.view.ViewConfigurationCompat
 
 /**
  * Touchpad a schermo intero:
@@ -137,7 +139,7 @@ class MainActivity : ComponentActivity() {
     companion object {
         /** true = touchpad + puntatore col giroscopio. */
         const val EXTRA_GYRO = "gyro"
-        /** Moltiplicatore della corona: da tarare insieme. */
+        /** Moltiplicatore della corona (scatti della corona → pixel di scorrimento). */
         private const val CROWN_GAIN = 1.5f
         /** Quiete della corona (ms) dopo cui lo scorrimento si chiude. */
         private const val CROWN_IDLE_MS = 250L
@@ -165,91 +167,17 @@ private fun Touchpad(sender: PointerSender, gyro: GyroPointer, gyroMode: Boolean
                 // Se il gestore del touch viene interrotto a metà gesto (schermata ricomposta,
                 // app chiusa) il rilascio non arriva mai: chiudiamo noi il gesto aperto.
                 try {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    val startTime = down.uptimeMillis
-                    // Col dito appoggiato il giroscopio si ferma (tocchi precisi), tranne nel trascinamento.
-                    gyro.touching = true
-                    try {
-
-                    // Fase 1: capire che gesto è (tocco, movimento, pressione lunga, due dita).
-                    var phase = Phase.LONG_PRESS
-                    try {
-                        withTimeout(LONG_PRESS_MS) {
-                            while (true) {
-                                val e = awaitPointerEvent()
-                                if (e.changes.count { it.pressed } >= 2) { phase = Phase.TWO_FINGERS; break }
-                                val c = e.changes.firstOrNull { it.id == down.id }
-                                // Dito sparito senza un rilascio vero (touch annullato): nessun gesto,
-                                // altrimenti resterebbe LONG_PRESS e partirebbe un trascinamento.
-                                if (c == null) { phase = Phase.LOST; break }
-                                if (!c.pressed) { phase = Phase.TAP; break }
-                                if ((c.position - down.position).getDistance() > slop) { phase = Phase.MOVE; break }
-                            }
+                    awaitEachGesture {
+                        // Col dito appoggiato il giroscopio si ferma (tocchi precisi), tranne nel trascinamento.
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        gyro.touching = true
+                        try {
+                            trackGesture(down, sender, gyro, slop)
+                        } finally {
+                            gyro.touching = false
+                            gyro.dragging = false
                         }
-                    } catch (_: PointerEventTimeoutCancellationException) {
-                        // Scaduto il tempo senza muoversi: pressione lunga.
                     }
-
-                    if (phase == Phase.LOST) return@awaitEachGesture
-                    if (phase == Phase.TAP) {
-                        sender.click()
-                        return@awaitEachGesture
-                    }
-
-                    var mode = when (phase) {
-                        Phase.TWO_FINGERS -> Mode.SCROLL
-                        Phase.LONG_PRESS -> { sender.dragStart(); gyro.dragging = true; Mode.DRAG }
-                        else -> Mode.MOVE
-                    }
-                    var scrollStarted = false
-                    var scrolled = 0f
-                    val twoStart = if (mode == Mode.SCROLL) startTime else 0L
-                    var lastTime = startTime
-
-                    // Fase 2: segue il dito fino al rilascio.
-                    while (true) {
-                        val e = awaitPointerEvent()
-                        val pressed = e.changes.filter { it.pressed }
-                        if (pressed.isEmpty()) break
-                        lastTime = e.changes.maxOf { it.uptimeMillis }
-                        if (mode == Mode.MOVE && pressed.size >= 2) mode = Mode.SCROLL
-
-                        // Spostamento medio dei diti appoggiati.
-                        var d = Offset.Zero
-                        pressed.forEach { d += it.position - it.previousPosition }
-                        d = d / pressed.size.toFloat() * GAIN
-
-                        when (mode) {
-                            Mode.MOVE -> sender.move(d.x, d.y)
-                            Mode.DRAG -> sender.dragMove(d.x, d.y)
-                            Mode.SCROLL -> {
-                                scrolled += d.getDistance()
-                                // Si parte a scorrere solo dopo un po' di movimento, così un tocco
-                                // a due dita non diventa un clic fantasma.
-                                if (!scrollStarted && scrolled > slop * GAIN) {
-                                    scrollStarted = true
-                                    sender.scrollStart()
-                                }
-                                if (scrollStarted) sender.scrollMove(d.x, d.y)
-                            }
-                        }
-                        e.changes.forEach { it.consume() }
-                    }
-
-                    when (mode) {
-                        Mode.DRAG -> sender.dragEnd()
-                        Mode.SCROLL -> {
-                            if (scrollStarted) sender.scrollEnd()
-                            else if (twoStart != 0L && lastTime - twoStart < TWO_FINGER_TAP_MS) sender.rightClick()
-                        }
-                        Mode.MOVE -> Unit
-                    }
-                    } finally {
-                        gyro.touching = false
-                        gyro.dragging = false
-                    }
-                }
                 } finally {
                     // awaitEachGesture non finisce mai da solo: qui si arriva solo se interrotto.
                     sender.endOpenGesture()
@@ -266,5 +194,89 @@ private fun Touchpad(sender: PointerSender, gyro: GyroPointer, gyroMode: Boolean
             },
             style = TextStyle(color = Color(0x55FFFFFF), fontSize = 14.sp, textAlign = TextAlign.Center),
         )
+    }
+}
+
+/** Un gesto completo, dal primo dito appoggiato ([down]) al rilascio di tutte le dita. */
+private suspend fun AwaitPointerEventScope.trackGesture(
+    down: PointerInputChange,
+    sender: PointerSender,
+    gyro: GyroPointer,
+    slop: Float,
+) {
+    val startTime = down.uptimeMillis
+
+    // Fase 1: capire che gesto è (tocco, movimento, pressione lunga, due dita).
+    var phase = Phase.LONG_PRESS
+    try {
+        withTimeout(LONG_PRESS_MS) {
+            while (true) {
+                val e = awaitPointerEvent()
+                if (e.changes.count { it.pressed } >= 2) { phase = Phase.TWO_FINGERS; break }
+                val c = e.changes.firstOrNull { it.id == down.id }
+                // Dito sparito senza un rilascio vero (touch annullato): nessun gesto,
+                // altrimenti resterebbe LONG_PRESS e partirebbe un trascinamento.
+                if (c == null) { phase = Phase.LOST; break }
+                if (!c.pressed) { phase = Phase.TAP; break }
+                if ((c.position - down.position).getDistance() > slop) { phase = Phase.MOVE; break }
+            }
+        }
+    } catch (_: PointerEventTimeoutCancellationException) {
+        // Scaduto il tempo senza muoversi: pressione lunga.
+    }
+
+    when (phase) {
+        Phase.LOST -> return
+        Phase.TAP -> { sender.click(); return }
+        else -> Unit
+    }
+
+    var mode = when (phase) {
+        Phase.TWO_FINGERS -> Mode.SCROLL
+        Phase.LONG_PRESS -> { sender.dragStart(); gyro.dragging = true; Mode.DRAG }
+        else -> Mode.MOVE
+    }
+    var scrollStarted = false
+    var scrolled = 0f
+    val twoStart = if (mode == Mode.SCROLL) startTime else 0L
+    var lastTime = startTime
+
+    // Fase 2: segue il dito fino al rilascio.
+    while (true) {
+        val e = awaitPointerEvent()
+        val pressed = e.changes.filter { it.pressed }
+        if (pressed.isEmpty()) break
+        lastTime = e.changes.maxOf { it.uptimeMillis }
+        if (mode == Mode.MOVE && pressed.size >= 2) mode = Mode.SCROLL
+
+        // Spostamento medio dei diti appoggiati.
+        var d = Offset.Zero
+        pressed.forEach { d += it.position - it.previousPosition }
+        d = d / pressed.size.toFloat() * GAIN
+
+        when (mode) {
+            Mode.MOVE -> sender.move(d.x, d.y)
+            Mode.DRAG -> sender.dragMove(d.x, d.y)
+            Mode.SCROLL -> {
+                scrolled += d.getDistance()
+                // Si parte a scorrere solo dopo un po' di movimento, così un tocco
+                // a due dita non diventa un clic fantasma.
+                if (!scrollStarted && scrolled > slop * GAIN) {
+                    scrollStarted = true
+                    sender.scrollStart()
+                }
+                if (scrollStarted) sender.scrollMove(d.x, d.y)
+            }
+        }
+        e.changes.forEach { it.consume() }
+    }
+
+    when (mode) {
+        Mode.DRAG -> sender.dragEnd()
+        Mode.SCROLL -> {
+            if (scrollStarted) sender.scrollEnd()
+            else if (twoStart != 0L && lastTime - twoStart < TWO_FINGER_TAP_MS) sender.rightClick()
+        }
+        Mode.MOVE -> Unit
     }
 }

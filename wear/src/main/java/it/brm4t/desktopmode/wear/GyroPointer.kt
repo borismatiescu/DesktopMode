@@ -64,7 +64,7 @@ class GyroPointer(context: Context, private val sender: PointerSender) : SensorE
         sensors?.unregisterListener(this)
         main.removeCallbacks(fireClick)
         pendingClick = false
-        holding = false; heldX = 0f; heldY = 0f
+        dropHeld()
         twistCooldown = false
     }
 
@@ -159,7 +159,7 @@ class GyroPointer(context: Context, private val sender: PointerSender) : SensorE
             return true
         }
         if (r >= ROLL_TRIGGER) {
-            holding = false; heldX = 0f; heldY = 0f
+            dropHeld()
             twistCooldown = true
             calmSince = 0L
             if (pendingClick) {
@@ -180,12 +180,16 @@ class GyroPointer(context: Context, private val sender: PointerSender) : SensorE
         }
         if (holding) {
             // Era solo un movimento normale del polso: mandiamo quello trattenuto.
-            holding = false
-            val hx = heldX; val hy = heldY
-            heldX = 0f; heldY = 0f
-            if (hx != 0f || hy != 0f) sender.gyroMove(hx, hy)
+            if (heldX != 0f || heldY != 0f) sender.gyroMove(heldX, heldY)
+            dropHeld()
         }
         return false
+    }
+
+    private fun dropHeld() {
+        holding = false
+        heldX = 0f
+        heldY = 0f
     }
 
     /** Toglie il tremolio della mano: sotto la soglia niente, sopra si parte da zero (senza scatti). */
@@ -209,7 +213,7 @@ class GyroPointer(context: Context, private val sender: PointerSender) : SensorE
          */
         const val FORWARD_SIGN = 1f
 
-        /** Rotazione attorno all'avambraccio (rad/s) che vale come click: da tarare insieme. */
+        /** Rotazione attorno all'avambraccio (rad/s) che vale come click (provata: né click involontari né troppa forza). */
         const val ROLL_TRIGGER = 5f
         /** Oltre questa rotazione (rad/s) il cursore si trattiene: potrebbe essere l'inizio di un click. */
         const val ROLL_HOLD = 1.5f
