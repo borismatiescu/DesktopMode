@@ -109,7 +109,8 @@ object WebShare {
         val app = context.applicationContext
         appContext = app
         WebShareAuth.init(app)
-        audioWanted = prefs()?.getBoolean(KEY_AUDIO, false) == true
+        // Audio acceso di default: chi non lo vuole spegne l'interruttore (e resta spento).
+        audioWanted = prefs()?.getBoolean(KEY_AUDIO, true) != false
         if (active) {
             refreshAddress()
             dialogOpen = true

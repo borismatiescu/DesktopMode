@@ -204,7 +204,7 @@ private fun AudioRow() {
             Text("Audio nel browser", color = Color.White, fontSize = 14.sp)
             Text(
                 when {
-                    WebShare.audioActive -> "Attivo: nel browser tocca \"Attiva audio\""
+                    WebShare.audioActive -> "Attivo: si sente dopo il primo clic nella pagina"
                     WebShare.audioWanted -> "In attesa del consenso di Android"
                     else -> "Chiede il consenso a ogni avvio"
                 },

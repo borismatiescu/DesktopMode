@@ -16,6 +16,10 @@
   body.ui #fs, #fs:focus { opacity: 1; }
   /* "Attiva audio" resta visibile finché non si tocca: i browser non fanno partire il suono da soli. */
   #snd { left: 12px; background: rgba(61, 123, 224, .9); }
+  /* Primo clic ovunque = schermo intero + audio (i browser non li concedono senza un gesto). */
+  #start { position: fixed; inset: 0; display: flex; align-items: flex-end; justify-content: center;
+           padding-bottom: 18vh; cursor: pointer; }
+  #start span { padding: 12px 22px; border-radius: 14px; background: rgba(61, 123, 224, .92); color: #fff; font-size: 17px; }
   .hidden { display: none; }
 </style>
 </head>
@@ -23,6 +27,7 @@
 <video id="v" muted autoplay playsinline></video>
 <audio id="a" muted autoplay></audio>
 <div id="msg">Collegamento…</div>
+<div id="start"><span>⛶ Tocca per lo schermo intero</span></div>
 <button id="snd" class="btn hidden" type="button">🔊 Attiva audio</button>
 <button id="fs" class="btn" type="button">⛶ Schermo intero</button>
 <script>
@@ -291,7 +296,15 @@ function onVideoFrame(data, pts, key) {
 
 function onAudioConfig(asc) {
   audioTrack.open('audio/mp4; codecs="mp4a.40.2"', initAudio(asc, AUDIO_RATE, AUDIO_CHANNELS));
-  sndButton.classList.toggle('hidden', !audio.muted);
+  // Audio subito, se il browser lo consente (pagina già toccata, o sito che usa spesso l'audio).
+  // Se lo blocca resta muto e il primo clic (o il tasto "Attiva audio") lo accende.
+  audio.muted = false;
+  audio.play().then(() => sndButton.classList.add('hidden')).catch(e => {
+    if (e && e.name === 'NotAllowedError') {
+      audio.muted = true;
+      sndButton.classList.remove('hidden');
+    }
+  });
 }
 
 function onAudioOff() {
@@ -299,11 +312,12 @@ function onAudioOff() {
   sndButton.classList.add('hidden');
 }
 
-sndButton.addEventListener('click', () => {
+function unmuteAudio() {
   audio.muted = false;
   audio.play().catch(() => {});
   sndButton.classList.add('hidden');
-});
+}
+sndButton.addEventListener('click', e => { e.stopPropagation(); unmuteAudio(); });
 
 setInterval(() => { videoTrack.tick(); audioTrack.tick(); }, 200);
 
@@ -392,8 +406,22 @@ function toggleFullscreen() {
     else if (video.webkitEnterFullscreen) video.webkitEnterFullscreen(); // iPhone
   }
 }
-fsButton.addEventListener('click', toggleFullscreen);
+fsButton.addEventListener('click', e => { e.stopPropagation(); toggleFullscreen(); });
 video.addEventListener('dblclick', toggleFullscreen);
+
+// Primo gesto nella pagina (clic, tocco o tasto): schermo intero e audio insieme.
+const startLayer = document.getElementById('start');
+function firstGesture(e) {
+  if (e.type === 'keydown' && e.key === 'Escape') return; // Esc non vale come gesto per i browser
+  window.removeEventListener('click', firstGesture, true);
+  window.removeEventListener('keydown', firstGesture, true);
+  startLayer.remove();
+  const d = document;
+  if (!d.fullscreenElement && !d.webkitFullscreenElement) toggleFullscreen();
+  unmuteAudio();
+}
+window.addEventListener('click', firstGesture, true);
+window.addEventListener('keydown', firstGesture, true);
 
 if (!MS) show('Questo browser non riesce a mostrare il video: usa Chrome, Edge, Firefox o Safari aggiornati');
 else connect();
