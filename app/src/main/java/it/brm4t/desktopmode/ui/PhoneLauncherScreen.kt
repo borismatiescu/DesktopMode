@@ -77,6 +77,8 @@ fun PhoneLauncherScreen(
     mode: CastMode,
     onModeChange: (CastMode) -> Unit,
     onOrientationChanged: () -> Unit,
+    /** Schermo nero bloccato (lucchetto, col PC KDE collegato): come nella pagina con la TV. */
+    onScreenLockChanged: (Boolean) -> Unit = {},
 ) {
     var showApps by rememberSaveable { mutableStateOf(false) }
     if (mirroringDisplayName == null && !showApps) {
@@ -87,6 +89,7 @@ fun PhoneLauncherScreen(
             mode = mode,
             onModeChange = onModeChange,
             onOrientationChanged = onOrientationChanged,
+            onScreenLockChanged = onScreenLockChanged,
         )
         return
     }
@@ -197,8 +200,16 @@ private fun HomeTouchpad(
     mode: CastMode,
     onModeChange: (CastMode) -> Unit,
     onOrientationChanged: () -> Unit,
+    onScreenLockChanged: (Boolean) -> Unit,
 ) {
     val context = LocalContext.current
+    // Lucchetto come con la TV: schermo nero che ignora i tocchi, si sblocca con lo slider.
+    var screenLocked by androidx.compose.runtime.remember { mutableStateOf(false) }
+    // Pagina chiusa (es. si collega la TV) col blocco attivo: barre e luminosità tornano normali.
+    val lockCallback = androidx.compose.runtime.rememberUpdatedState(onScreenLockChanged)
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose { if (screenLocked) lockCallback.value(false) }
+    }
     // Aperta o chiusa resta salvata (stessa scelta del trackpad). Aprendola si richiedono i player del PC.
     val mediaKeysOpen = it.brm4t.desktopmode.desktop.DesktopSession.mediaKeysOpen
     androidx.compose.runtime.LaunchedEffect(mediaKeysOpen, KdeConnect.connected?.id) {
@@ -209,6 +220,7 @@ private fun HomeTouchpad(
     var pcKeyboardOpen by rememberSaveable { mutableStateOf(false) }
     if (kdePc == null) pcKeyboardOpen = false
     val hostView = androidx.compose.ui.platform.LocalView.current
+    Box(Modifier.fillMaxSize()) {
     Column(
         Modifier
             .fillMaxSize()
@@ -319,8 +331,10 @@ private fun HomeTouchpad(
                 NavigationBar(
                     vertical = vertical,
                     enabled = kdePc != null,
-                    lockEnabled = false,
-                    onLock = {},
+                    onLock = {
+                        screenLocked = true
+                        onScreenLockChanged(true)
+                    },
                     onKeyboard = { pcKeyboardOpen = !pcKeyboardOpen },
                     onBack = { KdeConnect.back() },
                     onHome = { KdeConnect.home() },
@@ -380,5 +394,16 @@ private fun HomeTouchpad(
                 }
             }
         }
+    }
+    if (screenLocked) {
+        // Tasti multimediali come sopra il touchpad (con KDE vanno anche al PC).
+        LockedScreen(
+            onUnlock = {
+                screenLocked = false
+                onScreenLockChanged(false)
+            },
+            onMedia = { MediaKeys.send(context, it) },
+        )
+    }
     }
 }

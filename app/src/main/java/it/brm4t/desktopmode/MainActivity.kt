@@ -128,6 +128,15 @@ class MainActivity : ComponentActivity() {
                 androidx.compose.runtime.LaunchedEffect(kdeInput, tvOn) { updateExternalMouse() }
                 // Finestra di KDE Connect (ricerca dei PC, associazione), sopra qualsiasi pagina.
                 it.brm4t.desktopmode.ui.KdeConnectDialog()
+                // Lucchetto (schermo nero): stessa gestione con la TV e in modalità KDE.
+                val onScreenLockChanged: (Boolean) -> Unit = { locked ->
+                    screenLocked = locked
+                    handler.removeCallbacks(dimRunnable)
+                    // Blocco finto: schermo nero senza barre ma luminosità normale.
+                    dimmed = false
+                    applyScreenLook()
+                    if (!locked) scheduleDim()
+                }
                 if (display != null && !DesktopSession.mirroring) {
                     TrackpadScreen(
                         cursor = cursor,
@@ -155,14 +164,7 @@ class MainActivity : ComponentActivity() {
                         onModeChange = DesktopSession::setMode,
                         presentation = DesktopSession.presentationHost,
                         onOrientationChanged = ::applyLandscapeChoice,
-                        onScreenLockChanged = { locked ->
-                            screenLocked = locked
-                            handler.removeCallbacks(dimRunnable)
-                            // Blocco finto: schermo nero senza barre ma luminosità normale.
-                            dimmed = false
-                            applyScreenLook()
-                            if (!locked) scheduleDim()
-                        },
+                        onScreenLockChanged = onScreenLockChanged,
                     )
                 } else {
                     PhoneLauncherScreen(
@@ -179,6 +181,7 @@ class MainActivity : ComponentActivity() {
                         mode = DesktopSession.effectiveMode,
                         onModeChange = DesktopSession::setMode,
                         onOrientationChanged = ::applyLandscapeChoice,
+                        onScreenLockChanged = onScreenLockChanged,
                     )
                 }
             }

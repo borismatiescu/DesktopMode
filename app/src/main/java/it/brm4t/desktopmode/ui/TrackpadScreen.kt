@@ -604,7 +604,7 @@ fun TrackpadScreen(
  * (un tocco o una pressione lunga per sbaglio non bastano). Sopra lo slider restano i tasti multimediali.
  */
 @Composable
-private fun LockedScreen(onUnlock: () -> Unit, onMedia: (MediaAction) -> Unit) {
+internal fun LockedScreen(onUnlock: () -> Unit, onMedia: (MediaAction) -> Unit) {
     // Nero vero: dopo qualche secondo senza tocchi anche tasti e slider spariscono (sull'OLED i
     // pixel neri sono spenti). Il primo tocco li fa solo ricomparire, senza premere niente.
     var controlsVisible by remember { mutableStateOf(true) }
