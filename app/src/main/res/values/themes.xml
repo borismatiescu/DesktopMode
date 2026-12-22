@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <style name="Theme.DesktopMode" parent="android:Theme.Material.Light.NoActionBar" />
+    <!-- Sfondo della finestra nero: è quello che si vede all'apertura (anche nella schermata
+         d'avvio con l'icona) prima che l'app disegni. Col bianco del tema chiaro c'era un lampo
+         bianco, doppio passando dall'icona (CarDesktopActivity) a MainActivity. -->
+    <style name="Theme.DesktopMode" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@android:color/black</item>
+    </style>
 </resources>
