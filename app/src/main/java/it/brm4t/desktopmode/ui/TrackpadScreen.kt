@@ -1240,7 +1240,7 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.trackpad
 
                 if (edgeVertical != null) {
                     val axis = if (edgeVertical == true) Offset(0f, delta.y) else Offset(delta.x, 0f)
-                    cursor.scrollBy(axis * DisplaySettings.edgeScrollSpeed)
+                    cursor.scrollBy(axis * DisplaySettings.edgeScrollGain)
                 } else if (edgeCandidate) {
                     // Ancora sotto la soglia: il puntatore aspetta di sapere se è uno scorrimento.
                 } else if (threeFinger) {

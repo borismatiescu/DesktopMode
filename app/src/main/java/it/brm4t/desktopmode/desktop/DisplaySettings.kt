@@ -92,6 +92,12 @@ object DisplaySettings {
     var edgeScrollSpeed by mutableFloatStateOf(1f)
         private set
 
+    /**
+     * Moltiplicatore effettivo dello scorrimento dal bordo: un dito solo sul bordo era lento,
+     * quindi 100% sullo slider vale il doppio delle due dita (e il resto della scala in proporzione).
+     */
+    val edgeScrollGain: Float get() = edgeScrollSpeed * 2f
+
     fun chooseEdgeScrollSpeed(value: Float) {
         edgeScrollSpeed = value.coerceIn(MIN_SPEED, MAX_SPEED)
         prefs?.edit()?.putFloat(KEY_EDGE_SCROLL_SPEED, edgeScrollSpeed)?.apply()
