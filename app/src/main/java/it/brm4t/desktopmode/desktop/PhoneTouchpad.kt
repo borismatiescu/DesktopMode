@@ -355,7 +355,7 @@ object PhoneTouchpad {
                     if (!dragging) return true
                     edgeVertical?.let { vertical ->
                         val d = if (vertical) Offset(0f, e.y - lastY) else Offset(e.x - lastX, 0f)
-                        DesktopSession.cursor.scrollBy(d)
+                        DesktopSession.cursor.scrollBy(d * DisplaySettings.edgeScrollSpeed)
                         lastX = e.x
                         lastY = e.y
                         return true

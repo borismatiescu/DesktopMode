@@ -215,7 +215,7 @@ private fun HomeTouchpad(
             // Nero pieno: sugli schermi OLED i pixel neri sono spenti (meno consumo).
             .background(Color.Black)
             .safeDrawingPadding()
-            .padding(16.dp),
+            .padding(SCREEN_MARGIN),
     ) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val landscape = maxWidth > maxHeight
@@ -328,16 +328,20 @@ private fun HomeTouchpad(
                 )
             }
             // Tastiera PC per il PC collegato (i tasti vanno al PC, non a un campo del telefono).
-            val pcKeyboard: @Composable (androidx.compose.ui.unit.Dp) -> Unit = { keyHeight ->
+            // Sotto il touchpad ([wide]) arriva fino ai bordi come con la TV: esce dal margine della
+            // schermata (non dalle zone sicure). A sinistra del touchpad resta nel suo spazio.
+            val pcKeyboard: @Composable (androidx.compose.ui.unit.Dp, Boolean) -> Unit = { keyHeight, wide ->
                 if (pcKeyboardOpen && kdePc != null) {
-                    PcKeyboard(
-                        target = null,
-                        presentation = null,
-                        keyHeight = keyHeight,
-                        onTargetDone = {},
-                        onSwitchToSystem = {},
-                        onClose = { pcKeyboardOpen = false },
-                    )
+                    Box(if (wide) Modifier.fillMaxWidth().bleed(SCREEN_MARGIN) else Modifier) {
+                        PcKeyboard(
+                            target = null,
+                            presentation = null,
+                            keyHeight = keyHeight,
+                            onTargetDone = {},
+                            onSwitchToSystem = {},
+                            onClose = { pcKeyboardOpen = false },
+                        )
+                    }
                 }
             }
             if (landscape) {
@@ -358,21 +362,21 @@ private fun HomeTouchpad(
                     if (pcKeyboardOpen && kdePc != null && PcKeyboardPrefs.sideLeft) {
                         // Tastiera alta a sinistra (impostazioni della tastiera), touchpad a destra.
                         Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SideKeyboardBox(Modifier.fillMaxWidth(0.55f).fillMaxHeight()) { keyHeight -> pcKeyboard(keyHeight) }
-                            center(Modifier.weight(1f).fillMaxHeight())
+                            SideKeyboardBox(Modifier.fillMaxWidth(0.55f).fillMaxHeight()) { keyHeight -> pcKeyboard(keyHeight, false) }
+                            center(Modifier.weight(1f).fillMaxHeight().bleed(0.dp, TOUCHPAD_BLEED))
                         }
                     } else {
-                        center(Modifier.weight(1f).fillMaxWidth())
-                        pcKeyboard(32.dp)
+                        center(Modifier.weight(1f).fillMaxWidth().bleed(TOUCHPAD_BLEED))
+                        pcKeyboard(32.dp, true)
                     }
                 }
             } else {
                 Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     header()
                     modeRow()
-                    center(Modifier.weight(1f).fillMaxWidth())
+                    center(Modifier.weight(1f).fillMaxWidth().bleed(TOUCHPAD_BLEED))
                     nav(false)
-                    pcKeyboard(44.dp)
+                    pcKeyboard(44.dp, true)
                 }
             }
         }

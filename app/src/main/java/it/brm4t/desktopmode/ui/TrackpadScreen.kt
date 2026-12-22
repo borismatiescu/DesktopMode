@@ -274,7 +274,7 @@ fun TrackpadScreen(
             // Nero pieno: sugli schermi OLED i pixel neri sono spenti (meno consumo).
             .background(Color.Black)
             .safeDrawingPadding()
-            .padding(16.dp),
+            .padding(SCREEN_MARGIN),
     ) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val landscape = maxWidth > maxHeight
@@ -488,14 +488,7 @@ fun TrackpadScreen(
 
             val pcKeyboard: @Composable (androidx.compose.ui.unit.Dp) -> Unit = { keyHeight ->
                 // Fino ai bordi: la tastiera esce dal margine di 16 dp della schermata (non dalle zone sicure).
-                Box(
-                    Modifier.fillMaxWidth().layout { measurable, constraints ->
-                        val extra = 16.dp.roundToPx()
-                        val w = constraints.maxWidth + extra * 2
-                        val p = measurable.measure(constraints.copy(minWidth = w, maxWidth = w))
-                        layout(constraints.maxWidth, p.height) { p.place(-extra, 0) }
-                    },
-                ) {
+                Box(Modifier.fillMaxWidth().bleed(SCREEN_MARGIN)) {
                     PcKeyboard(
                         target = keyboardTarget,
                         presentation = presentation,
@@ -539,10 +532,10 @@ fun TrackpadScreen(
                                     onClose = ::closeKeyboard,
                                 )
                             }
-                            center(Modifier.weight(1f).fillMaxHeight())
+                            center(Modifier.weight(1f).fillMaxHeight().bleed(0.dp, TOUCHPAD_BLEED))
                         }
                     } else {
-                        center(Modifier.weight(1f).fillMaxWidth())
+                        center(Modifier.weight(1f).fillMaxWidth().bleed(TOUCHPAD_BLEED))
                         // Sotto il touchpad, come su un portatile.
                         if (pcKeyboardOpen) pcKeyboard(32.dp)
                     }
@@ -552,7 +545,7 @@ fun TrackpadScreen(
                     header()
                     modeRow()
                     extras()
-                    center(Modifier.weight(1f).fillMaxWidth())
+                    center(Modifier.weight(1f).fillMaxWidth().bleed(TOUCHPAD_BLEED))
                     nav(false)
                     if (pcKeyboardOpen) pcKeyboard(44.dp)
                 }
@@ -1115,6 +1108,28 @@ fun Modifier.trackpadGestures(
     }
 }
 
+/** Margine della schermata del touchpad (e di quella KDE) dentro le zone sicure. */
+internal val SCREEN_MARGIN = 16.dp
+
+/**
+ * Quanto il touchpad esce dal margine ai lati: arriva quasi al bordo dello schermo, così la
+ * fascia dello scorrimento dal bordo si prende senza finire nello spazio vuoto.
+ */
+internal val TOUCHPAD_BLEED = 12.dp
+
+/**
+ * Allarga l'elemento oltre il margine della schermata, [start] a sinistra e [end] a destra
+ * (mai oltre le zone sicure, che sono fuori dal margine).
+ */
+internal fun Modifier.bleed(start: androidx.compose.ui.unit.Dp, end: androidx.compose.ui.unit.Dp = start): Modifier =
+    layout { measurable, constraints ->
+        val s = start.roundToPx()
+        val e = end.roundToPx()
+        val w = constraints.maxWidth + s + e
+        val p = measurable.measure(constraints.copy(minWidth = w, maxWidth = w))
+        layout(constraints.maxWidth, p.height) { p.place(-s, 0) }
+    }
+
 /** Pinch: variazione della distanza fra le dita per riconoscerlo (prima che parta lo scroll). */
 private const val PINCH_START_RATIO = 0.15f
 
@@ -1224,7 +1239,8 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.trackpad
                 }
 
                 if (edgeVertical != null) {
-                    cursor.scrollBy(if (edgeVertical == true) Offset(0f, delta.y) else Offset(delta.x, 0f))
+                    val axis = if (edgeVertical == true) Offset(0f, delta.y) else Offset(delta.x, 0f)
+                    cursor.scrollBy(axis * DisplaySettings.edgeScrollSpeed)
                 } else if (edgeCandidate) {
                     // Ancora sotto la soglia: il puntatore aspetta di sapere se è uno scorrimento.
                 } else if (threeFinger) {

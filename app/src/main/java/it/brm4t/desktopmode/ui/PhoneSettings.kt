@@ -138,6 +138,9 @@ internal fun PhoneSettingsDialog(onOrientationChanged: () -> Unit, onDismiss: ()
                     DisplaySettings.chooseEdgeScroll(edge)
                 },
             )
+            SpeedSlider("Sensibilità dello scorrimento", DisplaySettings.edgeScrollSpeed) {
+                DisplaySettings.chooseEdgeScrollSpeed(it)
+            }
 
             Section("Touchpad sopra le altre app")
             Text(
