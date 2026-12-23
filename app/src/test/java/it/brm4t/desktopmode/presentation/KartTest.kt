@@ -220,10 +220,10 @@ class KartTest {
     }
 
     @Test
-    fun usciteDallaDerapata_ilMusoVaDoveSiSterza() {
-        // Stessa derapata a destra, mollata con tre sterzi diversi: il kart parte allineato alla direzione
-        // in cui scivolava, corretta verso lo sterzo (sinistra < dritto < destra), senza perdere velocità.
-        fun exit(steer: Float): Pair<Float, Float> {
+    fun usciteDallaDerapata_mezzoSecondoDritti_poiLoSterzoTorna() {
+        // Derapata a destra mollata sterzando tutto a sinistra: il kart parte nella direzione in cui andava,
+        // senza perdere velocità; per mezzo secondo lo sterzo non conta, poi torna e il kart gira.
+        fun exit(steer: Float): KartRace {
             val race = KartRace(anello(), 600f, 0.55f, 3, listOf("Tu"), humans = 1, seed = 1)
             val k = race.karts[0]
             repeat(((KartRace.COUNTDOWN + 0.1f) / KartRace.STEP).toInt()) { race.step(KartRace.STEP) }
@@ -251,13 +251,17 @@ class KartTest {
             race.step(KartRace.STEP)
             assertTrue(!k.drifting)
             assertEquals("velocità conservata", speed, hypot(k.vx, k.vy), speed * 0.03f)
-            return (k.a - travel) to kotlin.math.atan2(k.vy, k.vx)
+            assertEquals("si parte dove si andava", travel, k.a, 0.02f)
+            return race
         }
-        val left = exit(-1f).first
-        val straight = exit(0f).first
-        val right = exit(1f).first
-        assertEquals("senza sterzo si parte lungo la scivolata", 0f, straight, 0.05f)
-        assertTrue("sinistra ($left) < dritto ($straight) < destra ($right)", left < straight - 0.1f && right >= straight)
+        val race = exit(-1f)
+        val k = race.karts[0]
+        val a0 = k.a
+        repeat((0.45f / KartRace.STEP).toInt()) { race.step(KartRace.STEP) }
+        assertEquals("primo mezzo secondo dritti", a0, k.a, 0.01f)
+        repeat((0.6f / KartRace.STEP).toInt()) { race.step(KartRace.STEP) }
+        assertTrue("poi lo sterzo riprende (${k.a - a0})", k.a - a0 < -0.1f)
+        assertTrue("sterzo di nuovo normale", k.exitT <= 0f)
     }
 
     @Test
