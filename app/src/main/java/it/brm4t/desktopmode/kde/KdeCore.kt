@@ -591,7 +591,7 @@ class KdeCore(
         fun validId(id: String) = ID_REGEX.matches(id)
 
         /** Legge una riga byte per byte (niente buffer: dopo l'identità il socket passa al TLS). */
-        private fun readLine(input: InputStream, max: Int = MAX_IDENTITY): String? {
+        internal fun readLine(input: InputStream, max: Int = MAX_IDENTITY): String? {
             val out = ByteArrayOutputStream()
             while (true) {
                 val b = input.read()

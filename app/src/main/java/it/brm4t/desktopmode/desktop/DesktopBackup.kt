@@ -81,7 +81,7 @@ object DesktopBackup {
         ZipOutputStream(out.buffered()).use { zip ->
             val prefs = JSONObject()
             PREFS.forEach { name ->
-                prefs.put(name, prefsToJson(context.getSharedPreferences(name, Context.MODE_PRIVATE)))
+                prefs.put(name, prefsToJson(context.getSharedPreferences(name, Context.MODE_PRIVATE).all))
             }
             val manifest = JSONObject()
                 .put("version", VERSION)
@@ -104,9 +104,9 @@ object DesktopBackup {
     }
 
     /** Ogni valore con il suo tipo, per rimetterlo uguale (Int resta Int, non diventa Long). */
-    private fun prefsToJson(p: SharedPreferences): JSONObject {
+    internal fun prefsToJson(all: Map<String, *>): JSONObject {
         val o = JSONObject()
-        p.all.forEach { (key, value) ->
+        all.forEach { (key, value) ->
             val entry = when (value) {
                 is Boolean -> JSONObject().put("t", "b").put("v", value)
                 is Int -> JSONObject().put("t", "i").put("v", value)
@@ -153,9 +153,7 @@ object DesktopBackup {
                             entry.name == MANIFEST -> manifest = JSONObject(String(readLimited(zip)))
                             entry.name.startsWith(FILES_PREFIX) -> {
                                 val rel = entry.name.removePrefix(FILES_PREFIX)
-                                // Solo le cartelle previste, e niente "../" per uscire da filesDir.
-                                val root = rel.substringBefore('/')
-                                if (root !in FILE_ROOTS || rel.split('/').any { it == ".." || it.isEmpty() }) {
+                                if (!isAllowedFile(rel)) {
                                     Log.w(TAG, "Voce ignorata: ${entry.name}")
                                     continue
                                 }
@@ -190,6 +188,10 @@ object DesktopBackup {
         }.onFailure { Log.w(TAG, "Importazione non riuscita", it) }
     }
 
+    /** Solo le cartelle previste ([FILE_ROOTS]), e niente "../" per uscire da filesDir. */
+    internal fun isAllowedFile(rel: String): Boolean =
+        rel.substringBefore('/') in FILE_ROOTS && rel.split('/').none { it == ".." || it.isEmpty() }
+
     private fun readLimited(zip: ZipInputStream): ByteArray {
         val out = java.io.ByteArrayOutputStream()
         val buf = ByteArray(64 * 1024)
@@ -204,7 +206,7 @@ object DesktopBackup {
         return out.toByteArray()
     }
 
-    private fun putTyped(editor: SharedPreferences.Editor, key: String, o: JSONObject) {
+    internal fun putTyped(editor: SharedPreferences.Editor, key: String, o: JSONObject) {
         when (o.optString("t")) {
             "b" -> editor.putBoolean(key, o.getBoolean("v"))
             "i" -> editor.putInt(key, o.getInt("v"))

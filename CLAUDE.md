@@ -22,6 +22,10 @@ Shizuku opzionale, KDE Connect integrato. ~30k righe.
   `uiautomator`, `run-as`, `screencap`, né script lunghi con sleep/variabili/if. OK: comandi brevi in sola lettura
   (`adb devices`, `adb logcat -d ...`, `adb shell dumpsys ...`, `pidof`) e le build gradle.
 - **Test dell'interfaccia li fa l'utente** sul telefono: installare, dire cosa provare, poi leggere il log.
+- **Test unitari** (logica pura, sul PC, pochi secondi): `.\gradlew.bat :app:testDebugUnitTest --console=plain`,
+  in `app/src/test/`. Lanciarli prima del commit quando si tocca codice coperto (WordEngine, SnapZone, KdeCert,
+  WebShareAuth, DesktopBackup, Zips, mappa di Tondino). Niente Robolectric: le classi Android non vanno chiamate;
+  per testare una funzione si stacca la parte pura (`internal`), come `DesktopBackup.isAllowedFile`.
 - **Diagnosi:** log temporanei con tag `FDC-...` (es. `FDC-Kbd`), da togliere prima del commit finale.
 - Lavorare un problema alla volta; per lavori grossi proporre prima il piano.
 

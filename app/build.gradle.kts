@@ -102,6 +102,8 @@ dependencies {
     // Codice QR dell'indirizzo per la condivisione nel browser (solo la parte che genera il codice)
     implementation(libs.zxing.core)
     testImplementation(libs.junit)
+    // Nei test sul PC (JVM) org.json di Android è solo uno scheletro vuoto: serve quello vero.
+    testImplementation(libs.org.json)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)

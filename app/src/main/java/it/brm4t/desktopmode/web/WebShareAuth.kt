@@ -122,7 +122,7 @@ object WebShareAuth {
 
     fun isKnownHash(hash: String): Boolean = hash in knownHashes
 
-    private fun tokenFrom(cookieHeader: String?): String? =
+    internal fun tokenFrom(cookieHeader: String?): String? =
         cookieHeader?.split(';')
             ?.map { it.trim() }
             ?.firstOrNull { it.startsWith("$COOKIE=") }
@@ -134,7 +134,7 @@ object WebShareAuth {
             .joinToString("") { "%02x".format(it) }
 
     /** "Chrome su Windows", "Safari su iPhone"…: solo per riconoscerli nella lista. */
-    private fun browserName(ua: String?): String {
+    internal fun browserName(ua: String?): String {
         val u = ua.orEmpty()
         val browser = when {
             "Edg/" in u -> "Edge"
