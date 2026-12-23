@@ -45,8 +45,8 @@ import kotlin.math.roundToInt
 private val FrameColor = Color(0xFF202228)
 private val TitleColor = Color(0xFF2A2D35)
 private val TitleActive = Color(0xFF33373F)
-private val MicaActive = Color(0xA616181E)
-private val MicaInactive = Color(0xD616181E)
+private val MicaActive = Color(0xCC121318)
+private val MicaInactive = Color(0xEB121318)
 private const val MIN_W = 360f
 private const val MIN_H = 240f
 

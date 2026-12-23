@@ -72,8 +72,11 @@ internal fun PhoneSettingsDialog(onOrientationChanged: () -> Unit, onDismiss: ()
     var orientation by remember { mutableIntStateOf(DesktopSession.orientation) }
     val simulated = SimulatedDisplay.rememberCurrent()
     Dialog(onDismissRequest = onDismiss) {
+        // Col vetro: la schermata dietro si sfoca (Android 12+) e il dialogo è un velo scuro.
+        DialogGlass()
         Column(
-            Modifier.fillMaxWidth().heightIn(max = 640.dp).clip(RoundedCornerShape(18.dp)).background(Bg)
+            Modifier.fillMaxWidth().heightIn(max = 640.dp)
+                .phoneSurface(RoundedCornerShape(18.dp), Bg, glass = Color(0xC7101116))
                 .verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -100,6 +103,12 @@ internal fun PhoneSettingsDialog(onOrientationChanged: () -> Unit, onDismiss: ()
                 DisplaySettings.chooseGlassMode(glassModes[i])
             }
             Text("Barre e menu trasparenti e sfocati. Spegnerlo se il monitor rallenta.", color = Dim, fontSize = 11.sp)
+            if (DisplaySettings.glassOnDesktop) {
+                Text("Barre del titolo delle finestre", color = Dim, fontSize = 12.sp)
+                Grid(listOf("Sfondo sfocato", "Tinta unita"), selected = if (DisplaySettings.micaOn) 0 else 1) { i ->
+                    DisplaySettings.chooseMicaOn(i == 0)
+                }
+            }
 
             Section("Schermo simulato")
             val presets = SimulatedDisplay.presets
@@ -362,7 +371,7 @@ private fun Grid(labels: List<String>, selected: Int, columns: Int = 2, onPick: 
                 row.forEach { i ->
                     Box(
                         Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
-                            .background(if (i == selected) On else Cell)
+                            .background(if (i == selected) phoneColor(On, PhoneGlassAccent) else phoneColor(Cell))
                             .clickable { onPick(i) }
                             .padding(vertical = 11.dp, horizontal = 6.dp),
                         contentAlignment = Alignment.Center,

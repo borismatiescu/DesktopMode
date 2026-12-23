@@ -80,8 +80,8 @@ fun KdeButton(modifier: Modifier = Modifier, height: androidx.compose.ui.unit.Dp
         modifier
             .height(height)
             .clip(RoundedCornerShape(height / 2))
-            .background(if (on) Accent else Color(0xFF1C1E24))
-            .border(1.dp, if (on) Accent else Color(0xFF2E3138), RoundedCornerShape(height / 2))
+            .background(if (on) Accent else phoneColor(Color(0xFF1C1E24)))
+            .border(1.dp, if (on) Accent else phoneColor(Color(0xFF2E3138), PhoneGlassEdge), RoundedCornerShape(height / 2))
             .clickable(onClick = open)
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center,

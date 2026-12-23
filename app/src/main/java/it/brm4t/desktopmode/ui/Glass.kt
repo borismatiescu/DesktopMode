@@ -1,5 +1,14 @@
 package it.brm4t.desktopmode.ui
 
+import android.graphics.Bitmap
+import android.os.Build
+import android.view.WindowManager
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.DialogWindowProvider
+import it.brm4t.desktopmode.desktop.DisplaySettings
 import androidx.core.graphics.scale
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -76,7 +85,7 @@ internal val GlassEdge = Color(0x1FFFFFFF)
 internal val GlassFill = Color(0x10FFFFFF)
 
 /** Velo dei pannelli con la Mica (lo sfondo sotto è più vivo della copia sfocata, serve più scuro). */
-private val MicaPanelVeil = Color(0xD916181E)
+private val MicaPanelVeil = Color(0xEB121318)
 
 /**
  * Vetro della taskbar: velo scuro al 55% sopra la sfocatura. Senza sfocatura (Android < 12)
@@ -200,16 +209,24 @@ private fun DrawScope.drawMica(mica: MicaBackdrop, screen: Size) {
 }
 
 /**
- * Sfondo per la Mica: lo sfondo rimpicciolito a circa 64 pixel di larghezza, a passi di metà
- * (ogni passo fa la media di 4 pixel; un solo salto grande salterebbe dei pixel e "sfarfallerebbe").
- * Ingrandito di nuovo sullo schermo è come sfocato fortissimo. Da chiamare fuori dal thread principale.
+ * Sfondo per la Mica: lo sfondo rimpicciolito a circa 320 pixel di larghezza, a passi di metà
+ * (ogni passo fa la media di 4 pixel; un solo salto grande salterebbe dei pixel), poi sfocato
+ * davvero con [boxBlur]. Solo rimpicciolirlo di più e ingrandirlo sullo schermo lasciava i
+ * quadretti. Da chiamare fuori dal thread principale.
  */
 fun micaOf(image: ImageBitmap): ImageBitmap {
     var b = image.asAndroidBitmap()
-    while (b.width > 96) {
+    while (b.width > 320) {
         b = b.scale(b.width / 2, max(1, b.height / 2))
     }
-    return b.asImageBitmap()
+    val w = b.width
+    val h = b.height
+    val px = IntArray(w * h)
+    // getPixels dà sempre ARGB, qualunque sia il formato della Bitmap (software).
+    b.getPixels(px, 0, w, 0, 0, w, h)
+    // Raggio ~1/32 della larghezza: sullo schermo è una sfocatura forte, come quella di Windows.
+    val blurred = boxBlur(px, w, h, radius = max(2, w / 32))
+    return Bitmap.createBitmap(blurred, w, h, Bitmap.Config.ARGB_8888).asImageBitmap()
 }
 
 /**
@@ -221,10 +238,15 @@ fun DarkGlassWallpaper(modifier: Modifier = Modifier) {
     Box(modifier.fillMaxSize().drawBehind { drawDarkWallpaper(size) })
 }
 
-private fun DrawScope.drawDarkWallpaper(area: Size) {
+private fun DrawScope.drawDarkWallpaper(area: Size, phone: Boolean = false) {
     drawRect(
         Brush.linearGradient(
-            listOf(Color(0xFF0B0D14), Color(0xFF06070B), Color(0xFF040508)),
+            if (phone) {
+                // Telefono: ancora più scuro (OLED: quasi tutti i pixel restano spenti).
+                listOf(Color(0xFF07080C), Color(0xFF030304), Color(0xFF010102))
+            } else {
+                listOf(Color(0xFF0B0D14), Color(0xFF06070B), Color(0xFF040508))
+            },
             start = Offset.Zero,
             end = Offset(area.width * 0.6f, area.height),
         ),
@@ -239,7 +261,77 @@ private fun DrawScope.drawDarkWallpaper(area: Size) {
         ),
         size = area,
     )
-    glow(Color(0x38465AC8), 0.15f, 0.25f, 0.45f)
-    glow(Color(0x2E783CAA), 0.80f, 0.80f, 0.45f)
-    glow(Color(0x1F1E788C), 0.60f, 0.10f, 0.35f)
+    val k = if (phone) 0.6f else 1f
+    glow(Color(0x38465AC8).copy(alpha = 0.22f * k), 0.15f, 0.25f, 0.45f)
+    glow(Color(0x2E783CAA).copy(alpha = 0.18f * k), 0.80f, 0.80f, 0.45f)
+    glow(Color(0x1F1E788C).copy(alpha = 0.12f * k), 0.60f, 0.10f, 0.35f)
+}
+
+// ---------------------------------------------------------------- Telefono
+
+/*
+ * Vetro scuro sulle schermate del telefono (⚙ Effetto vetro = "App e desktop").
+ * Sotto le superfici c'è solo lo sfondo scuro, quindi niente sfocatura (non si vedrebbe):
+ * veli bianchi leggerissimi con un bordo chiaro sottile, come vetro scuro. La sfocatura vera
+ * c'è dietro i dialoghi ([DialogGlass]), dove sotto c'è la schermata.
+ * Le funzioni leggono [DisplaySettings.glassMode]: cambiando la scelta la schermata si ridisegna.
+ */
+
+/** Superficie di vetro (pannelli, tasti di modalità, chip). */
+internal val PhoneGlassFill = Color(0x12FFFFFF)
+
+/** Tasti della barra in basso: un filo più trasparenti delle superfici. */
+internal val PhoneGlassButton = Color(0x0CFFFFFF)
+
+/** Bordo chiaro sottile del vetro sul telefono. */
+internal val PhoneGlassEdge = Color(0x1CFFFFFF)
+
+/** Blu della scelta attiva, velato. */
+internal val PhoneGlassAccent = Color(0x993D7BE0)
+
+/** [normal] col vetro del telefono spento, [glass] acceso. */
+fun phoneColor(normal: Color, glass: Color = PhoneGlassFill): Color =
+    if (DisplaySettings.glassOnPhone) glass else normal
+
+/** Blu delle scelte attive (pieno senza vetro, velato col vetro). */
+fun phoneAccent(): Color = phoneColor(Color(0xFF3D7BE0), PhoneGlassAccent)
+
+/** Superficie: col vetro velo + bordo chiaro, altrimenti la tinta piena di sempre. */
+fun Modifier.phoneSurface(shape: Shape, normal: Color, glass: Color = PhoneGlassFill): Modifier =
+    if (DisplaySettings.glassOnPhone) {
+        clip(shape).background(glass).border(1.dp, PhoneGlassEdge, shape)
+    } else {
+        clip(shape).background(normal)
+    }
+
+/** Bordo dei tasti col vetro acceso (null senza vetro: come prima). */
+fun phoneGlassBorder(): BorderStroke? =
+    if (DisplaySettings.glassOnPhone) BorderStroke(1.dp, PhoneGlassEdge) else null
+
+/** Fondo delle schermate del telefono: nero pieno, o lo sfumato quasi nero col vetro. */
+fun Modifier.phoneBackdrop(): Modifier =
+    if (DisplaySettings.glassOnPhone) drawBehind { drawDarkWallpaper(size, phone = true) } else background(Color.Black)
+
+/**
+ * Dialogo di vetro: sfoca la schermata dietro (Android 12+, se il sistema lo permette: su alcuni
+ * telefoni la sfocatura tra finestre è spenta, allora resta solo il velo scuro del dialogo).
+ * Va chiamata dentro il contenuto del Dialog.
+ */
+@Composable
+fun DialogGlass() {
+    val view = LocalView.current
+    val on = DisplaySettings.glassOnPhone
+    val radius = with(LocalDensity.current) { 24.dp.roundToPx() }
+    DisposableEffect(on) {
+        val window = (view.parent as? DialogWindowProvider)?.window
+        if (window != null && Build.VERSION.SDK_INT >= 31) {
+            if (on) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                window.attributes = window.attributes.also { it.blurBehindRadius = radius }
+            } else {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+            }
+        }
+        onDispose {}
+    }
 }

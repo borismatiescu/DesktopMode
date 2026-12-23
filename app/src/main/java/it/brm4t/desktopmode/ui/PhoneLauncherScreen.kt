@@ -172,8 +172,7 @@ private fun HomeIcon(icon: Int, label: String, onClick: () -> Unit) {
     Box(
         Modifier
             .size(40.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xFF1C1E24))
+            .phoneSurface(RoundedCornerShape(12.dp), Color(0xFF1C1E24))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -225,7 +224,8 @@ private fun HomeTouchpad(
         Modifier
             .fillMaxSize()
             // Nero pieno: sugli schermi OLED i pixel neri sono spenti (meno consumo).
-            .background(Color.Black)
+            // Col vetro: sfumato quasi nero (quasi tutti i pixel restano spenti lo stesso).
+            .phoneBackdrop()
             .safeDrawingPadding()
             .padding(SCREEN_MARGIN),
     ) {
@@ -285,8 +285,8 @@ private fun HomeTouchpad(
                             .weight(1f)
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(20.dp))
-                            .background(if (kdePc != null) Color.Black else Color(0xFF07080B))
-                            .border(1.dp, HomeBorder, RoundedCornerShape(20.dp)),
+                            .background(if (kdePc != null) phoneColor(Color.Black, Color(0x66000000)) else phoneColor(Color(0xFF07080B), Color(0x4D000000)))
+                            .border(1.dp, phoneColor(HomeBorder, PhoneGlassEdge), RoundedCornerShape(20.dp)),
                         contentAlignment = Alignment.Center,
                     ) {
                         // Touchpad del PC: stessi gesti di quello della TV (il cursore li manda al PC).
@@ -319,7 +319,7 @@ private fun HomeTouchpad(
                                 .align(Alignment.TopStart)
                                 .padding(8.dp)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(if (mediaKeysOpen) Color(0xFF3D7BE0) else Color(0xFF1C1E24))
+                                .background(if (mediaKeysOpen) phoneAccent() else phoneColor(Color(0xFF1C1E24)))
                                 .clickable { it.brm4t.desktopmode.desktop.DesktopSession.chooseMediaKeysOpen(!mediaKeysOpen) }
                                 .padding(horizontal = 14.dp, vertical = 6.dp),
                         )

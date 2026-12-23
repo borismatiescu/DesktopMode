@@ -687,7 +687,7 @@ private fun HeaderChip(label: String, onClick: () -> Unit) {
         fontSize = 11.sp,
         modifier = Modifier
             .clip(RoundedCornerShape(8.dp))
-            .background(Color(0xFF1C1E24))
+            .background(phoneColor(Color(0xFF1C1E24)))
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 3.dp),
     )

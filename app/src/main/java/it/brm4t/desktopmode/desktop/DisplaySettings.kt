@@ -161,6 +161,15 @@ object DisplaySettings {
         prefs?.edit()?.putString(KEY_GLASS_MODE, value.name)?.apply()
     }
 
+    /** Mica (sfondo sfocato) su barre del titolo e menu nelle finestre; spenta = tinta unita. */
+    var micaOn by mutableStateOf(true)
+        private set
+
+    fun chooseMicaOn(value: Boolean) {
+        micaOn = value
+        prefs?.edit()?.putBoolean(KEY_MICA, value)?.apply()
+    }
+
     /** Limiti degli slider delle sensibilità. */
     const val MIN_SPEED = 0.3f
     const val MAX_SPEED = 3f
@@ -232,6 +241,7 @@ object DisplaySettings {
         phoneGyroSpeed = p.getFloat(KEY_PHONE_GYRO_SPEED, 1f)
         glassMode = runCatching { GlassMode.valueOf(p.getString(KEY_GLASS_MODE, null) ?: "") }
             .getOrDefault(GlassMode.ALL)
+        micaOn = p.getBoolean(KEY_MICA, true)
     }
 
     // --- Monitor ---
@@ -304,5 +314,6 @@ object DisplaySettings {
     private const val KEY_PHONE_POINTER_ON = "phone_pointer_on"
     private const val KEY_PHONE_GYRO_SPEED = "phone_gyro_speed"
     private const val KEY_GLASS_MODE = "glass_mode"
+    private const val KEY_MICA = "glass_mica"
     private const val DEFAULT_EDGE_SCROLL = 0.1f
 }

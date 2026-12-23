@@ -127,7 +127,7 @@ fun PresentationDesktop(
     val micaImage by produceState<ImageBitmap?>(null, wallpaper, glassOn) {
         value = if (wallpaper != null && glassOn) withContext(Dispatchers.Default) { micaOf(wallpaper) } else null
     }
-    val mica = if (glassOn) MicaBackdrop(micaImage) else null
+    val mica = if (glassOn && DisplaySettings.micaOn) MicaBackdrop(micaImage) else null
     CompositionLocalProvider(LocalGlass provides glass, LocalMica provides mica) {
         BoxWithConstraints(
             Modifier

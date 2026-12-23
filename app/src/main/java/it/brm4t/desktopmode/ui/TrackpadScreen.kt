@@ -300,7 +300,8 @@ fun TrackpadScreen(
         Modifier
             .fillMaxSize()
             // Nero pieno: sugli schermi OLED i pixel neri sono spenti (meno consumo).
-            .background(Color.Black)
+            // Col vetro: sfumato quasi nero (quasi tutti i pixel restano spenti lo stesso).
+            .phoneBackdrop()
             .safeDrawingPadding()
             .padding(SCREEN_MARGIN),
     ) {
@@ -403,8 +404,8 @@ fun TrackpadScreen(
                             Modifier
                                 .fillMaxSize()
                                 .clip(RoundedCornerShape(20.dp))
-                                .background(Color.Black)
-                                .border(1.dp, PanelBorder, RoundedCornerShape(20.dp))
+                                .background(phoneColor(Color.Black, Color(0x66000000)))
+                                .border(1.dp, phoneColor(PanelBorder, PhoneGlassEdge), RoundedCornerShape(20.dp))
                                 // Dito appoggiato: il puntatore col giroscopio si ferma (come sull'orologio),
                                 // così il tocco è preciso. Solo osservazione, i gesti sotto non cambiano.
                                 .pointerInput(Unit) {
@@ -452,7 +453,7 @@ fun TrackpadScreen(
                                 .align(Alignment.TopStart)
                                 .padding(8.dp)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(if (mediaKeysOpen) Color(0xFF3D7BE0) else Color(0xFF1C1E24))
+                                .background(if (mediaKeysOpen) phoneAccent() else phoneColor(Color(0xFF1C1E24)))
                                 .clickable { it.brm4t.desktopmode.desktop.DesktopSession.chooseMediaKeysOpen(!mediaKeysOpen) }
                                 .padding(horizontal = 14.dp, vertical = 6.dp),
                         )
@@ -464,7 +465,7 @@ fun TrackpadScreen(
                                     .align(Alignment.TopEnd)
                                     .padding(8.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(if (on) Color(0xFF3D7BE0) else Color(0xFF1C1E24))
+                                    .background(if (on) phoneAccent() else phoneColor(Color(0xFF1C1E24)))
                                     .clickable { it.brm4t.desktopmode.desktop.DisplaySettings.choosePhonePointerOn(!on) }
                                     .padding(horizontal = 12.dp, vertical = 6.dp),
                             ) {
@@ -781,7 +782,7 @@ internal fun MediaKeysBar(onAction: (MediaAction) -> Unit, dim: Boolean) {
 @Composable
 private fun MediaKeysRow(onAction: (MediaAction) -> Unit, dim: Boolean) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val bg = if (dim) Color(0xFF0E0F12) else Color(0xFF1C1E24)
+    val bg = if (dim) Color(0xFF0E0F12) else phoneColor(Color(0xFF1C1E24))
     val fg = if (dim) Color(0xFF6A6E78) else Color(0xFFD5D8DE)
     // Il volume comanda il player in corso: al posto di "Muto" si vede il suo volume.
     val media = it.brm4t.desktopmode.desktop.MediaHub.current()?.now
@@ -864,8 +865,7 @@ internal fun ModeRow(
                 Modifier
                     .weight(1f)
                     .height(40.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xFF1C1E24))
+                    .phoneSurface(RoundedCornerShape(12.dp), Color(0xFF1C1E24))
                     .padding(3.dp),
             ) {
                 ModeOption(R.drawable.ic_mode_external, "App esterne", selected = mode == CastMode.APPS && !kdeSelected, Modifier.weight(1f)) {
@@ -907,8 +907,7 @@ internal fun ModeRow(
             Box(
                 Modifier
                     .size(40.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xFF1C1E24))
+                    .phoneSurface(RoundedCornerShape(12.dp), Color(0xFF1C1E24))
                     .clickable { settingsOpen = true },
                 contentAlignment = Alignment.Center,
             ) {
@@ -936,8 +935,7 @@ internal fun SimulateBall(size: androidx.compose.ui.unit.Dp) {
         Box(
             Modifier
                 .size(size)
-                .clip(RoundedCornerShape(12.dp))
-                .background(if (on) Color(0xFF3D7BE0) else Color(0xFF1C1E24))
+                .phoneSurface(RoundedCornerShape(12.dp), if (on) Color(0xFF3D7BE0) else Color(0xFF1C1E24), if (on) PhoneGlassAccent else PhoneGlassFill)
                 .combinedClickable(
                     onClick = { scope.launch { sim.toggle(context) } },
                     onLongClick = { menuOpen = true },
@@ -983,7 +981,7 @@ private fun ModeOption(icon: Int, label: String, selected: Boolean, modifier: Mo
         modifier
             .fillMaxSize()
             .clip(RoundedCornerShape(9.dp))
-            .background(if (selected) Color(0xFF3D7BE0) else Color.Transparent)
+            .background(if (selected) phoneAccent() else Color.Transparent)
             .clickable {
                 // Vibrazione minima solo se la modalità cambia davvero.
                 if (!selected) view.lightTick()
@@ -1022,20 +1020,22 @@ internal fun NavigationBar(
 ) {
     // Tasti scuri e compatti, solo icone (la scritta resta per TalkBack).
     val colors = ButtonDefaults.filledTonalButtonColors(
-        containerColor = Color(0xFF15161A),
+        containerColor = phoneColor(Color(0xFF15161A), PhoneGlassButton),
         contentColor = Color(0xFFD5D8DE),
-        disabledContainerColor = Color(0xFF0D0E10),
+        disabledContainerColor = phoneColor(Color(0xFF0D0E10), Color(0x05FFFFFF)),
         disabledContentColor = Color(0xFF3A3D44),
     )
     val shape = RoundedCornerShape(12.dp)
     val pad = PaddingValues(0.dp)
+    // Col vetro: bordo chiaro sottile intorno ai tasti.
+    val btnBorder = phoneGlassBorder()
     val buttons: @Composable (Modifier) -> Unit = { mod ->
         // Attivo anche senza servizio di accessibilità: lo schermo nero serve comunque.
-        FilledTonalButton(onLock, mod, lockEnabled, shape, colors, contentPadding = pad) {
+        FilledTonalButton(onLock, mod, lockEnabled, shape, colors, border = btnBorder, contentPadding = pad) {
             Icon(painterResource(R.drawable.ic_nav_lock), contentDescription = "Blocca schermo", modifier = Modifier.size(20.dp))
         }
         if (onKeyboardLongPress == null) {
-            FilledTonalButton(onKeyboard, mod, enabled, shape, colors, contentPadding = pad) {
+            FilledTonalButton(onKeyboard, mod, enabled, shape, colors, border = btnBorder, contentPadding = pad) {
                 Icon(painterResource(R.drawable.ic_nav_keyboard), contentDescription = "Tastiera", modifier = Modifier.size(22.dp))
             }
         } else {
@@ -1044,7 +1044,8 @@ internal fun NavigationBar(
             Box(
                 mod
                     .clip(shape)
-                    .background(if (enabled) Color(0xFF15161A) else Color(0xFF0D0E10))
+                    .background(if (enabled) colors.containerColor else colors.disabledContainerColor)
+                    .then(phoneGlassBorder()?.let { Modifier.border(it, shape) } ?: Modifier)
                     .combinedClickable(
                         enabled = enabled,
                         onClick = onKeyboard,
@@ -1064,7 +1065,7 @@ internal fun NavigationBar(
             }
         }
         onGamepad?.let { gp ->
-            FilledTonalButton(gp, mod, enabled, shape, colors, contentPadding = pad) {
+            FilledTonalButton(gp, mod, enabled, shape, colors, border = btnBorder, contentPadding = pad) {
                 Icon(
                     painterResource(R.drawable.ic_nav_gamepad),
                     contentDescription = "Pad e modalità gioco",
@@ -1077,13 +1078,13 @@ internal fun NavigationBar(
                 )
             }
         }
-        FilledTonalButton(onWindows, mod, enabled, shape, colors, contentPadding = pad) {
+        FilledTonalButton(onWindows, mod, enabled, shape, colors, border = btnBorder, contentPadding = pad) {
             Icon(painterResource(R.drawable.ic_nav_windows), contentDescription = "Finestre", modifier = Modifier.size(20.dp))
         }
-        FilledTonalButton(onHome, mod, enabled, shape, colors, contentPadding = pad) {
+        FilledTonalButton(onHome, mod, enabled, shape, colors, border = btnBorder, contentPadding = pad) {
             Icon(painterResource(R.drawable.ic_nav_home), contentDescription = "Home", modifier = Modifier.size(22.dp))
         }
-        FilledTonalButton(onBack, mod, enabled, shape, colors, contentPadding = pad) {
+        FilledTonalButton(onBack, mod, enabled, shape, colors, border = btnBorder, contentPadding = pad) {
             Icon(painterResource(R.drawable.ic_nav_back), contentDescription = "Indietro", modifier = Modifier.size(22.dp))
         }
     }
@@ -1112,8 +1113,8 @@ private fun OpenWindowsPanel(
     Column(
         modifier
             .clip(RoundedCornerShape(20.dp))
-            .background(PanelColor)
-            .border(1.dp, PanelBorder, RoundedCornerShape(20.dp))
+            .background(phoneColor(PanelColor))
+            .border(1.dp, phoneColor(PanelBorder, PhoneGlassEdge), RoundedCornerShape(20.dp))
             .padding(12.dp),
     ) {
         Text("App aperte sul monitor", color = Color.White, fontWeight = FontWeight.SemiBold)

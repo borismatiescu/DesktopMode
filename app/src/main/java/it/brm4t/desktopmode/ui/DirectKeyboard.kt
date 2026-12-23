@@ -115,8 +115,7 @@ fun KeyboardPanel(target: TextTarget, onClose: () -> Unit, showRequest: Int = 0)
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(PanelColor)
+            .phoneSurface(RoundedCornerShape(14.dp), PanelColor)
             .padding(horizontal = 10.dp, vertical = 6.dp),
     ) {
         Row(
@@ -187,8 +186,8 @@ private fun EditIconButton(
             .width(38.dp)
             .height(30.dp)
             .clip(RoundedCornerShape(9.dp))
-            .background(Color(0xFF15161A))
-            .border(1.dp, PanelBorder, RoundedCornerShape(9.dp))
+            .background(phoneColor(Color(0xFF15161A), PhoneGlassButton))
+            .border(1.dp, phoneColor(PanelBorder, PhoneGlassEdge), RoundedCornerShape(9.dp))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
