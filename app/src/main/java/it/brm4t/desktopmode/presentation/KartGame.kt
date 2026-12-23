@@ -78,7 +78,22 @@ class KartGame(context: Context) : InternalGame, PartyHost {
         DesktopSession.kartFullscreen = fullscreen
     }
 
-    /** Riga scelta col controller: 0 velocità, 1 derapata, 2 giri, 3 robot, 4 schermi, 5 Inizia. */
+    var soundOn by mutableStateOf(DesktopSession.kartSound)
+        private set
+
+    /** Suoni (li crea e li rilascia la finestra: KartApp). */
+    var audio: KartAudio? = null
+
+    // Stato del kart del telefono al fotogramma prima: i suoni partono sui cambi.
+    private var sCd = -1
+    private var sLap = 0
+    private var sItem = KartItem.NONE
+    private var sBoost = false
+    private var sStun = false
+    private var sDrift = 0
+    private var sDone = false
+
+    /** Riga scelta col controller: 0 velocità, 1 derapata, 2 giri, 3 robot, 4 schermi, 5 suoni, 6 Inizia. */
     var menuRow by mutableIntStateOf(START_ROW)
         private set
 
@@ -235,6 +250,13 @@ class KartGame(context: Context) : InternalGame, PartyHost {
         }
         racingSeats = friends.map { it.seat }.toSet()
         race = r
+        sCd = -1
+        sLap = 0
+        sItem = KartItem.NONE
+        sBoost = false
+        sStun = false
+        sDrift = 0
+        sDone = false
         clearInput()
         finishedAt = -1f
         recordSaved = false
@@ -249,6 +271,7 @@ class KartGame(context: Context) : InternalGame, PartyHost {
 
     fun toMenu() {
         clearInput()
+        audio?.stopLoops()
         racingSeats = emptySet()
         startDemo()
         phase = Phase.MENU
@@ -265,6 +288,7 @@ class KartGame(context: Context) : InternalGame, PartyHost {
     override fun pause() {
         if (phase == Phase.PLAYING) phase = Phase.PAUSED
         clearInput()
+        audio?.stopLoops()
         // In pausa il motore si ferma (e con lui gli aggiornamenti): gli amici lo sanno subito.
         race?.let { sendHud(it) }
     }
@@ -367,6 +391,11 @@ class KartGame(context: Context) : InternalGame, PartyHost {
                 screens = (screens + delta).coerceIn(1, 4)
                 DesktopSession.kartScreens = screens
             }
+            5 -> {
+                soundOn = !soundOn
+                DesktopSession.kartSound = soundOn
+                audio?.enabled = soundOn
+            }
         }
         menuRow = row
     }
@@ -428,10 +457,12 @@ class KartGame(context: Context) : InternalGame, PartyHost {
                     phase = Phase.RESULTS
                 }
                 updatePhoneInfo(r)
+                sounds(r)
             }
             Phase.RESULTS -> {
                 r.inputs.forEach { it.clear() }
                 r.update(dt)
+                sounds(r)
             }
             Phase.PAUSED -> Unit
         }
@@ -442,6 +473,43 @@ class KartGame(context: Context) : InternalGame, PartyHost {
             sendHud(r)
         }
         frame++
+    }
+
+    /** Suoni del kart del telefono: motore secondo la velocità, gomme in derapata, eventi della gara. */
+    private fun sounds(r: KartRace) {
+        val a = audio ?: return
+        val k = r.karts[0]
+        if (r.phase == KartRace.Phase.COUNTDOWN) {
+            val cd = kotlin.math.ceil(-r.time).toInt()
+            if (cd != sCd && cd in 1..3) a.play(KartSound.BEEP)
+            sCd = cd
+        } else if (sCd > 0) {
+            a.play(KartSound.GO)
+            sCd = 0
+        }
+        if (k.item != KartItem.NONE && sItem == KartItem.NONE) a.play(KartSound.PICKUP)
+        if (k.item == KartItem.NONE && sItem == KartItem.BALL && !k.done) a.play(KartSound.THROW)
+        sItem = k.item
+        val boost = k.boost > 0f
+        if (boost && !sBoost) a.play(KartSound.BOOST)
+        sBoost = boost
+        val stun = k.stun > 0f
+        if (stun && !sStun) a.play(KartSound.HIT)
+        sStun = stun
+        // Scintille: un "ding" più acuto a ogni livello della derapata.
+        val lv = if (k.drifting) KartRace.driftLevel(k.driftT) else 0
+        if (lv > sDrift) a.play(KartSound.SPARK, 1f + 0.25f * lv)
+        sDrift = lv
+        if (k.maxLap > sLap) {
+            if (k.maxLap >= 2 && !k.done) a.play(if (k.maxLap == r.laps) KartSound.FINAL_LAP else KartSound.LAP)
+            sLap = k.maxLap
+        }
+        if (k.done && !sDone) a.play(KartSound.FINISH)
+        sDone = k.done
+        // Motore: dal minimo (fermo) al massimo (turbo); spento all'arrivo.
+        val sp = (abs(k.forward) / r.maxSpeed).coerceIn(0f, 1.5f)
+        val rate = if (k.done) 0f else 0.6f + 0.85f * sp
+        a.setLoops(rate, k.drifting && !k.done)
     }
 
     /** Riquadri: uno per giocatore vero (telefono + amici in gara); se "Schermi" è di più, gli altri seguono i robot. */
@@ -591,7 +659,7 @@ class KartGame(context: Context) : InternalGame, PartyHost {
 
     companion object {
         val NAMES = listOf("Tu", "Giulia", "Marco", "Sara")
-        const val START_ROW = 5
+        const val START_ROW = 6
         private const val DEAD = 0.12f
 
         fun formatTime(t: Float): String {

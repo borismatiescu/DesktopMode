@@ -78,6 +78,10 @@ class Kart(var name: String, var bot: Boolean, val skill: Float, val lane: Float
     var finish = -1f
     var lapStart = 0f
     var bestLap = -1f
+    /** Tempo dell'ultimo giro completato (-1 = nessuno ancora). */
+    var lastLap = -1f
+    /** Da quanti secondi si va contromano (0 = nel verso giusto). */
+    var wrongT = 0f
     var boost = 0f
     /** Quanto spinge il turbo in corso (moltiplica la velocità massima). */
     var boostMul = 1.3f
@@ -409,6 +413,9 @@ class KartRace(
         }
         // La camera raggiunge il muso in un attimo (niente scatto della visuale all'uscita dalla derapata).
         k.camLag *= exp(-dt * 12f)
+        // Contromano: si avanza contro il verso della pista (non basta girarsi un attimo).
+        val along = k.vx * track.tx[k.idx] + k.vy * track.ty[k.idx]
+        k.wrongT = if (along < -60f && !k.done) k.wrongT + dt else 0f
         // In derapata lo sterzo dice solo quanto si curva: verso l'interno stretto, al contrario largo
         // (ma sempre dalla parte della derapata, scivolando). In retromarcia lo sterzo si inverte (s negativa).
         val turn = if (k.drifting) {
@@ -480,6 +487,7 @@ class KartRace(
                     // Giro nuovo (non uno già fatto e perso andando all'indietro).
                     if (k.maxLap >= 1 && time > 0f) {
                         val t = time - k.lapStart
+                        k.lastLap = t
                         if (k.bestLap < 0f || t < k.bestLap) k.bestLap = t
                     }
                     k.maxLap = k.lap

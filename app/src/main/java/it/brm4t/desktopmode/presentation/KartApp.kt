@@ -78,6 +78,22 @@ fun KartApp(window: InternalWindow, controller: PresentationController) {
     LaunchedEffect(visible) { if (!visible) game.pause() }
     DisposableEffect(game) { onDispose { game.pause() } }
 
+    // Suoni: generati e caricati una volta, rilasciati quando la finestra si chiude (o il monitor si scollega).
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val audio = remember(game) { KartAudio(context.applicationContext) }
+    DisposableEffect(audio) {
+        game.audio = audio
+        audio.enabled = game.soundOn
+        onDispose {
+            if (game.audio === audio) game.audio = null
+            audio.release()
+        }
+    }
+    LaunchedEffect(audio) { audio.prepare() }
+    // Motore e gomme solo in gara con la finestra davanti.
+    val live = visible && (game.phase == KartGame.Phase.PLAYING || game.phase == KartGame.Phase.RESULTS)
+    LaunchedEffect(audio, live) { if (!live) audio.stopLoops() }
+
     val accent = Fdc.accent
     val colors = remember(accent) { kartColors(accent) }
     val track = game.track
@@ -259,6 +275,7 @@ private fun kartMenuRows(game: KartGame): List<Pair<String, String>> = listOf(
     "Giri" to "${game.laps}",
     "Robot" to KartSettings.BOTS[game.botsIdx].label,
     "Schermi" to "${game.screens}",
+    "Suoni" to if (game.soundOn) "Sì" else "No",
 )
 
 @Composable

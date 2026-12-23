@@ -283,6 +283,26 @@ class KartTest {
     }
 
     @Test
+    fun contromano_dopoUnSecondo() {
+        val race = KartRace(anello(), 600f, 1f, 3, listOf("Tu"), humans = 1, seed = 1)
+        val k = race.karts[0]
+        repeat(((KartRace.COUNTDOWN + 0.1f) / KartRace.STEP).toInt()) { race.step(KartRace.STEP) }
+        // Muso al contrario e acceleratore sempre acceso: si va contro il verso della pista.
+        val t = race.track
+        k.x = t.x[200]
+        k.y = t.y[200]
+        k.idx = 200
+        k.prevIdx = 200
+        k.a = kotlin.math.atan2(-t.ty[200], -t.tx[200])
+        k.vx = -t.tx[200] * 200f
+        k.vy = -t.ty[200] * 200f
+        repeat((0.5f / KartRace.STEP).toInt()) { race.step(KartRace.STEP) }
+        assertTrue("mezzo secondo: ancora niente scritta", k.wrongT in 0.01f..1f)
+        repeat((0.8f / KartRace.STEP).toInt()) { race.step(KartRace.STEP) }
+        assertTrue("contromano (${k.wrongT})", k.wrongT > 1f)
+    }
+
+    @Test
     fun amicoScollegato_guidaIlRobot_eLaGaraFinisce() {
         val t = anello()
         // Kart 0 e 1 guidati da persone: lo 0 fermo (freno), l'1 perde il collegamento e lo guida il robot.

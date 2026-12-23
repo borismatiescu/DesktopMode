@@ -643,6 +643,19 @@ internal class KartRenderer(private val art: KartArt) {
             val s = if (race.time < 0f) "${(-race.time).toInt() + 1}" else "Via!"
             txt(s, cam.vw / 2, cam.vh * 0.3f, 110f * u, Color.White, bold = true, center = true)
         }
+        // Giro appena chiuso: numero del giro (o "Ultimo giro!") e tempo di quello finito.
+        val sinceLap = race.time - k.lapStart
+        if (!k.done && k.maxLap >= 2 && k.lap == k.maxLap && sinceLap in 0f..2.5f) {
+            val last = k.lap == race.laps
+            txt(if (last) "Ultimo giro!" else "Giro ${k.lap}", cam.vw / 2, cam.vh * 0.2f, 54f * u, if (last) accent else Color.White, bold = true, center = true)
+            if (k.lastLap > 0f) {
+                val best = k.lastLap <= k.bestLap + 0.001f && race.laps > 1 && k.maxLap > 2
+                txt(KartGame.formatTime(k.lastLap) + if (best) "  ·  giro migliore" else "", cam.vw / 2, cam.vh * 0.2f + 64f * u, 20f * u, Color(0xFFD7DAE0), center = true)
+            }
+        }
+        if (k.wrongT > 1f) {
+            txt("Contromano!", cam.vw / 2, cam.vh * 0.42f, 48f * u, Color(0xFFF87171), bold = true, center = true)
+        }
         if (k.done) {
             val place = race.finishOrder.indexOf(k) + 1
             drawRoundRect(glass, Offset(cam.vw / 2 - 180f * u, cam.vh * 0.26f), Size(360f * u, 110f * u), CornerRadius(18f * u))

@@ -856,6 +856,19 @@ object DesktopSession {
     private const val KEY_KART_SENS = "kart_steer_sens"
     private const val KEY_KART_RECORD = "kart_rec_"
 
+    /** Suoni di Curva (motore, derapata, turbo, giri). */
+    var kartSound: Boolean
+        get() = prefs?.getBoolean(KEY_KART_SOUND, true) ?: true
+        set(value) { prefs?.edit()?.putBoolean(KEY_KART_SOUND, value)?.apply() }
+
+    /** Pista scelta: "anello" (nell'APK) o il nome di una pista aggiunta da file. */
+    var kartTrack: String
+        get() = prefs?.getString(KEY_KART_TRACK, "anello") ?: "anello"
+        set(value) { prefs?.edit()?.putString(KEY_KART_TRACK, value)?.apply() }
+
+    private const val KEY_KART_SOUND = "kart_sound"
+    private const val KEY_KART_TRACK = "kart_track"
+
     /** Tondino: record della sfida "Sopravvivi 7 giorni" (punti). */
     var tondinoBestScore: Int
         get() = prefs?.getInt(KEY_TONDINO_SCORE, 0) ?: 0
