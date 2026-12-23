@@ -268,7 +268,8 @@ internal class KartRenderer(private val art: KartArt) {
 
     /**
      * Disegna il riquadro [vp] (pixel della finestra) seguendo il kart [kartIndex].
-     * [colors]: colore di ogni kart; [hud] = disegna posizione, giro, tempo, minimappa.
+     * [colors]: colore di ogni kart; [hud] = disegna posizione, giro, tempo, minimappa;
+     * [split] = schermo diviso (si scrive anche di chi è il riquadro).
      */
     fun drawViewport(
         scope: DrawScope,
@@ -280,6 +281,7 @@ internal class KartRenderer(private val art: KartArt) {
         accent: Color,
         measurer: TextMeasurer,
         hud: Boolean,
+        split: Boolean = false,
     ) = with(scope) {
         val k = race.karts[kartIndex]
         if (Build.VERSION.SDK_INT >= 33 && !agslFailed) {
@@ -292,7 +294,56 @@ internal class KartRenderer(private val art: KartArt) {
                 ground(this, index, accent)
                 if (!top) drawHills()
                 drawSprites(race, kartIndex, colors, accent)
-                if (hud) drawHud(race, k, kartIndex, colors, accent, measurer)
+                if (hud) drawHud(race, k, kartIndex, colors, accent, measurer, split)
+            }
+        }
+    }
+
+    /** Testo misurato al momento (TextMeasurer tiene in memoria gli ultimi: niente ricomposizione). */
+    private fun DrawScope.label(
+        measurer: TextMeasurer, s: String, x: Float, y: Float, sizePx: Float, c: Color,
+        bold: Boolean = false, alignRight: Boolean = false, center: Boolean = false,
+    ) {
+        val layout = measurer.measure(s, TextStyle(fontSize = (sizePx / density / fontScale).sp(), color = c, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal))
+        val dx = when {
+            alignRight -> layout.size.width.toFloat()
+            center -> layout.size.width / 2f
+            else -> 0f
+        }
+        drawText(layout, topLeft = Offset(x - dx, y))
+    }
+
+    /**
+     * Riquadro senza giocatore (3 schermi: il quarto): mappa grande con i kart e classifica.
+     */
+    fun drawMapPanel(scope: DrawScope, x0: Float, y0: Float, w: Float, h: Float, race: KartRace, colors: List<Color>, measurer: TextMeasurer) = with(scope) {
+        translate(x0, y0) {
+            clipRect(0f, 0f, w, h) {
+                drawRect(Color(0xFF101116))
+                val u = min(h / 720f, w / 1280f) * 1.1f
+                val t = art.track
+                val side = min(w * 0.5f, h * 0.84f)
+                val ox = w * 0.05f
+                val oy = (h - side) / 2
+                withTransform({
+                    translate(ox, oy)
+                    scale(side, side, Offset.Zero)
+                }) {
+                    drawPath(minimap, Color.White.copy(alpha = 0.22f), style = Stroke(width = max(6f, t.width * side / t.world) / side))
+                }
+                race.karts.forEachIndexed { i, k ->
+                    drawCircle(colors[i], 8f * u, Offset(ox + k.x / t.world * side, oy + k.y / t.world * side))
+                }
+                val lx = ox + side + w * 0.05f
+                label(measurer, "Classifica", lx, h * 0.12f, 20f * u, Color(0xFF6F7480), bold = true)
+                race.ranks().forEachIndexed { j, k ->
+                    val i = race.karts.indexOf(k)
+                    val yy = h * 0.12f + (44f + j * 48f) * u
+                    drawRoundRect(colors[i], Offset(lx, yy + 4f * u), Size(6f * u, 28f * u), CornerRadius(3f * u))
+                    label(measurer, "${j + 1}°  ${k.name}", lx + 16f * u, yy, 24f * u, Color(0xFFE8EAEE), bold = true)
+                    val info = if (k.done) KartGame.formatTime(k.finish) else "giro ${k.lap.coerceIn(1, race.laps)}/${race.laps}"
+                    label(measurer, info, w - 24f * u, yy + 4f * u, 18f * u, Color(0xFFA3A8B3), alignRight = true)
+                }
             }
         }
     }
@@ -451,12 +502,7 @@ internal class KartRenderer(private val art: KartArt) {
         drawRect(Color(0xFF1B1D24), Offset(x - w * 0.5f, y - h * 0.95f), Size(w, h * 0.13f))   // alettone
         drawCircle(Color(0xFFF2F3F6), h * 0.34f, Offset(x + lean, y - h * 1.12f))              // casco
         drawRect(color, Offset(x + lean - h * 0.34f, y - h * 1.16f), Size(h * 0.68f, h * 0.09f))
-        if (k.drifting) {
-            val c = if (k.driftT > KartRace.DRIFT_CHARGE) accent else Color.White.copy(alpha = 0.6f)
-            repeat(3) {
-                drawCircle(c, (1.5f + Random.nextFloat() * 2f) * s, Offset(x + (Random.nextFloat() - 0.5f) * w, y - Random.nextFloat() * h * 0.3f))
-            }
-        }
+        if (k.drifting) drawDriftFx(x, y, w, h, s, k, accent)
         if (k.boost > 0f) {
             for (o in floatArrayOf(-0.18f, 0.18f)) {
                 val flame = Path().apply {
@@ -470,17 +516,43 @@ internal class KartRenderer(private val art: KartArt) {
         }
     }
 
-    private fun DrawScope.drawHud(race: KartRace, k: Kart, me: Int, colors: List<Color>, accent: Color, measurer: TextMeasurer) {
-        val u = min(cam.vh / 720f, cam.vw / 1280f) * 1.1f
-        fun txt(s: String, x: Float, y: Float, sizePx: Float, c: Color, bold: Boolean = false, alignRight: Boolean = false, center: Boolean = false) {
-            val layout = measurer.measure(s, TextStyle(fontSize = (sizePx / density / fontScale).sp(), color = c, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal))
-            val dx = when {
-                alignRight -> layout.size.width.toFloat()
-                center -> layout.size.width / 2f
-                else -> 0f
+    /**
+     * Derapata: dalle ruote dietro esce fumo; dopo [KartRace.DRIFT_CHARGE] secondi diventa scintille
+     * (vuol dire che mollando arriva il mini turbo).
+     */
+    private fun DrawScope.drawDriftFx(x: Float, y: Float, w: Float, h: Float, s: Float, k: Kart, accent: Color) {
+        val charged = k.driftT >= KartRace.DRIFT_CHARGE
+        for (side in floatArrayOf(-0.44f, 0.44f)) {
+            val wx = x + w * side
+            val wy = y - h * 0.1f
+            if (!charged) {
+                repeat(3) {
+                    val r = (3f + Random.nextFloat() * 4f) * s
+                    drawCircle(
+                        Color.White.copy(alpha = 0.18f + Random.nextFloat() * 0.2f), r,
+                        Offset(wx + (Random.nextFloat() - 0.5f) * 8f * s, wy - Random.nextFloat() * 10f * s),
+                    )
+                }
+            } else {
+                repeat(5) { i ->
+                    // Scintille: tratti brevi verso l'esterno e in alto, gialle e del colore d'accento.
+                    val len = (4f + Random.nextFloat() * 7f) * s
+                    val dx = kotlin.math.sign(side) * (0.3f + Random.nextFloat() * 0.7f)
+                    val dy = -(0.5f + Random.nextFloat() * 0.5f)
+                    val from = Offset(wx, wy)
+                    val to = Offset(wx + dx * len, wy + dy * len)
+                    drawLine(if (i % 2 == 0) Color(0xFFFFCF5A) else accent, from, to, strokeWidth = max(1f, 1.6f * s))
+                }
             }
-            drawText(layout, topLeft = Offset(x - dx, y))
         }
+    }
+
+    private fun DrawScope.drawHud(race: KartRace, k: Kart, me: Int, colors: List<Color>, accent: Color, measurer: TextMeasurer, split: Boolean) {
+        val u = min(cam.vh / 720f, cam.vw / 1280f) * 1.1f
+        fun txt(s: String, x: Float, y: Float, sizePx: Float, c: Color, bold: Boolean = false, alignRight: Boolean = false, center: Boolean = false) =
+            label(measurer, s, x, y, sizePx, c, bold, alignRight, center)
+        // Schermo diviso: di chi è il riquadro, sotto la posizione.
+        if (split) txt(k.name, 18f * u, 98f * u, 18f * u, colors[me], bold = true)
         val glass = Color(0xB80E0F14)
         val line = Color.White.copy(alpha = 0.12f)
         // Posizione, giro, tempo.
@@ -540,7 +612,7 @@ internal class KartRenderer(private val art: KartArt) {
             val s = if (race.time < 0f) "${(-race.time).toInt() + 1}" else "Via!"
             txt(s, cam.vw / 2, cam.vh * 0.3f, 110f * u, Color.White, bold = true, center = true)
         }
-        if (k.done && !k.bot) {
+        if (k.done) {
             val place = race.finishOrder.indexOf(k) + 1
             drawRoundRect(glass, Offset(cam.vw / 2 - 180f * u, cam.vh * 0.26f), Size(360f * u, 110f * u), CornerRadius(18f * u))
             txt("$place° posto", cam.vw / 2, cam.vh * 0.26f + 10f * u, 46f * u, colors[me], bold = true, center = true)

@@ -62,7 +62,10 @@ class KartGame(context: Context) : InternalGame {
         private set
     var botsIdx by mutableIntStateOf(DesktopSession.kartBots.coerceIn(0, KartSettings.BOTS.lastIndex))
         private set
-    /** Riga scelta col controller: 0 velocità, 1 derapata, 2 giri, 3 robot, 4 Inizia. */
+    /** Riquadri dello schermo diviso (1–4); quelli in più seguono i robot. */
+    var screens by mutableIntStateOf(DesktopSession.kartScreens.coerceIn(1, 4))
+        private set
+    /** Riga scelta col controller: 0 velocità, 1 derapata, 2 giri, 3 robot, 4 schermi, 5 Inizia. */
     var menuRow by mutableIntStateOf(START_ROW)
         private set
 
@@ -262,6 +265,10 @@ class KartGame(context: Context) : InternalGame {
                 botsIdx = (botsIdx + delta).coerceIn(0, KartSettings.BOTS.lastIndex)
                 DesktopSession.kartBots = botsIdx
             }
+            4 -> {
+                screens = (screens + delta).coerceIn(1, 4)
+                DesktopSession.kartScreens = screens
+            }
         }
         menuRow = row
     }
@@ -383,7 +390,7 @@ class KartGame(context: Context) : InternalGame {
 
     companion object {
         val NAMES = listOf("Tu", "Giulia", "Marco", "Sara")
-        const val START_ROW = 4
+        const val START_ROW = 5
         private const val DEAD = 0.12f
 
         fun formatTime(t: Float): String {

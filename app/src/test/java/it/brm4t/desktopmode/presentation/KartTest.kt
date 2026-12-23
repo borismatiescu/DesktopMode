@@ -159,6 +159,20 @@ class KartTest {
     }
 
     @Test
+    fun miniTurbo_soloDopoUnSecondoDiDerapata() {
+        val race = KartRace(anello(), 600f, 0.55f, 3, listOf("Tu"), humans = 1, seed = 1)
+        val k = race.karts[0]
+        k.drifting = true
+        k.driftT = 0.5f
+        race.step(KartRace.STEP) // mollata dopo mezzo secondo: niente
+        assertEquals(0f, k.boost, 0f)
+        k.drifting = true
+        k.driftT = KartRace.DRIFT_CHARGE
+        race.step(KartRace.STEP) // mollata dopo un secondo: mini turbo
+        assertEquals(KartRace.MINI_TURBO, k.boost, 0.05f)
+    }
+
+    @Test
     fun all_indietro_sul_traguardo_si_perde_il_giro() {
         val t = anello()
         val race = KartRace(t, 600f, 1f, 3, listOf("Tu"), humans = 1)

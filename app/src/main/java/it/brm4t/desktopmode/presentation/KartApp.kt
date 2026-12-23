@@ -106,10 +106,35 @@ fun KartApp(window: InternalWindow, controller: PresentationController) {
         Canvas(Modifier.fillMaxSize()) {
             game.frame // lettura: ridisegna a ogni fotogramma
             val r = game.race ?: return@Canvas
-            renderer?.drawViewport(
-                this, 0, 0f, 0f, size.width, size.height, r, game.followed, colors, accent, measurer,
-                hud = game.phase != KartGame.Phase.MENU,
-            )
+            val rd = renderer ?: return@Canvas
+            // Nel menu una sola vista (la gara dimostrativa); in gara lo schermo diviso scelto.
+            val n = if (game.phase == KartGame.Phase.MENU) 1 else game.screens.coerceAtMost(r.karts.size)
+            val w = size.width
+            val h = size.height
+            val gap = maxOf(2f, h / 400f)
+            val w2 = (w - gap) / 2
+            val h2 = (h - gap) / 2
+            // 2 = sopra e sotto (larghi: si vede di più la strada); 3 e 4 = quadranti.
+            val rects = when (n) {
+                1 -> listOf(floatArrayOf(0f, 0f, w, h))
+                2 -> listOf(floatArrayOf(0f, 0f, w, h2), floatArrayOf(0f, h2 + gap, w, h2))
+                else -> listOf(
+                    floatArrayOf(0f, 0f, w2, h2), floatArrayOf(w2 + gap, 0f, w2, h2),
+                    floatArrayOf(0f, h2 + gap, w2, h2), floatArrayOf(w2 + gap, h2 + gap, w2, h2),
+                )
+            }
+            rects.forEachIndexed { i, q ->
+                if (i < n) {
+                    val kart = if (n == 1) game.followed else i
+                    rd.drawViewport(
+                        this, i, q[0], q[1], q[2], q[3], r, kart, colors, accent, measurer,
+                        hud = game.phase != KartGame.Phase.MENU, split = n > 1,
+                    )
+                } else {
+                    // 3 schermi: il quarto riquadro mostra mappa e classifica.
+                    rd.drawMapPanel(this, q[0], q[1], q[2], q[3], r, colors, measurer)
+                }
+            }
         }
         when {
             track == null -> CenterNote("Pista non leggibile: ${game.loadError}", fs)
@@ -173,6 +198,7 @@ private fun KartMenu(game: KartGame, accent: Color, fs: Float) {
             "Derapata" to KartSettings.DRIFTS[game.driftIdx].first,
             "Giri" to "${game.laps}",
             "Robot" to KartSettings.BOTS[game.botsIdx].label,
+            "Schermi" to "${game.screens}",
         )
         rows.forEachIndexed { i, (label, value) ->
             val sel = game.menuRow == i
@@ -190,6 +216,8 @@ private fun KartMenu(game: KartGame, accent: Color, fs: Float) {
                 Text("▶", color = Fdc.Text2, fontSize = (fs * 1.1f).sp, modifier = Modifier.clip(Fdc.R6).clickable { game.changeSetting(i, 1) }.padding((fs * 0.4f).dp))
             }
         }
+        // Per ora i riquadri in più seguono i robot: servono a provare lo schermo diviso.
+        if (game.screens > 1) Text("Schermo diviso: i riquadri in più seguono i robot (poi saranno gli amici dal browser).", color = Fdc.Text3, fontSize = (fs * 0.8f).sp)
         KartButton("Inizia gara", Fdc.accentFill, fs, selected = game.menuRow == KartGame.START_ROW, modifier = Modifier.fillMaxWidth()) { game.start() }
         val rec = game.menuRecord()
         if (rec > 0f) Text("Record con queste scelte: ${KartGame.formatTime(rec)}", color = Fdc.Text2, fontSize = (fs * 0.9f).sp)

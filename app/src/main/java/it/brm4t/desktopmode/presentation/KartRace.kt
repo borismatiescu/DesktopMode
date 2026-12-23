@@ -14,7 +14,8 @@ import kotlin.random.Random
 /** Scelte del gioco (menu di Curva): velocità massima, sensibilità della derapata, livello dei robot. */
 object KartSettings {
     val SPEEDS = listOf("Tranquilla" to 450f, "Normale" to 600f, "Veloce" to 760f, "Pazza" to 920f)
-    val DRIFTS = listOf("Morbida" to 0.7f, "Media" to 1f, "Decisa" to 1.35f)
+    // Dopo la prova: "Morbida" (0,7) derapava già abbastanza, quindi è diventata il massimo.
+    val DRIFTS = listOf("Minima" to 0.25f, "Leggera" to 0.4f, "Media" to 0.55f, "Forte" to 0.7f)
     val BOTS = listOf(
         BotLevel("Facili", speed = 0.8f, mistakeEvery = 5f, mistakeLength = 1.4f),
         BotLevel("Normali", speed = 0.92f, mistakeEvery = 14f, mistakeLength = 0.9f),
@@ -371,7 +372,8 @@ class KartRace(
             k.drifting = true
             k.driftT += dt
         } else {
-            if (k.drifting && k.driftT > DRIFT_CHARGE) k.boost = max(k.boost, min(1.2f, 0.3f + k.driftT * 0.4f))
+            // Mollando dopo almeno DRIFT_CHARGE secondi (quando il fumo è diventato scintille): mini turbo.
+            if (k.drifting && k.driftT >= DRIFT_CHARGE) k.boost = max(k.boost, MINI_TURBO)
             k.drifting = false
             k.driftT = 0f
         }
@@ -463,7 +465,9 @@ class KartRace(
         const val TURN = 2.5f
         const val BRAKE = 1000f
         const val REVERSE_MAX = 220f
-        const val DRIFT_CHARGE = 0.6f
+        /** Secondi di derapata per caricare il mini turbo (il fumo diventa scintille). */
+        const val DRIFT_CHARGE = 1f
+        const val MINI_TURBO = 0.7f
         const val KART_R = 13f
         const val PICKUP_R = 26f
         const val PICKUP_RESPAWN = 3f

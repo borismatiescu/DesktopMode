@@ -800,9 +800,9 @@ object DesktopSession {
         get() = prefs?.getInt(KEY_KART_SPEED, 1) ?: 1
         set(value) { prefs?.edit()?.putInt(KEY_KART_SPEED, value)?.apply() }
 
-    /** Sensibilità della derapata (indice in KartSettings.DRIFTS). */
+    /** Sensibilità della derapata (indice in KartSettings.DRIFTS; predefinita la media). */
     var kartDrift: Int
-        get() = prefs?.getInt(KEY_KART_DRIFT, 1) ?: 1
+        get() = prefs?.getInt(KEY_KART_DRIFT, 2) ?: 2
         set(value) { prefs?.edit()?.putInt(KEY_KART_DRIFT, value)?.apply() }
 
     /** Livello dei robot (indice in KartSettings.BOTS). */
@@ -811,6 +811,13 @@ object DesktopSession {
         set(value) { prefs?.edit()?.putInt(KEY_KART_BOTS, value)?.apply() }
 
     private const val KEY_KART_BOTS = "kart_bots"
+
+    /** Riquadri dello schermo diviso (1–4): finché non ci sono gli amici dal browser seguono i robot. */
+    var kartScreens: Int
+        get() = prefs?.getInt(KEY_KART_SCREENS, 1) ?: 1
+        set(value) { prefs?.edit()?.putInt(KEY_KART_SCREENS, value)?.apply() }
+
+    private const val KEY_KART_SCREENS = "kart_screens"
 
     var kartLaps: Int
         get() = prefs?.getInt(KEY_KART_LAPS, 3) ?: 3
@@ -834,7 +841,8 @@ object DesktopSession {
     }
 
     private const val KEY_KART_SPEED = "kart_speed"
-    private const val KEY_KART_DRIFT = "kart_drift"
+    // "2": la scala è cambiata dopo la prova (più bassa), la scelta di prima non vale più.
+    private const val KEY_KART_DRIFT = "kart_drift2"
     private const val KEY_KART_LAPS = "kart_laps"
     private const val KEY_KART_ARROWS = "kart_arrows"
     private const val KEY_KART_SENS = "kart_steer_sens"
