@@ -144,32 +144,8 @@ fun TrackpadScreen(
 
     val hostView = androidx.compose.ui.platform.LocalView.current
 
-    // Telefono come puntatore col giroscopio (opzione nelle Impostazioni, icona in alto a destra del
-    // touchpad). Acceso col touchpad in primo piano, anche con lo schermo bloccato nero; in background
-    // si spegne (batteria), ma non se ci va perché si è spento lo schermo.
-    val phonePointerActive = it.brm4t.desktopmode.desktop.DisplaySettings.let { it.phonePointerEnabled && it.phonePointerOn }
-    @Suppress("DEPRECATION")
-    val lifecycle = androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
-    androidx.compose.runtime.DisposableEffect(phonePointerActive, lifecycle) {
-        val pointer = it.brm4t.desktopmode.desktop.PhonePointer
-        if (!phonePointerActive) return@DisposableEffect onDispose {}
-        pointer.onClickFeedback = { hostView.lightTick() }
-        val power = context.getSystemService(android.os.PowerManager::class.java)
-        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            when (event) {
-                androidx.lifecycle.Lifecycle.Event.ON_START -> pointer.start(context)
-                androidx.lifecycle.Lifecycle.Event.ON_STOP -> if (power?.isInteractive != false) pointer.stop()
-                else -> Unit
-            }
-        }
-        // Con l'Activity già avviata arriva subito ON_START: il sensore parte.
-        lifecycle.addObserver(observer)
-        onDispose {
-            lifecycle.removeObserver(observer)
-            pointer.stop()
-            pointer.onClickFeedback = null
-        }
-    }
+    // Telefono come puntatore col giroscopio (opzione nelle Impostazioni, icona in alto a destra del touchpad).
+    PhonePointerEffect(connected = true)
 
     /** Opzione KDE scelta nel selettore: trackpad, tastiera e tasti in basso vanno al PC. */
     val kdeActive = KdeConnect.inputActive
@@ -405,22 +381,7 @@ fun TrackpadScreen(
                                 .clip(RoundedCornerShape(20.dp))
                                 .background(phoneColor(Color.Black, Color(0x66000000)))
                                 .border(1.dp, phoneColor(PanelBorder, PhoneGlassEdge), RoundedCornerShape(20.dp))
-                                // Dito appoggiato: il puntatore col giroscopio si ferma (come sull'orologio),
-                                // così il tocco è preciso. Solo osservazione, i gesti sotto non cambiano.
-                                .pointerInput(Unit) {
-                                    awaitEachGesture {
-                                        val initial = androidx.compose.ui.input.pointer.PointerEventPass.Initial
-                                        awaitFirstDown(requireUnconsumed = false, pass = initial)
-                                        it.brm4t.desktopmode.desktop.PhonePointer.touching = true
-                                        try {
-                                            do {
-                                                val e = awaitPointerEvent(initial)
-                                            } while (e.changes.any { c -> c.pressed })
-                                        } finally {
-                                            it.brm4t.desktopmode.desktop.PhonePointer.touching = false
-                                        }
-                                    }
-                                }
+                                .phonePointerTouchWatch()
                                 .trackpadGestures(
                                     cursor,
                                     // Tre dita: ↑ finestre/menu app, ↓ Home, ← Indietro, → altro monitor.
@@ -461,26 +422,7 @@ fun TrackpadScreen(
                                 modifier = Modifier.size(20.dp),
                             )
                         }
-                        // Telefono come puntatore (abilitato nelle Impostazioni): acceso = blu, come ♪.
-                        if (it.brm4t.desktopmode.desktop.DisplaySettings.phonePointerEnabled) {
-                            val on = it.brm4t.desktopmode.desktop.DisplaySettings.phonePointerOn
-                            Box(
-                                Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(8.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(if (on) phoneAccent() else phoneColor(Color(0xFF1C1E24)))
-                                    .clickable { it.brm4t.desktopmode.desktop.DisplaySettings.choosePhonePointerOn(!on) }
-                                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                            ) {
-                                Icon(
-                                    painterResource(R.drawable.ic_phone_pointer),
-                                    contentDescription = "Telefono come puntatore",
-                                    tint = if (on) Color.White else Color(0xFFB0B4BC),
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                        }
+                        PhonePointerButton(Modifier.align(Alignment.TopEnd))
                         // Pad e comandi del gioco: icona 🎮 nella barra dei tasti (Blocca, Tastiera…).
                     }
                     }

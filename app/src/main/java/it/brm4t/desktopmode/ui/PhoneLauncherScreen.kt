@@ -223,6 +223,8 @@ private fun HomeTouchpad(
     var pcKeyboardOpen by rememberSaveable { mutableStateOf(false) }
     if (kdePc == null) pcKeyboardOpen = false
     val hostView = androidx.compose.ui.platform.LocalView.current
+    // Telefono come puntatore col giroscopio anche verso il PC (come dall'orologio).
+    PhonePointerEffect(connected = kdePc != null)
     Box(Modifier.fillMaxSize()) {
     Column(
         Modifier
@@ -289,6 +291,7 @@ private fun HomeTouchpad(
                         if (kdePc != null) Box(
                             Modifier
                                 .matchParentSize()
+                                .phonePointerTouchWatch()
                                 .trackpadGestures(
                                     it.brm4t.desktopmode.desktop.DesktopSession.cursor,
                                     onThreeFingerSwipe = { dir -> kdeSwipe(dir) },
@@ -321,6 +324,7 @@ private fun HomeTouchpad(
                                 modifier = Modifier.size(20.dp),
                             )
                         }
+                        if (kdePc != null) PhonePointerButton(Modifier.align(Alignment.TopEnd))
                     }
                 }
             }
