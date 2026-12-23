@@ -13,7 +13,8 @@ import kotlin.random.Random
 
 /** Scelte del gioco (menu di Curva): velocità massima, sensibilità della derapata, livello dei robot. */
 object KartSettings {
-    val SPEEDS = listOf("Tranquilla" to 450f, "Normale" to 600f, "Veloce" to 760f, "Pazza" to 920f)
+    // Dopo la prova: la vecchia "Tranquilla" (450) è diventata "Veloce", con due più lente e due più veloci.
+    val SPEEDS = listOf("Calma" to 260f, "Tranquilla" to 350f, "Veloce" to 450f, "Svelta" to 560f, "Pazza" to 680f)
     // Dopo la prova: "Morbida" (0,7) derapava già abbastanza, quindi è diventata il massimo.
     val DRIFTS = listOf("Minima" to 0.25f, "Leggera" to 0.4f, "Media" to 0.55f, "Forte" to 0.7f)
     val BOTS = listOf(
@@ -78,6 +79,8 @@ class Kart(val name: String, val bot: Boolean, val skill: Float, val lane: Float
     var boostMul = 1.3f
     var driftT = 0f
     var drifting = false
+    /** Lato della derapata in corso (-1 sinistra, 1 destra): resta quello d'inizio. */
+    var driftDir = 0f
     var off = false
     var item = KartItem.NONE
     /** Colpito da una palla: fermo finché non torna a 0. */
@@ -371,24 +374,26 @@ class KartRace(
         if (k.done && !k.bot) s *= exp(-dt * 1.2f)
         s *= exp(-dt * (if (k.off) 0.9f else 0.15f))
 
-        // Derapata: si tiene premuto in curva; più sterzo e meno aderenza; al rilascio, spinta.
-        val wantDrift = inp.drift && abs(k.steer) > 0.3f && s > maxSpeed * 0.4f
-        if (wantDrift) {
+        // Derapata: parte tenendo premuto mentre si sterza; il lato resta quello d'inizio finché si tiene
+        // premuto (o si rallenta troppo). Mollando arriva il turbo del livello raggiunto.
+        if (k.drifting) {
+            if (!inp.drift || s < maxSpeed * 0.3f) releaseDrift(k) else k.driftT += dt
+        } else if (inp.drift && abs(k.steer) > 0.3f && s > maxSpeed * 0.4f) {
             k.drifting = true
-            k.driftT += dt
-        } else {
-            // Mollando: dopo DRIFT_CHARGE (scintille piccole) mini turbo, dopo DRIFT_SUPER (scintille grandi) turbo forte.
-            if (k.drifting) {
-                if (k.driftT >= DRIFT_SUPER) giveBoost(k, SUPER_TURBO, SUPER_MUL)
-                else if (k.driftT >= DRIFT_CHARGE) giveBoost(k, MINI_TURBO, BOOST_MUL)
-            }
-            k.drifting = false
+            k.driftDir = sign(k.steer)
             k.driftT = 0f
         }
-        // In retromarcia lo sterzo si inverte, come in auto (s negativa).
-        k.a += k.steer * TURN * dt * (s / 220f).coerceIn(-1f, 1f) * (if (k.drifting) 1f + 0.45f * driftSens else 1f)
+        // In derapata lo sterzo dice solo quanto si curva: verso l'interno stretto, al contrario largo
+        // (ma sempre dalla parte della derapata, scivolando). In retromarcia lo sterzo si inverte (s negativa).
+        val turn = if (k.drifting) {
+            val inward = (k.steer * k.driftDir).coerceIn(-1f, 1f)
+            k.driftDir * (DRIFT_MID + DRIFT_RANGE * inward) * (1f + 0.45f * driftSens)
+        } else {
+            k.steer
+        }
+        k.a += turn * TURN * dt * (s / 220f).coerceIn(-1f, 1f)
         lat *= exp(-dt * (if (k.drifting) 2.2f / driftSens else 11f))
-        if (k.drifting) lat -= k.steer * s * 0.5f * driftSens * dt
+        if (k.drifting) lat -= k.driftDir * s * 0.5f * driftSens * dt
 
         // Frecce turbo sull'asfalto.
         for (ti in track.turboIdx) {
@@ -412,6 +417,17 @@ class KartRace(
             k.vy *= 0.9f
         }
         countLap(k)
+    }
+
+    /**
+     * Fine della derapata: turbo secondo il livello raggiunto (scintille piccole, medie, grandi).
+     * Prima di [DRIFT_LEVELS][0] secondi niente.
+     */
+    private fun releaseDrift(k: Kart) {
+        val level = driftLevel(k.driftT)
+        if (level > 0) giveBoost(k, DRIFT_BOOST[level - 1], DRIFT_MUL[level - 1])
+        k.drifting = false
+        k.driftT = 0f
     }
 
     /** Turbo di [seconds] secondi; se ce n'è già uno più forte in corso resta la spinta più forte. */
@@ -479,15 +495,19 @@ class KartRace(
         const val TURN = 2.5f
         const val BRAKE = 1000f
         const val REVERSE_MAX = 220f
-        /** Secondi di derapata per il mini turbo (il fumo diventa scintille piccole). */
-        const val DRIFT_CHARGE = 0.5f
-        /** Secondi di derapata per il turbo forte (scintille grandi). */
-        const val DRIFT_SUPER = 1f
-        const val MINI_TURBO = 0.6f
-        const val SUPER_TURBO = 1.1f
-        /** Spinta dei turbo normali (frecce, oggetto, mini turbo) e di quello forte. */
+        /** Secondi di derapata per i tre livelli: micro turbo, turbo, turbo pieno. */
+        val DRIFT_LEVELS = floatArrayOf(0.5f, 1f, 2f)
+        /** Durata del turbo per livello (secondi) e spinta (moltiplica la velocità massima). */
+        val DRIFT_BOOST = floatArrayOf(0.4f, 0.75f, 1.2f)
+        val DRIFT_MUL = floatArrayOf(1.2f, 1.3f, 1.42f)
+        /** Curva in derapata: sterzo neutro = DRIFT_MID, verso l'interno +RANGE, al contrario -RANGE. */
+        const val DRIFT_MID = 0.6f
+        const val DRIFT_RANGE = 0.4f
+        /** Spinta dei turbo delle frecce e dell'oggetto. */
         const val BOOST_MUL = 1.3f
-        const val SUPER_MUL = 1.42f
+
+        /** Livello raggiunto dopo [t] secondi di derapata (0 = ancora fumo). */
+        fun driftLevel(t: Float): Int = DRIFT_LEVELS.count { t >= it }
         const val KART_R = 13f
         const val PICKUP_R = 26f
         const val PICKUP_RESPAWN = 3f

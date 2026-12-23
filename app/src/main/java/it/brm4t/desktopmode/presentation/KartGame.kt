@@ -367,7 +367,8 @@ class KartGame(context: Context) : InternalGame {
         if (me.item != heldItem) heldItem = me.item
     }
 
-    private fun recordKey() = "${trackId}_${speedIdx}_${laps}_$botsIdx"
+    // "v2": la scala delle velocità è cambiata, i record di prima non si confrontano con quelli nuovi.
+    private fun recordKey() = "${trackId}_v2_${speedIdx}_${laps}_$botsIdx"
 
     private fun saveRecord(me: Kart) {
         val key = recordKey()

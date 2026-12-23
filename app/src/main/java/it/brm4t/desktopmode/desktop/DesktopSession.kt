@@ -795,9 +795,9 @@ object DesktopSession {
 
     // --- Curva (kart): impostazioni del gioco, comandi del telefono, record per pista ---
 
-    /** Velocità scelta (indice in KartSettings.SPEEDS). */
+    /** Velocità scelta (indice in KartSettings.SPEEDS; predefinita "Veloce"). */
     var kartSpeed: Int
-        get() = prefs?.getInt(KEY_KART_SPEED, 1) ?: 1
+        get() = prefs?.getInt(KEY_KART_SPEED, 2) ?: 2
         set(value) { prefs?.edit()?.putInt(KEY_KART_SPEED, value)?.apply() }
 
     /** Sensibilità della derapata (indice in KartSettings.DRIFTS; predefinita la media). */
@@ -840,7 +840,8 @@ object DesktopSession {
         prefs?.edit()?.putFloat(KEY_KART_RECORD + key, seconds)?.apply()
     }
 
-    private const val KEY_KART_SPEED = "kart_speed"
+    // "2": la scala delle velocità è cambiata dopo la prova, la scelta di prima non vale più.
+    private const val KEY_KART_SPEED = "kart_speed2"
     // "2": la scala è cambiata dopo la prova (più bassa), la scelta di prima non vale più.
     private const val KEY_KART_DRIFT = "kart_drift2"
     private const val KEY_KART_LAPS = "kart_laps"

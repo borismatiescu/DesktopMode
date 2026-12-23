@@ -213,8 +213,8 @@ private fun KartMenu(game: KartGame, accent: Color, fs: Float) {
                 // Per ora i riquadri in più seguono i robot: servono a provare lo schermo diviso.
                 if (game.screens > 1) Text("Schermo diviso: i riquadri in più seguono i robot (poi saranno gli amici dal browser).", color = Fdc.Text3, fontSize = (fs * 0.8f).sp)
                 Text(
-                    "Sterzo: levetta, frecce/A-D o telefono · Derapata: A, RB, Spazio (tenuta in curva: mezzo secondo = mini turbo, " +
-                        "un secondo = turbo forte) · Usa l'oggetto: Y, Shift · Freno: LT, ↓ · Retro: X, Q · Pausa: Start, P. " +
+                    "Sterzo: levetta, frecce/A-D o telefono · Derapata: A, RB, Spazio (tenuta in curva; poi lo sterzo stringe o allarga " +
+                        "la curva; mollando: 0,5 s micro turbo, 1 s turbo, 2 s turbo pieno) · Usa l'oggetto: Y, Shift · Freno: LT, ↓ · Retro: X, Q · Pausa: Start, P. " +
                         "L'acceleratore è sempre acceso.\nSulla pista si raccolgono Turbo e Palla (ferma per mezzo secondo il kart che colpisce).",
                     color = Fdc.Text3, fontSize = (fs * 0.8f).sp,
                 )

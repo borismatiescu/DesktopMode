@@ -517,19 +517,15 @@ internal class KartRenderer(private val art: KartArt) {
     }
 
     /**
-     * Derapata: dalle ruote dietro esce fumo; dopo [KartRace.DRIFT_CHARGE] scintille piccole (mollando:
-     * mini turbo), dopo [KartRace.DRIFT_SUPER] scintille grandi (mollando: turbo forte).
+     * Derapata: dalle ruote dietro esce fumo, poi scintille di tre livelli (KartRace.DRIFT_LEVELS):
+     * piccole e gialle (micro turbo), medie (turbo), grandi con alone (turbo pieno).
      */
     private fun DrawScope.drawDriftFx(x: Float, y: Float, w: Float, h: Float, s: Float, k: Kart, accent: Color) {
-        val level = when {
-            k.driftT >= KartRace.DRIFT_SUPER -> 2
-            k.driftT >= KartRace.DRIFT_CHARGE -> 1
-            else -> 0
-        }
+        val level = KartRace.driftLevel(k.driftT)
         for (side in floatArrayOf(-0.44f, 0.44f)) {
             val wx = x + w * side
             val wy = y - h * 0.1f
-            if (level == 2) {
+            if (level == 3) {
                 // Alone del colore d'accento attorno alla ruota.
                 drawCircle(accent.copy(alpha = 0.25f), 9f * s, Offset(wx, wy - 2f * s))
             }
@@ -542,21 +538,26 @@ internal class KartRenderer(private val art: KartArt) {
                     )
                 }
             } else {
-                // Scintille: tratti verso l'esterno e in alto. Livello 1 poche, corte e gialle;
-                // livello 2 tante, lunghe e spesse, gialle, bianche e del colore d'accento.
-                val big = level == 2
-                repeat(if (big) 8 else 3) { i ->
-                    val len = (if (big) 8f + Random.nextFloat() * 12f else 3f + Random.nextFloat() * 5f) * s
+                // Scintille: tratti verso l'esterno e in alto, più numerose, lunghe e spesse a ogni livello.
+                val count = intArrayOf(3, 5, 8)[level - 1]
+                val minLen = floatArrayOf(3f, 5f, 8f)[level - 1]
+                val width = floatArrayOf(1.3f, 1.8f, 2.4f)[level - 1]
+                repeat(count) { i ->
+                    val len = (minLen + Random.nextFloat() * minLen * 1.4f) * s
                     val dx = kotlin.math.sign(side) * (0.3f + Random.nextFloat() * 0.7f)
                     val dy = -(0.5f + Random.nextFloat() * 0.5f)
                     val from = Offset(wx, wy)
                     val to = Offset(wx + dx * len, wy + dy * len)
-                    val c = if (!big) Color(0xFFFFCF5A) else when (i % 3) {
-                        0 -> Color(0xFFFFCF5A)
-                        1 -> accent
-                        else -> Color.White
+                    val c = when (level) {
+                        1 -> Color(0xFFFFCF5A)
+                        2 -> if (i % 2 == 0) Color(0xFFFFCF5A) else accent
+                        else -> when (i % 3) {
+                            0 -> Color(0xFFFFCF5A)
+                            1 -> accent
+                            else -> Color.White
+                        }
                     }
-                    drawLine(c, from, to, strokeWidth = max(1f, (if (big) 2.4f else 1.3f) * s))
+                    drawLine(c, from, to, strokeWidth = max(1f, width * s))
                 }
             }
         }
@@ -615,21 +616,26 @@ internal class KartRenderer(private val art: KartArt) {
             }
             KartItem.NONE -> Unit
         }
-        // Carica della derapata: a metà (segno) mini turbo, piena turbo forte.
+        // Carica della derapata: i segni sono i livelli (micro turbo, turbo); piena = turbo pieno.
         if (k.drifting) {
-            val f = (k.driftT / KartRace.DRIFT_SUPER).coerceAtMost(1f)
-            val bw = 160f * u
+            val lv = KartRace.DRIFT_LEVELS
+            val full = lv.last()
+            val f = (k.driftT / full).coerceAtMost(1f)
+            val bw = 180f * u
             val bx = cam.vw / 2 - bw / 2
             val by = cam.vh - 28f * u
             drawRect(Color.White.copy(alpha = 0.12f), Offset(bx, by), Size(bw, 6f * u))
-            val c = when {
-                k.driftT >= KartRace.DRIFT_SUPER -> accent
-                k.driftT >= KartRace.DRIFT_CHARGE -> Color(0xFFFFCF5A)
-                else -> Color.White
+            val c = when (KartRace.driftLevel(k.driftT)) {
+                0 -> Color.White
+                1 -> Color(0xFFFFCF5A)
+                2 -> androidx.compose.ui.graphics.lerp(Color(0xFFFFCF5A), accent, 0.5f)
+                else -> accent
             }
             drawRect(c, Offset(bx, by), Size(bw * f, 6f * u))
-            val mark = bx + bw * KartRace.DRIFT_CHARGE / KartRace.DRIFT_SUPER
-            drawRect(Color.White.copy(alpha = 0.6f), Offset(mark - 1f * u, by - 3f * u), Size(2f * u, 12f * u))
+            for (t in lv.dropLast(1)) {
+                val mark = bx + bw * t / full
+                drawRect(Color.White.copy(alpha = 0.6f), Offset(mark - 1f * u, by - 3f * u), Size(2f * u, 12f * u))
+            }
         }
         // Conto alla rovescia e arrivo.
         if (race.phase == KartRace.Phase.COUNTDOWN || race.time < 0.8f) {

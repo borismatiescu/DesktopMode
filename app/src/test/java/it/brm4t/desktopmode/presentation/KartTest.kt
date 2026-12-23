@@ -159,24 +159,56 @@ class KartTest {
     }
 
     @Test
-    fun derapata_miniTurboAMezzoSecondo_turboForteAUnSecondo() {
+    fun derapata_treLivelliDiTurbo() {
         val race = KartRace(anello(), 600f, 0.55f, 3, listOf("Tu"), humans = 1, seed = 1)
         val k = race.karts[0]
         k.drifting = true
         k.driftT = 0.3f
         race.step(KartRace.STEP) // mollata troppo presto: niente
         assertEquals(0f, k.boost, 0f)
-        k.drifting = true
-        k.driftT = KartRace.DRIFT_CHARGE
-        race.step(KartRace.STEP) // mezzo secondo: mini turbo
-        assertEquals(KartRace.MINI_TURBO, k.boost, 0.05f)
-        assertEquals(KartRace.BOOST_MUL, k.boostMul, 0f)
-        k.boost = 0f
-        k.drifting = true
-        k.driftT = KartRace.DRIFT_SUPER
-        race.step(KartRace.STEP) // un secondo: turbo più lungo e più forte
-        assertEquals(KartRace.SUPER_TURBO, k.boost, 0.05f)
-        assertEquals(KartRace.SUPER_MUL, k.boostMul, 0f)
+        for (level in 1..3) {
+            k.boost = 0f
+            k.drifting = true
+            k.driftT = KartRace.DRIFT_LEVELS[level - 1]
+            race.step(KartRace.STEP)
+            assertEquals("durata livello $level", KartRace.DRIFT_BOOST[level - 1], k.boost, 0.05f)
+            assertEquals("spinta livello $level", KartRace.DRIFT_MUL[level - 1], k.boostMul, 0f)
+        }
+        assertEquals(1, KartRace.driftLevel(0.5f))
+        assertEquals(2, KartRace.driftLevel(1.5f))
+        assertEquals(3, KartRace.driftLevel(2f))
+    }
+
+    @Test
+    fun inDerapata_ilLatoRestaQuelloDInizio() {
+        val race = KartRace(anello(), 600f, 0.55f, 3, listOf("Tu"), humans = 1, seed = 1)
+        val k = race.karts[0]
+        repeat(((KartRace.COUNTDOWN + 0.1f) / KartRace.STEP).toInt()) { race.step(KartRace.STEP) }
+        // Kart sul traguardo, lanciato lungo la pista (andando dritto a lungo finirebbe sull'erba).
+        val t = race.track
+        k.x = t.x[0]
+        k.y = t.y[0]
+        k.idx = 0
+        k.prevIdx = 0
+        k.a = kotlin.math.atan2(t.ty[0], t.tx[0])
+        k.vx = t.tx[0] * 450f
+        k.vy = t.ty[0] * 450f
+        val inp = race.inputs[0]
+        inp.steer = 1f
+        inp.drift = true
+        repeat((0.3f / KartRace.STEP).toInt()) { race.step(KartRace.STEP) }
+        assertTrue("derapata a destra: drifting=${k.drifting} dir=${k.driftDir} v=${k.forward} steer=${k.steer} off=${k.off} t=${race.time}", k.drifting && k.driftDir == 1f)
+        // Sterzo al contrario tenendo premuto: si continua a girare a destra (curva larga).
+        inp.steer = -1f
+        repeat((0.2f / KartRace.STEP).toInt()) { race.step(KartRace.STEP) }
+        val a0 = k.a
+        repeat((0.4f / KartRace.STEP).toInt()) { race.step(KartRace.STEP) }
+        assertTrue("ancora in derapata", k.drifting)
+        assertTrue("gira ancora a destra: ${k.a - a0}", k.a - a0 > 0.05f)
+        // Mollando finisce, con il turbo del primo livello.
+        inp.drift = false
+        race.step(KartRace.STEP)
+        assertTrue(!k.drifting && k.boost > 0f)
     }
 
     @Test
