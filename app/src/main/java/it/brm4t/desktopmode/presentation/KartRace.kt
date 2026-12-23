@@ -15,8 +15,8 @@ import kotlin.random.Random
 object KartSettings {
     // Dopo la prova: la vecchia "Tranquilla" (450) è diventata "Veloce", con due più lente e due più veloci.
     val SPEEDS = listOf("Calma" to 260f, "Tranquilla" to 350f, "Veloce" to 450f, "Svelta" to 560f, "Pazza" to 680f)
-    // Dopo la prova: "Morbida" (0,7) derapava già abbastanza, quindi è diventata il massimo.
-    val DRIFTS = listOf("Minima" to 0.25f, "Leggera" to 0.4f, "Media" to 0.55f, "Forte" to 0.7f)
+    // Dopo le prove: la "Minima" di prima (0,25) è diventata la Media (predefinita), le altre in proporzione.
+    val DRIFTS = listOf("Minima" to 0.11f, "Leggera" to 0.18f, "Media" to 0.25f, "Forte" to 0.32f)
     val BOTS = listOf(
         BotLevel("Facili", speed = 0.8f, mistakeEvery = 5f, mistakeLength = 1.4f),
         BotLevel("Normali", speed = 0.92f, mistakeEvery = 14f, mistakeLength = 0.9f),

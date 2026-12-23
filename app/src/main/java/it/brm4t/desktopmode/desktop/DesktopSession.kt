@@ -849,8 +849,8 @@ object DesktopSession {
 
     // "2": la scala delle velocità è cambiata dopo la prova, la scelta di prima non vale più.
     private const val KEY_KART_SPEED = "kart_speed2"
-    // "2": la scala è cambiata dopo la prova (più bassa), la scelta di prima non vale più.
-    private const val KEY_KART_DRIFT = "kart_drift2"
+    // "3": la scala è cambiata dopo le prove (più bassa), la scelta di prima non vale più.
+    private const val KEY_KART_DRIFT = "kart_drift3"
     private const val KEY_KART_LAPS = "kart_laps"
     private const val KEY_KART_ARROWS = "kart_arrows"
     private const val KEY_KART_SENS = "kart_steer_sens"
