@@ -322,7 +322,11 @@ fun TrackpadScreen(
                     // Due monitor: su quale si trova il cursore; toccando passa all'altro.
                     if (presentation != null && presentation.screenCount > 1) {
                         TextButton(onClick = { presentation.switchScreen() }) {
-                            Text("Schermo ${presentation.activeScreenNumber} ⇄", color = Color(0xFFB9AEF0), maxLines = 1)
+                            Icon(FdcIcons.Monitor, contentDescription = null, tint = Color(0xFFD5D8DE), modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Schermo ${presentation.activeScreenNumber}", color = Color(0xFFD5D8DE), maxLines = 1)
+                            Spacer(Modifier.width(6.dp))
+                            Icon(FdcIcons.Swap, contentDescription = "Passa all'altro schermo", tint = Color(0xFFD5D8DE), modifier = Modifier.size(15.dp))
                         }
                     }
                     // Esci = disconnetti dal monitor/TV.
@@ -440,18 +444,23 @@ fun TrackpadScreen(
                                     pinch = presentation,
                                 ),
                         )
-                        Text(
-                            "♪",
-                            color = if (mediaKeysOpen) Color.White else Color(0xFFB0B4BC),
-                            fontSize = 16.sp,
-                            modifier = Modifier
+                        // Tasti multimediali: icona vera (prima il carattere ♪), stessa misura del tasto del puntatore.
+                        Box(
+                            Modifier
                                 .align(Alignment.TopStart)
                                 .padding(8.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(if (mediaKeysOpen) phoneAccent() else phoneColor(Color(0xFF1C1E24)))
                                 .clickable { it.brm4t.desktopmode.desktop.DesktopSession.chooseMediaKeysOpen(!mediaKeysOpen) }
-                                .padding(horizontal = 14.dp, vertical = 6.dp),
-                        )
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                        ) {
+                            Icon(
+                                FdcIcons.Music,
+                                contentDescription = "Tasti multimediali",
+                                tint = if (mediaKeysOpen) Color.White else Color(0xFFB0B4BC),
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
                         // Telefono come puntatore (abilitato nelle Impostazioni): acceso = blu, come ♪.
                         if (it.brm4t.desktopmode.desktop.DisplaySettings.phonePointerEnabled) {
                             val on = it.brm4t.desktopmode.desktop.DisplaySettings.phonePointerOn
@@ -755,7 +764,8 @@ private fun UnlockSlider(onUnlock: () -> Unit) {
         var offset by remember { mutableFloatStateOf(0f) }
         Text(
             "Scorri per sbloccare  ››",
-            color = Color(0xFF3A3D44).copy(alpha = (1f - offset / maxPx).coerceIn(0f, 1f)),
+            // Grigio leggibile sul nero (prima #3A3D44, quasi invisibile); sparisce trascinando.
+            color = Color(0xFF6F7480).copy(alpha = (1f - offset / maxPx).coerceIn(0f, 1f)),
             fontSize = 13.sp,
             modifier = Modifier.align(Alignment.Center),
         )
@@ -817,27 +827,29 @@ private fun MediaKeysRow(onAction: (MediaAction) -> Unit, dim: Boolean) {
         Modifier.fillMaxWidth().height(44.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        // Icone vere al posto di "« 10", "▶❚❚", "Vol −", "Muto" e dell'emoji 🔇; "10" piccolo accanto
+        // alle frecce quando i tasti saltano di 10 secondi (video), niente per i brani.
+        val volumeLabel = playerVolume?.takeIf { it > 0f }?.let { "${kotlin.math.round(it * 100).toInt()}%" }
         listOf(
-            (if (tracks) "⏮" else "« 10") to MediaAction.PREVIOUS,
-            "▶❚❚" to MediaAction.PLAY_PAUSE,
-            (if (tracks) "⏭" else "10 »") to MediaAction.NEXT,
-            "Vol −" to MediaAction.VOLUME_DOWN,
-            when {
-                playerVolume == null -> "Muto"
-                playerVolume <= 0f -> "🔇"
-                else -> "${kotlin.math.round(playerVolume * 100).toInt()}%"
-            } to MediaAction.MUTE,
-            "Vol +" to MediaAction.VOLUME_UP,
-        ).forEach { (label, action) ->
-            Box(
+            Triple(if (tracks) FdcIcons.Previous else FdcIcons.Rewind, if (tracks) null else "10", MediaAction.PREVIOUS),
+            Triple(FdcIcons.PlayPause, null, MediaAction.PLAY_PAUSE),
+            Triple(if (tracks) FdcIcons.Next else FdcIcons.FastForward, if (tracks) null else "10", MediaAction.NEXT),
+            Triple(FdcIcons.VolumeDown, null, MediaAction.VOLUME_DOWN),
+            // Volume del player in corso al posto del muto (icona del muto se è a zero o non c'è player).
+            Triple(if (volumeLabel == null) FdcIcons.Mute else null, volumeLabel, MediaAction.MUTE),
+            Triple(FdcIcons.VolumeUp, null, MediaAction.VOLUME_UP),
+        ).forEach { (icon, label, action) ->
+            Row(
                 Modifier
                     .weight(1f)
                     .fillMaxHeight()
                     .phoneSurface(RoundedCornerShape(12.dp), bg, glassBg)
                     .clickable { onAction(action) },
-                contentAlignment = Alignment.Center,
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(label, color = fg, fontSize = 13.sp, maxLines = 1)
+                if (icon != null) Icon(icon, contentDescription = action.name, tint = fg, modifier = Modifier.size(19.dp))
+                if (label != null) Text(label, color = fg, fontSize = if (icon != null) 10.sp else 13.sp, maxLines = 1)
             }
         }
         // Uscita audio: apre il selettore di Android (altoparlante, cuffie, monitor...).
@@ -849,7 +861,7 @@ private fun MediaKeysRow(onAction: (MediaAction) -> Unit, dim: Boolean) {
                 .clickable { it.brm4t.desktopmode.desktop.AudioOutput.showPicker(context) },
             contentAlignment = Alignment.Center,
         ) {
-            Text("Uscita", color = fg, fontSize = 13.sp, maxLines = 1)
+            Icon(FdcIcons.Headphones, contentDescription = "Uscita audio", tint = fg, modifier = Modifier.size(19.dp))
         }
     }
 }
@@ -934,7 +946,7 @@ internal fun ModeRow(
                     .clickable { settingsOpen = true },
                 contentAlignment = Alignment.Center,
             ) {
-                Text("⚙", color = Color.White, fontSize = 18.sp)
+                Icon(FdcIcons.Settings, contentDescription = "Impostazioni", tint = Color(0xFFD5D8DE), modifier = Modifier.size(20.dp))
             }
             if (settingsOpen) PhoneSettingsDialog(onOrientationChanged = onOrientationChanged, onDismiss = { settingsOpen = false })
         }
@@ -976,7 +988,11 @@ internal fun SimulateBall(size: androidx.compose.ui.unit.Dp) {
         androidx.compose.material3.DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
             sim.presets.forEach { preset ->
                 androidx.compose.material3.DropdownMenuItem(
-                    text = { Text((if (preset.value == current) "✓  " else "     ") + preset.label) },
+                    text = { Text(preset.label) },
+                    leadingIcon = {
+                        if (preset.value == current) Icon(FdcIcons.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                        else Spacer(Modifier.size(18.dp))
+                    },
                     onClick = {
                         menuOpen = false
                         scope.launch { sim.apply(context, preset.value) }
@@ -985,7 +1001,8 @@ internal fun SimulateBall(size: androidx.compose.ui.unit.Dp) {
             }
             if (on) {
                 androidx.compose.material3.DropdownMenuItem(
-                    text = { Text("     Spegni") },
+                    text = { Text("Spegni") },
+                    leadingIcon = { Icon(FdcIcons.Power, contentDescription = null, modifier = Modifier.size(18.dp)) },
                     onClick = {
                         menuOpen = false
                         scope.launch { sim.apply(context, null) }

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -187,7 +188,7 @@ private fun LearnedWordsDialog(onDismiss: () -> Unit) {
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { add() }),
                     modifier = Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(phoneColor(RowBg))
-                        .border(1.dp, Color(0xFF33363E), RoundedCornerShape(10.dp)).padding(12.dp),
+                        .border(1.dp, phoneColor(Color(0xFF33363E), PhoneGlassEdge), RoundedCornerShape(10.dp)).padding(12.dp),
                     decorationBox = { inner ->
                         Box {
                             if (draft.isEmpty()) Text("Nuova parola", color = Muted, fontSize = 16.sp)
@@ -199,7 +200,7 @@ private fun LearnedWordsDialog(onDismiss: () -> Unit) {
                     "Aggiungi",
                     color = Color.White,
                     fontSize = 14.sp,
-                    modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(Color(0xFF2F6BD0))
+                    modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(phoneAccent())
                         .clickable { add() }.padding(horizontal = 14.dp, vertical = 12.dp),
                 )
             }
@@ -219,13 +220,14 @@ private fun LearnedWordsDialog(onDismiss: () -> Unit) {
                         ) {
                             Text(w, color = Color.White, fontSize = 15.sp, modifier = Modifier.weight(1f))
                             Text(if (count == 1) "1 volta" else "$count volte", color = Muted, fontSize = 12.sp)
-                            Text(
-                                "✕",
-                                color = Color(0xFFFF8A80),
-                                fontSize = 16.sp,
+                            androidx.compose.material3.Icon(
+                                FdcIcons.Trash,
+                                contentDescription = "Togli la parola",
+                                tint = Color(0xFFFF8A80),
                                 modifier = Modifier.clip(RoundedCornerShape(8.dp))
                                     .clickable { WordSuggestions.removeWord(w) }
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                                    .size(20.dp),
                             )
                         }
                     }
@@ -245,7 +247,7 @@ private fun SettingRow(title: String, detail: String, onClick: () -> Unit) {
             Text(title, color = Color.White, fontSize = 14.sp)
             Text(detail, color = Muted, fontSize = 11.sp)
         }
-        Text("›", color = Muted, fontSize = 20.sp)
+        androidx.compose.material3.Icon(FdcIcons.Forward, contentDescription = null, tint = Muted, modifier = Modifier.size(18.dp))
     }
 }
 
@@ -257,7 +259,7 @@ private fun ChoiceRow(title: String, detail: String, selected: Boolean, onClick:
             .clickable(onClick = onClick).padding(12.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text(if (selected) "◉" else "○", color = Color.White, fontSize = 16.sp)
+        RadioDot(selected)
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, color = Color.White, fontSize = 14.sp)
             Text(detail, color = Muted, fontSize = 11.sp)

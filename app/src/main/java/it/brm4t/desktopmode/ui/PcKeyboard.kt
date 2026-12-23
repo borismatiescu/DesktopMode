@@ -21,7 +21,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import it.brm4t.desktopmode.desktop.DisplaySettings
+import it.brm4t.desktopmode.ui.theme.Fdc
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -498,9 +501,9 @@ fun PcKeyboard(
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color(0xFF101114))
-            .border(1.dp, Color(0xFF26282E), RoundedCornerShape(14.dp))
+            // Col vetro: velo leggero e bordo chiaro come il resto del telefono (prima restava grigia).
+            .phoneSurface(RoundedCornerShape(14.dp), Color(0xFF101114), Color(0x08FFFFFF))
+            .then(if (DisplaySettings.glassOnPhone) Modifier else Modifier.border(1.dp, Color(0xFF26282E), RoundedCornerShape(14.dp)))
             .padding(4.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -521,14 +524,15 @@ fun PcKeyboard(
                     repeat(3 - suggestions.size) { Box(Modifier.weight(1f)) }
                 }
             } else {
+                Icon(FdcIcons.Keyboard, contentDescription = null, tint = Color(0xFFA3A8B3), modifier = Modifier.size(15.dp))
                 Text(
                     when {
-                        KdeConnect.inputActive -> "⌨ Tastiera PC · tasti al PC (KDE Connect)"
-                        target != null -> "⌨ Tastiera PC · scrive nel campo"
-                        else -> "⌨ Tastiera PC · tasti alla finestra in primo piano"
+                        KdeConnect.inputActive -> "Tasti al PC (KDE Connect)"
+                        target != null -> "Scrive nel campo"
+                        else -> "Tasti alla finestra in primo piano"
                     },
-                    color = Color(0xFF8A8F99),
-                    fontSize = 11.sp,
+                    color = Color(0xFFA3A8B3),
+                    fontSize = 12.sp,
                     maxLines = 1,
                     modifier = Modifier.weight(1f),
                 )
@@ -540,8 +544,8 @@ fun PcKeyboard(
                 onRelease = { it.unbind() },
                 modifier = Modifier.size(1.dp),
             )
-            HeaderChip("⚙") { settings = true }
-            HeaderChip("✕", onClose)
+            HeaderChip(FdcIcons.Settings, "Impostazioni della tastiera") { settings = true }
+            HeaderChip(FdcIcons.Close, "Chiudi la tastiera", onClose)
         }
         val langSwipe: (Int) -> Unit = { step ->
             view.lightTick()
@@ -665,12 +669,26 @@ private fun ChooserOption(title: String, detail: String, selected: Boolean, onCl
             .padding(12.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text(if (selected) "◉" else "○", color = Color.White, fontSize = 16.sp)
+        RadioDot(selected)
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, color = Color.White, fontSize = 14.sp)
             Text(detail, color = Color(0xFF9AA0AA), fontSize = 11.sp)
         }
     }
+}
+
+/** Pallino di una scelta singola (prima i caratteri ◉ ○, diversi da telefono a telefono). */
+@Composable
+internal fun RadioDot(selected: Boolean) {
+    Box(
+        Modifier
+            .padding(top = 1.dp)
+            .size(18.dp)
+            .border(2.dp, if (selected) Color.White else Color(0xFF8B909A), androidx.compose.foundation.shape.CircleShape)
+            .padding(4.dp)
+            .clip(androidx.compose.foundation.shape.CircleShape)
+            .background(if (selected) Color.White else Color.Transparent),
+    )
 }
 
 private const val REPEAT_DELAY_MS = 420L
@@ -679,18 +697,31 @@ private const val REPEAT_DELAY_MS = 420L
 private const val CARET_SETTLE_MS = 300L
 private const val REPEAT_INTERVAL_MS = 55L
 
+/** Tasto dell'intestazione: icona in un riquadro abbastanza grande da toccare (prima testo a 11 sp). */
 @Composable
-private fun HeaderChip(label: String, onClick: () -> Unit) {
-    Text(
-        label,
-        color = Color(0xFFD5D8DE),
-        fontSize = 11.sp,
-        modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(phoneColor(Color(0xFF1C1E24)))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 3.dp),
-    )
+private fun HeaderChip(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(width = 38.dp, height = 28.dp)
+            .phoneSurface(RoundedCornerShape(8.dp), Color(0xFF1C1E24))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = description, tint = Color(0xFFD5D8DE), modifier = Modifier.size(16.dp))
+    }
+}
+
+/** Tasti con un simbolo: icona vettoriale (le frecce e ⇧ ⌫ ↵ cambiavano col font del telefono). */
+private fun keyIcon(label: String): androidx.compose.ui.graphics.vector.ImageVector? = when (label) {
+    "⇧" -> FdcIcons.Shift
+    "⌫" -> FdcIcons.Backspace
+    "↵" -> FdcIcons.Enter
+    "↑" -> FdcIcons.Up
+    "↓" -> FdcIcons.Down
+    "←" -> FdcIcons.ArrowLeft
+    "→" -> FdcIcons.ArrowRight
+    "Win" -> FdcIcons.Windows
+    else -> null
 }
 
 /**
@@ -710,16 +741,20 @@ private fun KeyCap(
     var pressed by remember { mutableStateOf(false) }
     val down by rememberUpdatedState(onDown)
     val swipe by rememberUpdatedState(onSwipe)
+    // Col vetro: tasti velati (le lettere un po' più chiare dei tasti speciali), come le altre
+    // superfici del telefono; senza vetro i grigi pieni di prima. Premuto/bloccato = accento.
+    val glass = DisplaySettings.glassOnPhone
+    val accent = Fdc.accentFill
     val bg = when {
-        pressed -> Color(0xFF3D7BE0)
-        latch == Latch.LOCK -> Color(0xFF2F6BD0)
-        latch == Latch.ONCE -> Color(0xFF26446E)
-        special -> Color(0xFF1A1C21)
-        else -> Color(0xFF24262D)
+        pressed -> accent
+        latch == Latch.LOCK -> accent.copy(alpha = if (glass) 0.75f else 1f)
+        latch == Latch.ONCE -> accent.copy(alpha = 0.45f)
+        special -> if (glass) Color(0x0BFFFFFF) else Color(0xFF1A1C21)
+        else -> if (glass) Color(0x17FFFFFF) else Color(0xFF24262D)
     }
     Box(
         modifier
-            .clip(RoundedCornerShape(7.dp))
+            .clip(RoundedCornerShape(9.dp))
             .background(bg)
             .pointerInput(Unit) {
                 awaitEachGesture {
@@ -762,13 +797,20 @@ private fun KeyCap(
             },
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            label,
-            color = Color.White,
-            fontSize = if (label.length > 3) 10.sp else if (special) 12.sp else 15.sp,
-            maxLines = 1,
-            textAlign = TextAlign.Center,
-        )
+        val icon = keyIcon(label)
+        if (icon != null) {
+            Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(18.dp))
+        } else {
+            // Una misura sola per i tasti speciali (prima Esc/Tab a 12 e Ctrl/Home/PgGiù a 10 nella stessa riga).
+            Text(
+                label,
+                color = if (special) Color(0xFFD5D8DE) else Color.White,
+                fontSize = if (special) 11.sp else 17.sp,
+                maxLines = 1,
+                softWrap = false,
+                textAlign = TextAlign.Center,
+            )
+        }
     }
 }
 
@@ -783,8 +825,8 @@ private const val SWIPE_DP = 28
 private fun SuggestionChip(word: String, modifier: Modifier, onClick: () -> Unit) {
     Box(
         modifier
-            .clip(RoundedCornerShape(7.dp))
-            .background(Color(0xFF24262D))
+            .clip(RoundedCornerShape(8.dp))
+            .background(phoneColor(Color(0xFF24262D), Color(0x12FFFFFF)))
             .clickable(onClick = onClick)
             .padding(horizontal = 4.dp),
         contentAlignment = Alignment.Center,

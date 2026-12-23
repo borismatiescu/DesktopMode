@@ -95,7 +95,9 @@ fun PhoneLauncherScreen(
     }
     // Lista delle app: Indietro torna alla pagina iniziale.
     BackHandler(enabled = showApps && mirroringDisplayName == null) { showApps = false }
-    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+    // Stesso fondo delle altre schermate (sfumato quasi nero col vetro, nero senza): prima seguiva
+    // il tema di sistema e col telefono in tema chiaro la lista era chiara e viola.
+    Surface(Modifier.fillMaxSize().phoneBackdrop(), color = Color.Transparent) {
         Column(Modifier.safeDrawingPadding()) {
             if (mirroringDisplayName != null) {
                 Row(
@@ -133,7 +135,9 @@ fun PhoneLauncherScreen(
                     Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TextButton(onClick = { showApps = false }) { Text("◀  Indietro") }
+                    androidx.compose.material3.IconButton(onClick = { showApps = false }) {
+                        androidx.compose.material3.Icon(FdcIcons.Back, contentDescription = "Indietro", tint = Color.White, modifier = Modifier.size(22.dp))
+                    }
                     Text("App del telefono", style = MaterialTheme.typography.titleMedium)
                 }
             }
@@ -292,27 +296,31 @@ private fun HomeTouchpad(
                                 ),
                         )
                         if (kdePc == null) Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
-                            Text("Touchpad", color = Color(0xFF6B7180), fontSize = 18.sp)
+                            Text("Touchpad", color = Color(0xFF8B909A), fontSize = 18.sp)
                             Spacer(Modifier.height(8.dp))
                             Text(
                                 "Si attiva da solo quando colleghi un dispositivo.",
-                                color = Color(0xFF4F5560),
+                                color = Color(0xFF6F7480),
                                 fontSize = 13.sp,
                                 textAlign = TextAlign.Center,
                             )
                         }
-                        Text(
-                            "♪",
-                            color = if (mediaKeysOpen) Color.White else Color(0xFFB0B4BC),
-                            fontSize = 16.sp,
-                            modifier = Modifier
+                        Box(
+                            Modifier
                                 .align(Alignment.TopStart)
                                 .padding(8.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(if (mediaKeysOpen) phoneAccent() else phoneColor(Color(0xFF1C1E24)))
                                 .clickable { it.brm4t.desktopmode.desktop.DesktopSession.chooseMediaKeysOpen(!mediaKeysOpen) }
-                                .padding(horizontal = 14.dp, vertical = 6.dp),
-                        )
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                        ) {
+                            androidx.compose.material3.Icon(
+                                FdcIcons.Music,
+                                contentDescription = "Tasti multimediali",
+                                tint = if (mediaKeysOpen) Color.White else Color(0xFFB0B4BC),
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
                     }
                 }
             }

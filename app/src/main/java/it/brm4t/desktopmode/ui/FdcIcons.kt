@@ -26,6 +26,8 @@ object FdcIcons {
     val Forward by icon("M9 5l7 7-7 7")
     val Up by icon("M12 19V5M5 12l7-7 7 7")
     val Down by icon("M12 5v14M5 12l7 7 7-7")
+    val ArrowLeft by icon("M19 12H5M11 6l-6 6 6 6")
+    val ArrowRight by icon("M5 12h14M13 6l6 6-6 6")
     val ChevronUp by icon("M6 15l6-6 6 6")
     val ChevronDown by icon("M6 9l6 6 6-6")
     val Reload by icon("M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7")
@@ -90,6 +92,7 @@ object FdcIcons {
     val Laptop by icon(rect(5f, 5f, 14f, 10f, 1.5f), "M3 18h18")
     val Phone by icon(rect(7f, 3f, 10f, 18f, 2f), "M11 18h2")
     val Tv by icon(rect(3f, 6f, 18f, 12f, 2f), "M9 3l3 3 3-3")
+    val Headphones by icon("M4 15v-3a8 8 0 0 1 16 0v3", rect(3f, 14f, 4.5f, 6f, 1.5f), rect(16.5f, 14f, 4.5f, 6f, 1.5f))
     val Cast by icon("M3 8V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6", "M3 12a8 8 0 0 1 8 8M3 16a4 4 0 0 1 4 4M3 20h.01")
 
     private const val SPEAKER = "M4 10v4h4l5 4V6L8 10z"
