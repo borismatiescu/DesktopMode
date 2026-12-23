@@ -700,6 +700,9 @@ object DesktopSession {
 
     /** [sync] = scrive su disco prima di tornare (prima di chiudere il processo, vedi RestartActivity). */
     fun savePresentation(sync: Boolean = false) {
+        // Backup appena importato: il processo sta per chiudersi e lo stato in memoria (quello
+        // vecchio) non deve sovrascrivere quello importato.
+        if (saveFrozen) return
         val json = savedPresentation?.saveState()
         val editor = prefs?.edit() ?: return
         if (json != null) editor.putString(KEY_PRESENTATION_STATE, json)
@@ -708,6 +711,10 @@ object DesktopSession {
     }
 
     private const val KEY_PRESENTATION_STATE = "presentation_state"
+
+    /** Vedi [DesktopBackup.import]: da qui al riavvio non si salva più niente. */
+    @Volatile
+    var saveFrozen = false
 
     // Salvataggio automatico poco dopo ogni cambiamento (non solo all'uscita):
     // se Android chiude l'app di colpo, alla riapertura ritroviamo le pagine giuste.

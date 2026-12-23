@@ -28,10 +28,11 @@ class RestartActivity : Activity() {
     companion object {
         private const val EXTRA_PID = "pid"
 
-        fun restart(context: Context) {
+        /** [save] = false dopo un'importazione: lo stato in memoria è quello vecchio. */
+        fun restart(context: Context, save: Boolean = true) {
             // Finestre e schede salvate su disco subito (commit, non apply): il processo sta per
             // essere chiuso e una scrittura asincrona andrebbe persa.
-            runCatching { DesktopSession.savePresentation(sync = true) }
+            if (save) runCatching { DesktopSession.savePresentation(sync = true) }
             context.startActivity(
                 Intent(context, RestartActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
