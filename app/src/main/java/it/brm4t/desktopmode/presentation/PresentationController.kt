@@ -83,9 +83,10 @@ class InternalWindow(val id: Int, val appId: String, val state: Any?) {
     /** true per un attimo mentre passa da uno schermo all'altro (la vista vecchia va chiusa prima). */
     var transferring by mutableStateOf(false)
 
-    /** Schermo intero chiesto dalla pagina (FireBrowser) o dal Lettore: niente barra del titolo, tutto lo schermo. */
+    /** Schermo intero chiesto dalla pagina (FireBrowser), dal Lettore o da Curva: niente barra del titolo, tutto lo schermo. */
     val immersive: Boolean
-        get() = (state as? FireState)?.active?.immersive == true || (state as? MediaState)?.fullscreen == true
+        get() = (state as? FireState)?.active?.immersive == true || (state as? MediaState)?.fullscreen == true ||
+            (state as? KartGame)?.fullscreen == true
 }
 
 /** Un monitor con la sua plancia (Internal Apps). [key] = uniqueId del monitor. */

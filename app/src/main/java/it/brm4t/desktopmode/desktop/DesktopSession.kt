@@ -819,6 +819,13 @@ object DesktopSession {
 
     private const val KEY_KART_SCREENS = "kart_screens"
 
+    /** Curva a schermo intero (senza barra del titolo né barra delle applicazioni): ricordato per la volta dopo. */
+    var kartFullscreen: Boolean
+        get() = prefs?.getBoolean(KEY_KART_FULLSCREEN, false) ?: false
+        set(value) { prefs?.edit()?.putBoolean(KEY_KART_FULLSCREEN, value)?.apply() }
+
+    private const val KEY_KART_FULLSCREEN = "kart_fullscreen"
+
     var kartLaps: Int
         get() = prefs?.getInt(KEY_KART_LAPS, 3) ?: 3
         set(value) { prefs?.edit()?.putInt(KEY_KART_LAPS, value)?.apply() }

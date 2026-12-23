@@ -386,8 +386,8 @@ class KartRace(
         // In derapata lo sterzo dice solo quanto si curva: verso l'interno stretto, al contrario largo
         // (ma sempre dalla parte della derapata, scivolando). In retromarcia lo sterzo si inverte (s negativa).
         val turn = if (k.drifting) {
-            // +1 = sterzo verso l'interno (continua a girarsi), 0 = neutro, -1 = al contrario (quasi dritto,
-            // appena verso il lato della derapata). Dopo la prova: prima al contrario curvava ancora troppo.
+            // +1 = sterzo verso l'interno (continua a girarsi), 0 = neutro, -1 = al contrario: si va un poco
+            // dall'altra parte (DRIFT_MIN negativo). Scelto dall'utente dopo due prove.
             val inward = (k.steer * k.driftDir).coerceIn(-1f, 1f)
             val amount = if (inward >= 0f) DRIFT_MID + (1f - DRIFT_MID) * inward else DRIFT_MID + (DRIFT_MID - DRIFT_MIN) * inward
             k.driftDir * amount * (1f + 0.2f * driftSens)
@@ -503,8 +503,11 @@ class KartRace(
         /** Durata del turbo per livello (secondi) e spinta (moltiplica la velocità massima). */
         val DRIFT_BOOST = floatArrayOf(0.4f, 0.75f, 1.2f)
         val DRIFT_MUL = floatArrayOf(1.2f, 1.3f, 1.42f)
-        /** Curva in derapata (frazione della sterzata piena): al contrario DRIFT_MIN, neutro DRIFT_MID, verso l'interno 1. */
-        const val DRIFT_MIN = 0.08f
+        /**
+         * Curva in derapata (frazione della sterzata piena, verso il lato della derapata): sterzo al contrario
+         * DRIFT_MIN (negativo = un poco dall'altra parte), neutro DRIFT_MID, verso l'interno 1.
+         */
+        const val DRIFT_MIN = -0.1f
         const val DRIFT_MID = 0.4f
         /** Spinta dei turbo delle frecce e dell'oggetto. */
         const val BOOST_MUL = 1.3f

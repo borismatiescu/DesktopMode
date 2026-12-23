@@ -157,6 +157,8 @@ private fun CenterNote(text: String, fs: Float) {
     }
 }
 
+private fun fullscreenLabel(game: KartGame) = if (game.fullscreen) "⛶  Esci da schermo intero (Esc)" else "⛶  Schermo intero"
+
 /** Riquadro di vetro scuro al centro (menu, pausa, classifica). */
 @Composable
 private fun KartCard(fs: Float, widthEm: Float = 34f, content: @Composable () -> Unit) {
@@ -208,6 +210,7 @@ private fun KartMenu(game: KartGame, accent: Color, fs: Float) {
             Column(Modifier.weight(0.85f), verticalArrangement = Arrangement.spacedBy((fs * 0.7f).dp)) {
                 Spacer(Modifier.height((fs * 0.6f).dp))
                 KartButton("Inizia gara", Fdc.accentFill, fs, selected = game.menuRow == KartGame.START_ROW, modifier = Modifier.fillMaxWidth()) { game.start() }
+                KartButton(fullscreenLabel(game), null, fs, modifier = Modifier.fillMaxWidth()) { game.toggleFullscreen() }
                 val rec = game.menuRecord()
                 if (rec > 0f) Text("Record con queste scelte: ${KartGame.formatTime(rec)}", color = Fdc.Text2, fontSize = (fs * 0.9f).sp)
                 // Per ora i riquadri in più seguono i robot: servono a provare lo schermo diviso.
@@ -262,6 +265,7 @@ private fun KartPause(game: KartGame, accent: Color, fs: Float) {
             KartButton("Ricomincia (X)", null, fs) { game.start() }
             KartButton("Menu (Y)", null, fs) { game.toMenu() }
         }
+        KartButton(fullscreenLabel(game), null, fs) { game.toggleFullscreen() }
     }
 }
 
@@ -324,6 +328,7 @@ internal fun KartPhoneControls(game: KartGame, onTouchpad: () -> Unit) {
                 Box(Modifier.weight(1.2f).fillMaxHeight(), contentAlignment = Alignment.Center) {
                     Text(if (game.phase == KartGame.Phase.PLAYING) game.phoneInfo else "Curva", color = Fdc.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 }
+                GameSmallButton(if (game.fullscreen) "⛶ Esci" else "⛶", Modifier.weight(0.6f)) { game.toggleFullscreen() }
                 GameSmallButton("⚙", Modifier.weight(0.45f)) { settings = true }
                 GameSmallButton("Touchpad", Modifier.weight(0.9f), onClick = onTouchpad)
             }

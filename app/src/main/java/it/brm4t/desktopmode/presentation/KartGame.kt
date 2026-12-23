@@ -65,6 +65,15 @@ class KartGame(context: Context) : InternalGame {
     /** Riquadri dello schermo diviso (1–4); quelli in più seguono i robot. */
     var screens by mutableIntStateOf(DesktopSession.kartScreens.coerceIn(1, 4))
         private set
+    /** Schermo intero: la finestra perde la barra del titolo e la barra delle applicazioni si nasconde. */
+    var fullscreen by mutableStateOf(DesktopSession.kartFullscreen)
+        private set
+
+    fun toggleFullscreen() {
+        fullscreen = !fullscreen
+        DesktopSession.kartFullscreen = fullscreen
+    }
+
     /** Riga scelta col controller: 0 velocità, 1 derapata, 2 giri, 3 robot, 4 schermi, 5 Inizia. */
     var menuRow by mutableIntStateOf(START_ROW)
         private set
@@ -179,7 +188,10 @@ class KartGame(context: Context) : InternalGame {
         clearInput()
     }
 
-    /** Indietro: in gara pausa; dai risultati al menu; nel menu e in pausa si può ridurre la finestra. */
+    /**
+     * Indietro: in gara pausa; dai risultati al menu; nel menu e in pausa prima esce dallo schermo
+     * intero, poi si può ridurre la finestra.
+     */
     override fun handleBack(): Boolean = when (phase) {
         Phase.PLAYING -> {
             pause()
@@ -189,7 +201,12 @@ class KartGame(context: Context) : InternalGame {
             toMenu()
             true
         }
-        else -> false
+        else -> if (fullscreen) {
+            toggleFullscreen()
+            true
+        } else {
+            false
+        }
     }
 
     /**
