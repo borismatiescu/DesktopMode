@@ -121,6 +121,7 @@ object DesktopSession {
         val p = context.applicationContext.getSharedPreferences("desktop", Context.MODE_PRIVATE)
         prefs = p
         pinned = p.getString(KEY_PINNED, "").orEmpty().split('\n').filter { it.isNotBlank() }
+        loadStartPrefs(p)
         pcKeyboard = p.getBoolean(KEY_PC_KEYBOARD, false)
         mediaKeysOpen = p.getBoolean(KEY_MEDIA_KEYS_OPEN, false)
         loadWidgets()
@@ -180,6 +181,54 @@ object DesktopSession {
     }
 
     private const val KEY_PINNED = "pinned"
+
+    // --- Menu Start: app fissate e file aperti di recente ---
+
+    /** App fissate nel menu Start (chiavi AppInfo.key), in ordine; null = mai scelte (le prime app). */
+    var startPins by mutableStateOf<List<String>?>(null)
+        private set
+
+    /** Fissa o togli [key] dal menu Start; [current] = l'elenco mostrato ora (serve la prima volta). */
+    fun toggleStartPin(key: String, current: List<String>) {
+        val list = startPins ?: current
+        startPins = if (key in list) list - key else list + key
+        saveStartPins()
+    }
+
+    /** Porta [key] all'inizio delle app fissate. */
+    fun moveStartPinFirst(key: String, current: List<String>) {
+        val list = startPins ?: current
+        startPins = listOf(key) + (list - key)
+        saveStartPins()
+    }
+
+    private fun saveStartPins() {
+        prefs?.edit()?.putString(KEY_START_PINS, startPins.orEmpty().joinToString("\n"))?.apply()
+    }
+
+    /** File aperti di recente dal desktop (percorso, quando), dal più recente. */
+    data class RecentFile(val path: String, val time: Long)
+
+    var recentFiles by mutableStateOf<List<RecentFile>>(emptyList())
+        private set
+
+    fun addRecentFile(path: String) {
+        recentFiles = (listOf(RecentFile(path, System.currentTimeMillis())) + recentFiles.filterNot { it.path == path })
+            .take(MAX_RECENT_FILES)
+        prefs?.edit()?.putString(KEY_RECENT_FILES, recentFiles.joinToString("\n") { "${it.time}\t${it.path}" })?.apply()
+    }
+
+    private fun loadStartPrefs(p: SharedPreferences) {
+        startPins = p.getString(KEY_START_PINS, null)?.split('\n')?.filter { it.isNotBlank() }
+        recentFiles = p.getString(KEY_RECENT_FILES, "").orEmpty().split('\n').mapNotNull { line ->
+            val tab = line.indexOf('\t')
+            if (tab <= 0) null else line.substring(0, tab).toLongOrNull()?.let { RecentFile(line.substring(tab + 1), it) }
+        }
+    }
+
+    private const val KEY_START_PINS = "start_pins"
+    private const val KEY_RECENT_FILES = "recent_files"
+    private const val MAX_RECENT_FILES = 12
 
     // --- Widget sul desktop (id assegnati dall'AppWidgetHost) ---
 

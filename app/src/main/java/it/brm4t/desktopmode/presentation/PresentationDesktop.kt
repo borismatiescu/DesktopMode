@@ -57,6 +57,8 @@ import it.brm4t.desktopmode.ui.CursorOverlay
 import it.brm4t.desktopmode.ui.ContextMenuLayer
 import it.brm4t.desktopmode.ui.MenuAction
 import it.brm4t.desktopmode.ui.FdcIcons
+import it.brm4t.desktopmode.ui.StartAction
+import it.brm4t.desktopmode.ui.StartRecent
 import it.brm4t.desktopmode.ui.hoverSurface
 import it.brm4t.desktopmode.ui.theme.Fdc
 import androidx.compose.foundation.combinedClickable
@@ -465,6 +467,20 @@ fun PresentationDesktop(
                     )
                 },
                 showAppMenu = false,
+                // Menu Start: app fissate (tasto destro → Fissa/Togli), file aperti di recente, riga in basso.
+                startPins = DesktopSession.startPins,
+                onToggleStartPin = { app, shown -> DesktopSession.toggleStartPin(app.key, shown) },
+                startRecents = startRecents(controller),
+                startFooter = listOf(
+                    StartAction("Impostazioni", FdcIcons.Settings, "Impostazioni") {
+                        controller.closePanels()
+                        controller.open(APP_SCREENS)
+                    },
+                    StartAction("File", FdcIcons.Folder, "File") {
+                        controller.closePanels()
+                        controller.open(APP_FILES)
+                    },
+                ),
                 trayExtras = trayExtras,
                 // Anteprime solo col cursore (sul telefono touch non c'è "passaggio del mouse").
                 windowPreview = if (touchMode) null else { entry, closePreview ->
@@ -610,6 +626,38 @@ private fun cursorOn(cursor: CursorController, displayId: Int?) =
     displayId == null || cursor.displayId == displayId
 
 /** In Presentazione le app del telefono restano sul telefono: la notifica si apre lì. */
+/** File aperti di recente (ancora esistenti) per il menu Start, con l'icona del tipo e quando. */
+private fun startRecents(controller: PresentationController): List<StartRecent> {
+    val today = java.time.LocalDate.now()
+    val time = java.time.format.DateTimeFormatter.ofPattern("HH:mm")
+    val day = java.time.format.DateTimeFormatter.ofPattern("d MMM")
+    return DesktopSession.recentFiles.mapNotNull { r ->
+        val f = java.io.File(r.path)
+        if (!f.exists()) return@mapNotNull null
+        val at = java.time.Instant.ofEpochMilli(r.time).atZone(java.time.ZoneId.systemDefault())
+        val date = at.toLocalDate()
+        val detail = when (date) {
+            today -> "Oggi, " + at.format(time)
+            today.minusDays(1) -> "Ieri, " + at.format(time)
+            else -> at.format(day)
+        }
+        val icon = when (FileKind.of(f)) {
+            FileKind.IMAGE -> FdcIcons.Image
+            FileKind.MEDIA -> FdcIcons.Film
+            FileKind.PDF -> FdcIcons.Doc
+            FileKind.ZIP -> FdcIcons.Zip
+            FileKind.TEXT -> FdcIcons.Note
+            FileKind.HTML -> FdcIcons.Globe
+            FileKind.APK -> FdcIcons.Download
+            FileKind.OTHER -> FdcIcons.File
+        }
+        StartRecent(f.name, detail, icon) {
+            controller.closePanels()
+            controller.openFile(f)
+        }
+    }
+}
+
 private fun openOnPhone(n: DesktopNotification, controller: PresentationController) {
     controller.closePanels()
     val pi = n.contentIntent ?: return

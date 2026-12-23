@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Icona Lettore (stile comune delle app interne, vedi ic_app_files). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path android:pathData="M15,3 H33 A12,12 0 0 1 45,15 V33 A12,12 0 0 1 33,45 H15 A12,12 0 0 1 3,33 V15 A12,12 0 0 1 15,3 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="3" android:startY="3" android:endX="45" android:endY="45"
+                android:startColor="#FF7B7B" android:endColor="#C92A5A" />
+        </aapt:attr>
+    </path>
+    <group android:translateX="10.2" android:translateY="10.2" android:scaleX="1.15" android:scaleY="1.15">
+        <path android:strokeColor="#FFFFFF" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M5,5h14a2,2 0 0 1 2,2v10a2,2 0 0 1 -2,2H5a2,2 0 0 1 -2,-2V7a2,2 0 0 1 2,-2z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M10,8.8L15.5,12 10,15.2z" />
+    </group>
+</vector>

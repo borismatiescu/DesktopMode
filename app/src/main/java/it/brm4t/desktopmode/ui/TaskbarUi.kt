@@ -35,9 +35,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.border
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Icon
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -128,6 +131,14 @@ fun DesktopShell(
      * Il secondo parametro chiude l'anteprima (es. dopo aver chiuso la finestra dal suo pulsante ✕).
      */
     windowPreview: (@Composable (OpenWindow, () -> Unit) -> Unit)? = null,
+    /** App fissate nel menu Start (chiavi; null = le prime app). */
+    startPins: List<String>? = null,
+    /** Fissa/togli un'app dallo Start (null = niente voce nel menu); il secondo parametro = fissate mostrate ora. */
+    onToggleStartPin: ((AppInfo, List<String>) -> Unit)? = null,
+    /** Recenti del menu Start (file aperti di recente). */
+    startRecents: List<StartRecent> = emptyList(),
+    /** Riga in basso del menu Start. */
+    startFooter: List<StartAction> = emptyList(),
 ) {
     // Finestra sotto il cursore nella taskbar (con il centro del pulsante, in px) e anteprima dopo un attimo.
     var hovered by remember { mutableStateOf<Pair<OpenWindow, Float>?>(null) }
@@ -196,17 +207,20 @@ fun DesktopShell(
             exit = panelExit(),
         ) {
             AppDrawer(
-                apps = filterApps(apps, query),
+                apps = apps,
                 query = query,
                 searchSelection = searchSelection,
                 onSearchClick = onSearchClick,
                 onLaunch = onLaunch,
                 onSecondaryClick = { app, anchor ->
-                    if (showAppMenu) {
+                    if (showAppMenu || onToggleStartPin != null) {
                         menuApp = app
                         menuAnchor = anchor
                     }
                 },
+                pinnedKeys = startPins,
+                recents = startRecents,
+                footer = startFooter,
                 modifier = Modifier,
             )
         }
@@ -214,16 +228,29 @@ fun DesktopShell(
             menuApp?.let { app ->
                 ContextMenuLayer(
                     anchor = menuAnchor,
-                    actions = listOf(
-                        MenuAction("Apri", FdcIcons.Forward) { onLaunch(app) },
-                        MenuAction(
-                            if (isPinned(app)) "Rimuovi dal desktop" else "Aggiungi al desktop",
-                            if (isPinned(app)) FdcIcons.Unpin else FdcIcons.Pin,
-                        ) {
-                            onTogglePin(app)
-                        },
-                        MenuAction("Info app", FdcIcons.Info, separatorBefore = true) { onAppInfo(app) },
-                    ),
+                    actions = buildList {
+                        add(MenuAction("Apri", FdcIcons.Forward) { onLaunch(app) })
+                        if (onToggleStartPin != null) {
+                            val shownPins = startPins ?: apps.take(DEFAULT_START_PINS).map { it.key }
+                            val inStart = app.key in shownPins
+                            add(
+                                MenuAction(if (inStart) "Togli da Start" else "Fissa in Start", if (inStart) FdcIcons.Unpin else FdcIcons.Pin) {
+                                    onToggleStartPin(app, shownPins)
+                                },
+                            )
+                        }
+                        if (showAppMenu) {
+                            add(
+                                MenuAction(
+                                    if (isPinned(app)) "Rimuovi dal desktop" else "Aggiungi al desktop",
+                                    if (isPinned(app)) FdcIcons.Unpin else FdcIcons.Pin,
+                                ) {
+                                    onTogglePin(app)
+                                },
+                            )
+                            add(MenuAction("Info app", FdcIcons.Info, separatorBefore = true) { onAppInfo(app) })
+                        }
+                    },
                     onDismiss = {
                         menuApp = null
                         menuAnchor = null
@@ -537,6 +564,18 @@ private fun RunningAppButton(
     }
 }
 
+/** Elemento dei "Recenti" del menu Start (file aperto di recente, pagina, ...). */
+data class StartRecent(val label: String, val detail: String, val icon: ImageVector, val onOpen: () -> Unit)
+
+/** Pulsante della riga in basso del menu Start ([label] null = solo icona). */
+data class StartAction(val label: String?, val icon: ImageVector, val description: String, val onClick: () -> Unit)
+
+/**
+ * Menu Start: ricerca; poi le app Fissate (6 per riga) con "Tutte le app" in ordine alfabetico,
+ * e i Recenti; scrivendo, i risultati fra app e recenti. Riga in basso con [footer].
+ * Prima era una griglia unica di tutte le app.
+ * [pinnedKeys] null = mai scelte: le prime 12 app.
+ */
 @Composable
 private fun AppDrawer(
     apps: List<AppInfo>,
@@ -545,109 +584,284 @@ private fun AppDrawer(
     onSearchClick: () -> Unit,
     onLaunch: (AppInfo) -> Unit,
     onSecondaryClick: (AppInfo, Offset) -> Unit,
+    pinnedKeys: List<String>?,
+    recents: List<StartRecent>,
+    footer: List<StartAction>,
     modifier: Modifier,
 ) {
+    var showAll by remember { mutableStateOf(false) }
+    val byKey = remember(apps) { apps.associateBy { it.key } }
+    val pinned = pinnedKeys?.mapNotNull { byKey[it] } ?: apps.take(DEFAULT_START_PINS)
     Column(
         modifier
-            .width(600.dp)
-            .heightIn(max = 640.dp)
-            .glassPanel(RoundedCornerShape(20.dp), DrawerColor, elevation = 24.dp)
+            .width(640.dp)
+            .heightIn(max = 680.dp)
+            .glassPanel(RoundedCornerShape(14.dp), DrawerColor, elevation = 24.dp)
             // Assorbe i click sul pannello (non devono chiudere il menu).
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = {},
-            )
-            .padding(16.dp),
+            ),
     ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(glassColor(FieldColor))
-                .clickable(onClick = onSearchClick)
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            SearchIcon()
-            Spacer(Modifier.width(10.dp))
-            if (query.isEmpty() && searchSelection == null) {
-                Text(
-                    "Cerca app… (clicca e scrivi dal telefono)",
-                    color = Color(0xFF8A8F99),
-                    fontSize = 15.sp,
-                    maxLines = 1,
-                )
-            } else {
-                Text(
-                    formatEditableText(query, searchSelection),
-                    color = Color.White,
-                    fontSize = 15.sp,
-                    maxLines = 1,
-                )
+        Column(Modifier.weight(1f, fill = false).padding(start = 22.dp, end = 22.dp, top = 20.dp, bottom = 12.dp)) {
+            // Ricerca: una riga d'accento sotto, come un campo attivo.
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(glassColor(FieldColor, Color(0x40000000)))
+                    .border(1.dp, Fdc.Line, RoundedCornerShape(8.dp))
+                    .drawBehind {
+                        val h = 2.dp.toPx()
+                        drawRect(Fdc.accent, topLeft = Offset(0f, size.height - h), size = Size(size.width, h))
+                    }
+                    .clickable(onClick = onSearchClick)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(FdcIcons.Search, contentDescription = null, tint = Fdc.Text2, modifier = Modifier.size(17.dp))
+                Spacer(Modifier.width(10.dp))
+                if (query.isEmpty() && searchSelection == null) {
+                    Text("Cerca app e file recenti (clicca e scrivi dal telefono)", color = Fdc.Text3, fontSize = 14.sp, maxLines = 1)
+                } else {
+                    Text(formatEditableText(query, searchSelection), color = Color.White, fontSize = 14.sp, maxLines = 1)
+                }
+            }
+            when {
+                query.isNotBlank() -> StartSearchResults(filterApps(apps, query), recents, query, onLaunch, onSecondaryClick)
+                showAll -> {
+                    StartHeader("Tutte le app", "Indietro", FdcIcons.Back, iconFirst = true) { showAll = false }
+                    AllAppsList(apps, onLaunch, onSecondaryClick)
+                }
+                else -> {
+                    StartHeader("Fissate", "Tutte le app", FdcIcons.Forward) { showAll = true }
+                    if (pinned.isEmpty()) {
+                        Text(
+                            "Nessuna app fissata: tasto destro su un'app in \"Tutte le app\" → Fissa in Start.",
+                            color = Fdc.Text3,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
+                        )
+                    } else {
+                        pinned.chunked(6).forEach { row ->
+                            Row(Modifier.fillMaxWidth()) {
+                                row.forEach { app -> StartTile(app, Modifier.weight(1f), onLaunch, onSecondaryClick) }
+                                repeat(6 - row.size) { Spacer(Modifier.weight(1f)) }
+                            }
+                        }
+                    }
+                    if (recents.isNotEmpty()) {
+                        StartHeader("Recenti")
+                        recents.take(6).chunked(2).forEach { row ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                row.forEach { r -> RecentRow(r, Modifier.weight(1f)) }
+                                if (row.size == 1) Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
             }
         }
-        Spacer(Modifier.height(14.dp))
-        if (apps.isEmpty()) {
-            Text(
-                "Nessuna app trovata",
-                color = Color(0xFF8A8F99),
-                modifier = Modifier.fillMaxWidth().padding(24.dp),
-                textAlign = TextAlign.Center,
-            )
-        } else {
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(5),
-                modifier = Modifier.weight(1f, fill = false),
-                contentPadding = PaddingValues(bottom = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+        if (footer.isNotEmpty()) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .height(58.dp)
+                    .background(Color(0x33000000))
+                    .drawBehind { drawRect(Fdc.Line, size = Size(size.width, 1.dp.toPx())) }
+                    .padding(horizontal = 18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                items(apps, key = { it.key }) { app ->
-                    var center by remember { mutableStateOf(Offset.Zero) }
-                    Column(
-                        Modifier
-                            .onGloballyPositioned {
-                                center = it.positionInRoot() +
-                                    Offset(it.size.width / 2f, it.size.height / 2f)
-                            }
-                            .clip(RoundedCornerShape(12.dp))
-                            .combinedClickable(
-                                onClick = { onLaunch(app) },
-                                onLongClick = { onSecondaryClick(app, center) },
-                            )
-                            .padding(vertical = 8.dp, horizontal = 4.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Image(app.icon, contentDescription = null, modifier = Modifier.size(48.dp))
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            app.label,
-                            color = Color.White,
-                            fontSize = 12.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
+                // Pulsanti con la scritta a sinistra, quelli solo icona in fondo a destra.
+                footer.filter { it.label != null }.forEach { FooterButton(it) }
+                Spacer(Modifier.weight(1f))
+                footer.filter { it.label == null }.forEach { FooterButton(it) }
+            }
+        }
+    }
+}
+
+private const val DEFAULT_START_PINS = 12
+
+/** Intestazione di una sezione del menu Start, con un pulsante facoltativo a destra. */
+@Composable
+private fun StartHeader(
+    title: String,
+    action: String? = null,
+    actionIcon: ImageVector? = null,
+    iconFirst: Boolean = false,
+    onAction: () -> Unit = {},
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 10.dp, top = 18.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, color = Fdc.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+        if (action != null) {
+            Row(
+                Modifier
+                    .hoverClickable(rest = Fdc.Raised, onClick = onAction)
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (iconFirst && actionIcon != null) {
+                    Icon(actionIcon, contentDescription = null, tint = Fdc.Text2, modifier = Modifier.size(12.dp))
+                    Spacer(Modifier.width(4.dp))
+                }
+                Text(action, color = Fdc.Text2, fontSize = 12.sp)
+                if (!iconFirst && actionIcon != null) {
+                    Spacer(Modifier.width(4.dp))
+                    Icon(actionIcon, contentDescription = null, tint = Fdc.Text2, modifier = Modifier.size(12.dp))
                 }
             }
         }
     }
 }
 
+/** App fissata: icona e nome sotto; tasto destro (pressione lunga) = menu dell'app. */
 @Composable
-private fun SearchIcon() {
-    Canvas(Modifier.size(18.dp)) {
-        val stroke = 2.dp.toPx()
-        val r = size.width * 0.32f
-        val c = Offset(r + stroke, r + stroke)
-        drawCircle(Color(0xFFB0B4BC), r, c, style = Stroke(stroke))
-        drawLine(
-            Color(0xFFB0B4BC),
-            Offset(c.x + r * 0.7f, c.y + r * 0.7f),
-            Offset(size.width - stroke / 2, size.height - stroke / 2),
-            strokeWidth = stroke,
-        )
+private fun StartTile(app: AppInfo, modifier: Modifier, onLaunch: (AppInfo) -> Unit, onSecondaryClick: (AppInfo, Offset) -> Unit) {
+    var center by remember { mutableStateOf(Offset.Zero) }
+    val source = remember { MutableInteractionSource() }
+    Column(
+        modifier
+            .onGloballyPositioned { center = it.positionInRoot() + Offset(it.size.width / 2f, it.size.height / 2f) }
+            .hoverSurface(source)
+            .combinedClickable(
+                interactionSource = source,
+                indication = null,
+                onClick = { onLaunch(app) },
+                onLongClick = { onSecondaryClick(app, center) },
+            )
+            .padding(top = 10.dp, bottom = 8.dp, start = 2.dp, end = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Image(app.icon, contentDescription = null, modifier = Modifier.size(40.dp))
+        Spacer(Modifier.height(7.dp))
+        Text(app.label, color = Fdc.Text, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+    }
+}
+
+/** Riga di un'app in elenco (Tutte le app, risultati della ricerca). */
+@Composable
+private fun AppListRow(app: AppInfo, onLaunch: (AppInfo) -> Unit, onSecondaryClick: (AppInfo, Offset) -> Unit, big: Boolean = false) {
+    var center by remember { mutableStateOf(Offset.Zero) }
+    val source = remember { MutableInteractionSource() }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .onGloballyPositioned { center = it.positionInRoot() + Offset(it.size.width / 3f, it.size.height / 2f) }
+            .hoverSurface(source, rest = if (big) Fdc.Raised else Color.Transparent)
+            .combinedClickable(
+                interactionSource = source,
+                indication = null,
+                onClick = { onLaunch(app) },
+                onLongClick = { onSecondaryClick(app, center) },
+            )
+            .padding(horizontal = 10.dp, vertical = if (big) 12.dp else 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Image(app.icon, contentDescription = null, modifier = Modifier.size(if (big) 44.dp else 28.dp))
+        Spacer(Modifier.width(12.dp))
+        Column {
+            Text(app.label, color = Fdc.Text, fontSize = if (big) 16.sp else 13.sp, fontWeight = if (big) FontWeight.SemiBold else null, maxLines = 1)
+            if (big) Text("App", color = Fdc.Text3, fontSize = 12.sp)
+        }
+    }
+}
+
+/** Tutte le app in ordine alfabetico, con la lettera iniziale come intestazione. */
+@Composable
+private fun AllAppsList(apps: List<AppInfo>, onLaunch: (AppInfo) -> Unit, onSecondaryClick: (AppInfo, Offset) -> Unit) {
+    val sorted = remember(apps) { apps.sortedBy { it.label.lowercase() } }
+    LazyColumn(Modifier.heightIn(max = 470.dp)) {
+        var last: Char? = null
+        sorted.forEach { app ->
+            val letter = app.label.firstOrNull()?.uppercaseChar() ?: '#'
+            if (letter != last) {
+                last = letter
+                item(key = "h$letter") {
+                    Text(letter.toString(), color = Fdc.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 10.dp, top = 10.dp, bottom = 4.dp))
+                }
+            }
+            item(key = app.key) { AppListRow(app, onLaunch, onSecondaryClick) }
+        }
+    }
+}
+
+/** Risultati della ricerca: la migliore corrispondenza in grande, poi le altre app e i recenti. */
+@Composable
+private fun StartSearchResults(
+    found: List<AppInfo>,
+    recents: List<StartRecent>,
+    query: String,
+    onLaunch: (AppInfo) -> Unit,
+    onSecondaryClick: (AppInfo, Offset) -> Unit,
+) {
+    val files = recents.filter { it.label.contains(query.trim(), ignoreCase = true) }
+    LazyColumn(Modifier.heightIn(max = 520.dp).padding(top = 8.dp)) {
+        if (found.isEmpty() && files.isEmpty()) {
+            item { Text("Nessun risultato", color = Fdc.Text3, fontSize = 13.sp, modifier = Modifier.padding(10.dp)) }
+        }
+        found.firstOrNull()?.let { best ->
+            item { SectionLabel("Migliore corrispondenza") }
+            item(key = "best") { AppListRow(best, onLaunch, onSecondaryClick, big = true) }
+        }
+        if (found.size > 1) {
+            item { SectionLabel("App") }
+            items(found.drop(1), key = { it.key }) { AppListRow(it, onLaunch, onSecondaryClick) }
+        }
+        if (files.isNotEmpty()) {
+            item { SectionLabel("File recenti") }
+            items(files.size) { i -> RecentRow(files[i], Modifier.fillMaxWidth()) }
+        }
+    }
+}
+
+@Composable
+private fun SectionLabel(text: String) {
+    Text(text, color = Fdc.Text3, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 10.dp, top = 12.dp, bottom = 6.dp))
+}
+
+/** Elemento recente: icona del tipo in un riquadro, nome e quando. */
+@Composable
+private fun RecentRow(r: StartRecent, modifier: Modifier) {
+    Row(
+        modifier
+            .hoverClickable(onClick = r.onOpen)
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).background(Fdc.Raised),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(r.icon, contentDescription = null, tint = Fdc.Text2, modifier = Modifier.size(18.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Column {
+            Text(r.label, color = Fdc.Text, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(r.detail, color = Fdc.Text3, fontSize = 11.sp, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun FooterButton(a: StartAction) {
+    Row(
+        Modifier
+            .height(38.dp)
+            .hoverClickable(onClick = a.onClick)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(a.icon, contentDescription = a.description, tint = Fdc.Text2, modifier = Modifier.size(17.dp))
+        if (a.label != null) {
+            Spacer(Modifier.width(10.dp))
+            Text(a.label, color = Fdc.Text, fontSize = 12.5.sp)
+        }
     }
 }
 

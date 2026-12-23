@@ -244,13 +244,13 @@ class PresentationController(private val context: Context) : PresentationHost, S
     val taskbarApps: List<AppInfo> get() = apps + viewerApps
 
     private val viewerApps: List<AppInfo> = listOf(
-        internalApp(APP_IMAGE, "Foto", R.drawable.ic_app_files),
-        internalApp(APP_MEDIA, "Lettore", R.drawable.ic_app_files),
-        internalApp(APP_INSTALLER, "Installa app", R.drawable.ic_app_files),
+        internalApp(APP_IMAGE, "Foto", R.drawable.ic_app_photos),
+        internalApp(APP_MEDIA, "Lettore", R.drawable.ic_app_player),
+        internalApp(APP_INSTALLER, "Installa app", R.drawable.ic_app_installer),
         internalApp(APP_WEBAPP_EDIT, "Web app", R.drawable.ic_app_firebrowser),
-        internalApp(APP_MINIAPP, "Mini-app", R.drawable.ic_app_firebrowser),
-        internalApp(APP_PDF, "PDF", R.drawable.ic_app_files),
-        internalApp(APP_ARCHIVE, "Archivio", R.drawable.ic_app_files),
+        internalApp(APP_MINIAPP, "Mini-app", R.drawable.ic_app_miniapp),
+        internalApp(APP_PDF, "PDF", R.drawable.ic_app_pdf),
+        internalApp(APP_ARCHIVE, "Archivio", R.drawable.ic_app_archive),
     )
 
     fun appLabel(appId: String): String =
@@ -420,6 +420,8 @@ class PresentationController(private val context: Context) : PresentationHost, S
 
     /** Apre un file dal gestore file con l'app giusta in base al tipo. */
     fun openFile(file: File) {
+        // Per i "Recenti" del menu Start.
+        DesktopSession.addRecentFile(file.absolutePath)
         when (FileKind.of(file)) {
             FileKind.IMAGE -> open(APP_IMAGE, ImageState(file))
             FileKind.MEDIA -> open(APP_MEDIA, MediaState(file))
