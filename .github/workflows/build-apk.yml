@@ -70,9 +70,22 @@ jobs:
           } > keystore/keystore.properties
           echo "Firma con la chiave fdc."
 
-      - name: Build ${{ env.BUILD_TYPE }}
+      # Test unitari (logica pura, app/src/test): se uno fallisce non esce nessuna Release.
+      - name: Test unitari
         run: |
           chmod +x gradlew
+          ./gradlew :app:testDebugUnitTest --stacktrace
+
+      # Rapporto dei test da scaricare dagli Artifacts quando qualcosa non va.
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: test-report-${{ github.run_number }}
+          path: app/build/reports/tests/testDebugUnitTest/
+          if-no-files-found: ignore
+
+      - name: Build ${{ env.BUILD_TYPE }}
+        run: |
           if [ "$BUILD_TYPE" = "release" ]; then
             ./gradlew assembleRelease --stacktrace
           else
