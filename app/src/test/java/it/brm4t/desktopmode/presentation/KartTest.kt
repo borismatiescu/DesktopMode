@@ -204,7 +204,15 @@ class KartTest {
         val a0 = k.a
         repeat((0.4f / KartRace.STEP).toInt()) { race.step(KartRace.STEP) }
         assertTrue("ancora in derapata", k.drifting)
-        assertTrue("gira ancora a destra: ${k.a - a0}", k.a - a0 > 0.05f)
+        val counter = k.a - a0
+        assertTrue("sterzo al contrario: quasi dritto ma ancora a destra ($counter)", counter > 0.02f && counter < 0.15f)
+        // Sterzo verso l'interno: continua a girarsi, molto più stretto.
+        inp.steer = 1f
+        repeat((0.2f / KartRace.STEP).toInt()) { race.step(KartRace.STEP) }
+        val a1 = k.a
+        repeat((0.4f / KartRace.STEP).toInt()) { race.step(KartRace.STEP) }
+        val inward = k.a - a1
+        assertTrue("verso l'interno ($inward) molto più che al contrario ($counter)", inward > counter * 5)
         // Mollando finisce, con il turbo del primo livello.
         inp.drift = false
         race.step(KartRace.STEP)
