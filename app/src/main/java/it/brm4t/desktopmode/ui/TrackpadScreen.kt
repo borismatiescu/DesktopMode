@@ -472,7 +472,7 @@ fun TrackpadScreen(
                                     painterResource(R.drawable.ic_phone_pointer),
                                     contentDescription = "Telefono come puntatore",
                                     tint = if (on) Color.White else Color(0xFFB0B4BC),
-                                    modifier = Modifier.size(18.dp),
+                                    modifier = Modifier.size(20.dp),
                                 )
                             }
                         }
