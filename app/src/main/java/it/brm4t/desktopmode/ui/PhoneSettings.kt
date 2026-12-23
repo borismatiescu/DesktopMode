@@ -63,7 +63,7 @@ private val orientations = listOf(
 
 /**
  * Impostazioni del tasto ⚙ accanto alle modalità: orientamento del telefono, schermo simulato,
- * touchpad sopra le altre app e (in fondo) Android Auto.
+ * touchpad sopra le altre app, Android Auto e (in fondo) il backup della plancia.
  */
 @Composable
 internal fun PhoneSettingsDialog(onOrientationChanged: () -> Unit, onDismiss: () -> Unit) {
@@ -149,8 +149,6 @@ internal fun PhoneSettingsDialog(onOrientationChanged: () -> Unit, onDismiss: ()
                 DisplaySettings.chooseEdgeScrollSpeed(it)
             }
 
-            BackupSection()
-
             Section("Touchpad sopra le altre app")
             Text(
                 "2 tocchi: doppio clic · 2 dita: destro · 3 tocchi: sposta · 5 tocchi: spegni",
@@ -217,6 +215,9 @@ internal fun PhoneSettingsDialog(onOrientationChanged: () -> Unit, onDismiss: ()
                 carOn = i == 0
                 CarLauncher.setEnabled(context, carOn)
             }
+
+            // Proprio in fondo: facile da trovare scorrendo fino alla fine.
+            BackupSection()
         }
     }
 }
