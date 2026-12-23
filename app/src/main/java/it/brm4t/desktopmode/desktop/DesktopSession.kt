@@ -793,6 +793,46 @@ object DesktopSession {
 
     private const val KEY_ORBIT_BEST = "orbit_best"
 
+    // --- Curva (kart): impostazioni del gioco, comandi del telefono, record per pista ---
+
+    /** Velocità scelta (indice in KartSettings.SPEEDS). */
+    var kartSpeed: Int
+        get() = prefs?.getInt(KEY_KART_SPEED, 1) ?: 1
+        set(value) { prefs?.edit()?.putInt(KEY_KART_SPEED, value)?.apply() }
+
+    /** Sensibilità della derapata (indice in KartSettings.DRIFTS). */
+    var kartDrift: Int
+        get() = prefs?.getInt(KEY_KART_DRIFT, 1) ?: 1
+        set(value) { prefs?.edit()?.putInt(KEY_KART_DRIFT, value)?.apply() }
+
+    var kartLaps: Int
+        get() = prefs?.getInt(KEY_KART_LAPS, 3) ?: 3
+        set(value) { prefs?.edit()?.putInt(KEY_KART_LAPS, value)?.apply() }
+
+    /** Sterzo sul telefono: false = zona da trascinare, true = due frecce. */
+    var kartArrows: Boolean
+        get() = prefs?.getBoolean(KEY_KART_ARROWS, false) ?: false
+        set(value) { prefs?.edit()?.putBoolean(KEY_KART_ARROWS, value)?.apply() }
+
+    /** Sensibilità dello sterzo sul telefono (0,5 – 2). */
+    var kartSteerSens: Float
+        get() = prefs?.getFloat(KEY_KART_SENS, 1f) ?: 1f
+        set(value) { prefs?.edit()?.putFloat(KEY_KART_SENS, value)?.apply() }
+
+    /** Record di una pista (tempo della gara e giro migliore, in secondi; 0 = nessuno). La chiave contiene velocità e giri. */
+    fun kartRecord(key: String): Float = prefs?.getFloat(KEY_KART_RECORD + key, 0f) ?: 0f
+
+    fun setKartRecord(key: String, seconds: Float) {
+        prefs?.edit()?.putFloat(KEY_KART_RECORD + key, seconds)?.apply()
+    }
+
+    private const val KEY_KART_SPEED = "kart_speed"
+    private const val KEY_KART_DRIFT = "kart_drift"
+    private const val KEY_KART_LAPS = "kart_laps"
+    private const val KEY_KART_ARROWS = "kart_arrows"
+    private const val KEY_KART_SENS = "kart_steer_sens"
+    private const val KEY_KART_RECORD = "kart_rec_"
+
     /** Tondino: record della sfida "Sopravvivi 7 giorni" (punti). */
     var tondinoBestScore: Int
         get() = prefs?.getInt(KEY_TONDINO_SCORE, 0) ?: 0

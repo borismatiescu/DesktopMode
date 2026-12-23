@@ -310,6 +310,7 @@ fun PresentationDesktop(
                                 APP_MEDIA -> MediaPlayerApp(w)
                                 APP_GAME -> GameApp(w, controller)
                                 APP_TONDINO -> TondinoApp(w, controller)
+                                APP_KART -> KartApp(w, controller)
                                 APP_SCREENS -> ScreensApp(w, controller)
                                 APP_INSTALLER -> InstallerApp(w)
                                 APP_TASKS -> TasksApp(w, controller)

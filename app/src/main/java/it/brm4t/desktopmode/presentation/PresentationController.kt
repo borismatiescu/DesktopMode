@@ -41,6 +41,7 @@ const val APP_IMAGE = "image"
 const val APP_MEDIA = "media"
 const val APP_GAME = "orbit"
 const val APP_TONDINO = "tondino"
+const val APP_KART = "kart"
 const val APP_SCREENS = "screens"
 const val APP_INSTALLER = "installer"
 const val APP_TASKS = "tasks"
@@ -235,6 +236,7 @@ class PresentationController(private val context: Context) : PresentationHost, S
         internalApp(APP_NOTES, "Blocco note", R.drawable.ic_app_notes),
         internalApp(APP_GAME, "Orbita", R.drawable.ic_app_orbit),
         internalApp(APP_TONDINO, "Tondino", R.drawable.ic_app_tondino),
+        internalApp(APP_KART, "Curva", R.drawable.ic_app_kart),
         internalApp(APP_SCREENS, "Impostazioni", R.drawable.ic_app_settings),
         internalApp(APP_TASKS, "Attività", R.drawable.ic_app_tasks),
         internalApp(APP_TERMINAL, "Terminale", R.drawable.ic_app_terminal),
@@ -296,7 +298,7 @@ class PresentationController(private val context: Context) : PresentationHost, S
     fun open(appId: String, state: Any? = null) {
         closePanels()
         // FireBrowser già aperto: lo portiamo in primo piano invece di aprirne uno vuoto.
-        if ((appId == APP_FIRE || appId == APP_GAME || appId == APP_TONDINO || appId == APP_SCREENS || appId == APP_TASKS) && state == null) {
+        if ((appId == APP_FIRE || appId == APP_GAME || appId == APP_TONDINO || appId == APP_KART || appId == APP_SCREENS || appId == APP_TASKS) && state == null) {
             windows.lastOrNull { it.appId == appId }?.let {
                 focus(it)
                 return
@@ -422,6 +424,7 @@ class PresentationController(private val context: Context) : PresentationHost, S
         APP_NOTES -> NotesState(file = null)
         APP_GAME -> OrbitGame()
         APP_TONDINO -> TondinoGame()
+        APP_KART -> KartGame(context)
         APP_TERMINAL -> TerminalState()
         else -> null
     }
@@ -1607,6 +1610,7 @@ class PresentationController(private val context: Context) : PresentationHost, S
                         }
                     }
                     APP_GAME -> OrbitGame()
+                    APP_KART -> KartGame(context)
                     APP_TONDINO -> TondinoGame().apply { o.optJSONObject("game")?.let { restore(it) } }
                     APP_SCREENS, APP_TASKS -> Unit
                     // Il terminale riparte pulito (non salviamo l'output).
