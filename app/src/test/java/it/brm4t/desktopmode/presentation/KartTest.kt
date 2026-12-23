@@ -236,4 +236,20 @@ class KartTest {
         assertEquals("ripassando avanti torna 1, non conta un giro in più", 1, k.lap)
         assertEquals(1, k.maxLap)
     }
+
+    @Test
+    fun amicoScollegato_guidaIlRobot_eLaGaraFinisce() {
+        val t = anello()
+        // Kart 0 e 1 guidati da persone: lo 0 fermo (freno), l'1 perde il collegamento e lo guida il robot.
+        val race = KartRace(t, maxSpeed = 600f, driftSens = 1f, laps = 1, names = listOf("A", "B", "C", "D"), humans = 2)
+        race.inputs[0].brake = true
+        race.karts[1].bot = true
+        var s = 0f
+        while (s < 90f && !race.karts[1].done) {
+            race.step(KartRace.STEP)
+            s += KartRace.STEP
+        }
+        assertTrue("il kart dell'amico arriva col robot", race.karts[1].done)
+        assertEquals("la gara aspetta la persona rimasta", KartRace.Phase.RACE, race.phase)
+    }
 }

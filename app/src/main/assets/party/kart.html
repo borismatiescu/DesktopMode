@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#07080b">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Curva</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #07080b; color: #e8eaee;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif; user-select: none; -webkit-user-select: none;
+    -webkit-touch-callout: none; overscroll-behavior: none; touch-action: none; }
+  button { font: inherit; color: inherit; border: 0; cursor: pointer; }
+  .hidden { display: none !important; }
+  .dot { width: 14px; height: 14px; border-radius: 50%; background: #888; flex: none; display: inline-block; }
+  .muted { color: #9aa0aa; }
+
+  /* Sala d'attesa */
+  #lobby { position: fixed; inset: 0; display: flex; gap: 18px; padding: max(16px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) 16px max(18px, env(safe-area-inset-left)); overflow: auto; touch-action: pan-y; }
+  #lobby .col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+  h1 { margin: 0; font-size: 26px; display: flex; align-items: center; gap: 10px; }
+  .card { background: #12141b; border: 1px solid #23262f; border-radius: 16px; padding: 12px 14px; }
+  #msg { font-size: 18px; font-weight: 600; }
+  ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+  li { display: flex; align-items: center; gap: 10px; font-size: 16px; }
+  li .r { margin-left: auto; font-size: 13px; color: #9aa0aa; }
+  li.off { opacity: .45; }
+  .btn { background: #1d2029; border-radius: 12px; padding: 12px 16px; font-size: 16px; font-weight: 600; }
+  .btn.main { background: #3d7be0; }
+  input[type=text] { font: inherit; font-size: 16px; padding: 9px 11px; border-radius: 10px; border: 1px solid #2e3138; background: #1b1d22; color: #fff; width: 100%; user-select: text; -webkit-user-select: text; }
+  .row { display: flex; gap: 10px; align-items: center; }
+
+  /* Pad (sempre orizzontale) */
+  #pad { position: fixed; inset: 0; display: flex; flex-direction: column; gap: 10px;
+    padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); }
+  #bar { height: 40px; display: flex; gap: 8px; align-items: center; }
+  #bar .info { flex: 1; text-align: center; font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  #bar .small { background: #1d2029; border-radius: 10px; height: 100%; padding: 0 14px; font-size: 15px; }
+  #controls { flex: 1; display: flex; gap: 10px; min-height: 0; }
+  #steer { flex: 1.25; position: relative; border-radius: 20px; background: #12141b; border: 1px solid #1f222b; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  #wheel { width: 130px; height: 130px; border-radius: 50%; border: 12px solid var(--c, #3d7be0); opacity: .75; position: relative; transition: transform 40ms linear; }
+  #wheel::after { content: ''; position: absolute; left: 50%; top: -12px; width: 8px; height: 22px; margin-left: -4px; border-radius: 4px; background: #fff; }
+  #steer .hint { position: absolute; bottom: 8px; font-size: 12px; color: #6b7079; }
+  #arrows { flex: 1.25; display: flex; gap: 10px; }
+  .pb { flex: 1; border-radius: 20px; background: #12141b; border: 2px solid var(--b, #444); color: var(--b, #ccc);
+    font-size: 17px; font-weight: 700; display: flex; align-items: center; justify-content: center; text-align: center; white-space: pre-line; }
+  .pb.on { background: var(--b, #444); color: #07080b; }
+  .pb.big { font-size: 34px; }
+  .stack { display: flex; flex-direction: column; gap: 10px; }
+  #overlay { position: absolute; inset: 52px 0 0 0; display: flex; align-items: center; justify-content: center; pointer-events: none; font-size: 64px; font-weight: 800; text-shadow: 0 2px 12px #000; }
+
+  /* Comandi */
+  #settings { position: fixed; inset: 0; background: rgba(7,8,11,.97); display: flex; flex-direction: column; gap: 16px; padding: 20px 28px; z-index: 5; touch-action: pan-y; overflow: auto; }
+  .chip { background: #1d2029; border-radius: 999px; padding: 8px 16px; font-size: 15px; }
+  .chip.sel { background: #3d7be0; }
+  input[type=range] { flex: 1; touch-action: auto; }
+
+  #rotate { position: fixed; inset: 0; background: #07080b; z-index: 10; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; padding: 30px; font-size: 18px; }
+  #rotate .ico { font-size: 54px; }
+  @media (orientation: portrait) and (max-width: 900px) { body.playing #rotate { display: flex; } #lobby { flex-direction: column; } #lobby .col { flex: none; } }
+</style>
+</head>
+<body>
+<div id="lobby">
+  <div class="col">
+    <h1><span class="dot" id="meDot"></span><span>Curva</span></h1>
+    <div class="card"><div id="msg">Collegamento…</div><div class="muted" id="sub" style="margin-top:4px"></div></div>
+    <div class="row">
+      <button class="btn main" id="fsBtn">⛶ Schermo intero</button>
+      <button class="btn" id="setBtn">⚙ Comandi</button>
+    </div>
+    <div class="muted" style="font-size:13px">Il pad si usa in orizzontale. L'acceleratore è sempre acceso: Derapata tenuta in curva, Usa per l'oggetto, Freno per fermarsi, Retro per andare indietro.</div>
+  </div>
+  <div class="col">
+    <div class="card"><div class="muted" style="margin-bottom:8px">Giocatori</div><ul id="players"></ul></div>
+    <div class="card row"><span class="muted">Nome</span><input type="text" id="name" maxlength="12" autocomplete="off"><button class="btn" id="nameBtn">OK</button></div>
+  </div>
+</div>
+
+<div id="pad" class="hidden">
+  <div id="bar">
+    <span class="dot" id="padDot"></span>
+    <button class="small" id="fsBtn2">⛶</button>
+    <div class="info" id="info">Pronti…</div>
+    <button class="small" id="setBtn2">⚙</button>
+  </div>
+  <div id="controls">
+    <div id="steer"><div id="wheel"></div><div class="hint">trascina per sterzare</div></div>
+    <div id="arrows" class="hidden">
+      <div class="pb big" id="left" style="--b:var(--c)">◀</div>
+      <div class="pb big" id="right" style="--b:var(--c)">▶</div>
+    </div>
+    <div class="stack" style="flex:.6">
+      <div class="pb" id="use" style="flex:1;--b:#6b7079">Usa</div>
+      <div class="pb" id="drift" style="flex:1.3;--b:var(--c)">Derapata</div>
+    </div>
+    <div class="stack" style="flex:.5">
+      <div class="pb" id="brake" style="flex:1;--b:#f87171">Freno</div>
+      <div class="pb" id="reverse" style="flex:1;--b:#fbbf24">Retro</div>
+    </div>
+  </div>
+  <div id="overlay"></div>
+</div>
+
+<div id="settings" class="hidden">
+  <div style="font-size:20px;font-weight:700">Comandi (solo su questo dispositivo)</div>
+  <div class="row"><span class="muted" style="width:110px">Sterzo</span>
+    <button class="chip" id="mDrag">Trascina</button><button class="chip" id="mArrows">Due frecce</button></div>
+  <div class="row"><span class="muted" style="width:110px">Sensibilità</span>
+    <input type="range" id="sens" min="0.5" max="2" step="0.1"><span id="sensV" style="width:40px;text-align:right">1.0</span></div>
+  <div class="row"><span class="muted" style="width:110px">Vibrazione</span>
+    <button class="chip" id="vOn">Sì</button><button class="chip" id="vOff">No</button></div>
+  <div style="flex:1"></div>
+  <button class="btn main" id="setDone">Fatto</button>
+</div>
+
+<div id="rotate"><div class="ico">↻</div><div>Gira il telefono in orizzontale</div><div class="muted" style="font-size:14px">(oppure tocca ⛶ Schermo intero: lo gira da solo, dove il browser lo permette)</div></div>
+
+<script src="/party.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const store = {
+  get mode() { return localStorage.getItem('kart_mode') || 'drag'; },
+  set mode(v) { localStorage.setItem('kart_mode', v); },
+  get sens() { return Math.min(2, Math.max(0.5, parseFloat(localStorage.getItem('kart_sens')) || 1)); },
+  set sens(v) { localStorage.setItem('kart_sens', String(v)); },
+  get vib() { return localStorage.getItem('kart_vib') !== '0'; },
+  set vib(v) { localStorage.setItem('kart_vib', v ? '1' : '0'); },
+};
+const buzz = ms => { if (store.vib && navigator.vibrate) navigator.vibrate(ms); };
+
+// ---------------------------------------------------------------- Stato dal telefono
+let hud = { phase: 'menu', racing: false };
+let lastItem = '', lastStun = false;
+Party.onmessage = m => {
+  if (m.t !== 'hud') return;
+  // Oggetto preso o colpiti da una palla: si sente nella mano.
+  if (m.item && !lastItem) buzz(25);
+  if (m.stun && !lastStun) buzz([60, 40, 60]);
+  lastItem = m.item || ''; lastStun = !!m.stun;
+  hud = m;
+  render();
+};
+Party.onchange = () => render();
+
+const PHASE_MSG = {
+  menu: 'Si aspetta il via dal telefono',
+  countdown: 'Pronti…', playing: 'Gara in corso', paused: 'Pausa', results: 'Arrivo',
+};
+
+function render() {
+  const p = Party;
+  const seated = p.state === 'seated';
+  const showPad = seated && hud.racing && ['countdown', 'playing', 'paused'].includes(hud.phase);
+  $('pad').classList.toggle('hidden', !showPad);
+  $('lobby').classList.toggle('hidden', showPad);
+  document.body.classList.toggle('playing', showPad);
+  const color = seated ? p.color : '#888';
+  document.documentElement.style.setProperty('--c', color);
+  $('meDot').style.background = color;
+  $('padDot').style.background = color;
+  if (document.activeElement !== $('name') && p.name) $('name').value = p.name;
+
+  // Sala d'attesa
+  let msg, sub = '';
+  if (!seated) { msg = p.stateText(); }
+  else if (hud.phase === 'results' && hud.racing && hud.final) { msg = 'Arrivato ' + hud.final + '°'; sub = hud.time ? 'Tempo ' + hud.time + ' · si aspetta la prossima gara' : ''; }
+  else if (hud.phase !== 'menu' && !hud.racing) { msg = 'Gara in corso'; sub = 'Entrerai alla prossima: guarda il monitor!'; }
+  else { msg = PHASE_MSG[hud.phase] || 'Collegato'; sub = 'Sei il kart ' + (p.seat + 1) + (p.rtt >= 0 ? ' · ping ' + p.rtt + ' ms' : ''); }
+  $('msg').textContent = msg;
+  $('sub').textContent = sub;
+  const ul = $('players');
+  ul.textContent = '';
+  for (const pl of p.players) {
+    const li = document.createElement('li');
+    if (pl.on === false) li.className = 'off';
+    const dot = document.createElement('span');
+    dot.className = 'dot';
+    dot.style.background = /^#[0-9a-f]{6}$/i.test(pl.color) ? pl.color : '#888';
+    const t = document.createElement('span');
+    t.textContent = pl.name + (seated && pl.seat === p.seat ? ' (tu)' : ''); // textContent: mai HTML dagli amici
+    const r = document.createElement('span');
+    r.className = 'r';
+    r.textContent = pl.on === false ? 'scollegato' : pl.seat === 0 ? 'telefono' : pl.rtt >= 0 ? pl.rtt + ' ms' : '';
+    li.append(dot, t, r);
+    ul.appendChild(li);
+  }
+  if (p.waiting) {
+    const li = document.createElement('li');
+    li.className = 'muted';
+    li.textContent = p.waiting + ' in attesa di un posto';
+    ul.appendChild(li);
+  }
+
+  // Pad
+  if (showPad) {
+    $('info').textContent = hud.done ? 'Arrivato ' + hud.pos + '°'
+      : hud.pos ? hud.pos + '° di ' + hud.n + ' · giro ' + hud.lap + '/' + hud.laps : 'Pronti…';
+    const use = $('use');
+    use.textContent = hud.item ? 'Usa\n' + hud.item : 'Usa';
+    use.style.setProperty('--b', hud.item ? '#ffcf5a' : '#6b7079');
+    $('overlay').textContent = hud.phase === 'paused' ? 'Pausa' : hud.phase === 'countdown' && hud.cd > 0 ? String(hud.cd) : '';
+    if (hud.phase === 'paused') releaseAll();
+  } else {
+    releaseAll();
+  }
+  const arrows = store.mode === 'arrows';
+  $('steer').classList.toggle('hidden', arrows);
+  $('arrows').classList.toggle('hidden', !arrows);
+}
+
+// ---------------------------------------------------------------- Comandi
+const input = { steer: 0, drift: false, brake: false, reverse: false, use: 0 };
+let dragSteer = 0, arrowSteer = 0, dirL = false, dirR = false;
+let lastSent = '', lastSentAt = 0;
+
+function send(force) {
+  const s = Math.round(Math.max(-1, Math.min(1, input.steer)) * 127);
+  const bits = (input.drift ? 2 : 0) | (input.brake ? 4 : 0) | (input.reverse ? 8 : 0);
+  const key = s + ',' + bits + ',' + input.use;
+  const now = performance.now();
+  // Ogni cambio subito (al massimo 30 al secondo per lo sterzo); senza cambi ogni 100 ms per dire "ci sono".
+  if (!force && key === lastSent && now - lastSentAt < 100) return;
+  if (!force && key !== lastSent && now - lastSentAt < 30 && key.split(',')[1] === lastSent.split(',')[1] && key.split(',')[2] === lastSent.split(',')[2]) return;
+  lastSent = key; lastSentAt = now;
+  Party.sendBinary(new Uint8Array([1, s & 0xff, bits, input.use & 0xff]));
+}
+
+let prevT = performance.now();
+setInterval(() => {
+  const now = performance.now();
+  const dt = Math.min(0.05, (now - prevT) / 1000);
+  prevT = now;
+  if (store.mode === 'arrows') {
+    // Come le frecce del telefono: lo sterzo sale gradualmente (più in fretta con più sensibilità).
+    const dir = (dirR ? 1 : 0) - (dirL ? 1 : 0);
+    arrowSteer = dir ? Math.max(-1, Math.min(1, arrowSteer + dir * dt * 3.5 * store.sens)) : arrowSteer * Math.exp(-dt * 14);
+    if (Math.abs(arrowSteer) < 0.01) arrowSteer = 0;
+    input.steer = arrowSteer;
+  } else {
+    input.steer = dragSteer;
+  }
+  if (!$('pad').classList.contains('hidden')) send(false);
+}, 16);
+
+/** Pulsante tenuto: ognuno segue il suo dito (si usano insieme). */
+function hold(el, on, off) {
+  el.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    try { el.setPointerCapture(e.pointerId); } catch (_) {}
+    el.classList.add('on');
+    buzz(8);
+    on();
+    send(true);
+  });
+  const up = () => { if (!el.classList.contains('on')) return; el.classList.remove('on'); off(); send(true); };
+  el.addEventListener('pointerup', up);
+  el.addEventListener('pointercancel', up);
+  el.addEventListener('lostpointercapture', up);
+}
+hold($('drift'), () => input.drift = true, () => input.drift = false);
+hold($('brake'), () => input.brake = true, () => input.brake = false);
+hold($('reverse'), () => input.reverse = true, () => input.reverse = false);
+hold($('left'), () => dirL = true, () => dirL = false);
+hold($('right'), () => dirR = true, () => dirR = false);
+hold($('use'), () => { input.use = (input.use + 1) & 0xff; }, () => {});
+
+// Zona da trascinare: lo sterzo è lo spostamento orizzontale dal punto in cui si appoggia il dito.
+(() => {
+  const zone = $('steer'), wheel = $('wheel');
+  let id = null, x0 = 0;
+  const full = 80; // px CSS per sterzare tutto con sensibilità 1
+  zone.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    if (id !== null) return;
+    id = e.pointerId; x0 = e.clientX;
+    try { zone.setPointerCapture(id); } catch (_) {}
+  });
+  zone.addEventListener('pointermove', e => {
+    if (e.pointerId !== id) return;
+    dragSteer = Math.max(-1, Math.min(1, (e.clientX - x0) * store.sens / full));
+    wheel.style.transform = 'rotate(' + (dragSteer * 90) + 'deg)';
+  });
+  const end = e => {
+    if (e.pointerId !== id) return;
+    id = null; dragSteer = 0;
+    wheel.style.transform = '';
+    send(true);
+  };
+  zone.addEventListener('pointerup', end);
+  zone.addEventListener('pointercancel', end);
+})();
+
+function releaseAll() {
+  if (!input.drift && !input.brake && !input.reverse && !dirL && !dirR && dragSteer === 0) return;
+  input.drift = input.brake = input.reverse = false;
+  dirL = dirR = false; dragSteer = 0; arrowSteer = 0;
+  document.querySelectorAll('.pb.on').forEach(el => el.classList.remove('on'));
+  send(true);
+}
+// Scheda in secondo piano: niente deve restare premuto.
+document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });
+document.addEventListener('contextmenu', e => e.preventDefault());
+
+// ---------------------------------------------------------------- Schermo intero, nome, impostazioni
+async function fullscreen() {
+  try {
+    if (!document.fullscreenElement) await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+    if (screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape');
+  } catch (_) { /* iPhone e PC: niente schermo intero o rotazione bloccata */ }
+}
+$('fsBtn').onclick = fullscreen;
+$('fsBtn2').onclick = fullscreen;
+$('nameBtn').onclick = () => Party.setName($('name').value);
+$('name').addEventListener('keydown', e => { if (e.key === 'Enter') { Party.setName($('name').value); e.target.blur(); } });
+
+function renderSettings() {
+  $('mDrag').classList.toggle('sel', store.mode === 'drag');
+  $('mArrows').classList.toggle('sel', store.mode === 'arrows');
+  $('vOn').classList.toggle('sel', store.vib);
+  $('vOff').classList.toggle('sel', !store.vib);
+  $('sens').value = store.sens;
+  $('sensV').textContent = store.sens.toFixed(1);
+}
+const openSettings = () => { releaseAll(); renderSettings(); $('settings').classList.remove('hidden'); };
+$('setBtn').onclick = openSettings;
+$('setBtn2').onclick = openSettings;
+$('setDone').onclick = () => { $('settings').classList.add('hidden'); render(); };
+$('mDrag').onclick = () => { store.mode = 'drag'; renderSettings(); };
+$('mArrows').onclick = () => { store.mode = 'arrows'; renderSettings(); };
+$('vOn').onclick = () => { store.vib = true; renderSettings(); };
+$('vOff').onclick = () => { store.vib = false; renderSettings(); };
+$('sens').oninput = e => { store.sens = parseFloat(e.target.value); $('sensV').textContent = store.sens.toFixed(1); };
+
+render();
+Party.start();
+</script>
+</body>
+</html>

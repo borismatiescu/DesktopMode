@@ -56,7 +56,11 @@ class KartInput {
     }
 }
 
-class Kart(val name: String, val bot: Boolean, val skill: Float, val lane: Float) {
+/**
+ * Un kart. [bot] può cambiare in gara: l'amico che perde il collegamento lascia guidare il robot
+ * finché non rientra.
+ */
+class Kart(var name: String, var bot: Boolean, val skill: Float, val lane: Float) {
     var x = 0f
     var y = 0f
     /** Direzione (radianti, mondo con la y verso il basso). */

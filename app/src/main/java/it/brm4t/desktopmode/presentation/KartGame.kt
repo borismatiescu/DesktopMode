@@ -113,6 +113,7 @@ class KartGame(context: Context) : InternalGame, PartyHost {
             return if (phase == Phase.MENU) r.karts.indexOf(r.ranks().first()) else 0
         }
     private var finishedAt = -1f
+    private var recordSaved = false
 
     // --- Input (controller, tastiera, telefono: un solo giocatore) ---
     override var padMove = Offset.Zero
@@ -150,11 +151,58 @@ class KartGame(context: Context) : InternalGame, PartyHost {
 
     // ------------------------------------------------------------------ Festa (amici dal browser)
 
-    override val page: String get() = "test.html"
+    override val page: String get() = "kart.html"
 
     override fun seatColor(seat: Int): String {
         val c = kartColors(Fdc.accent).getOrNull(seat) ?: return "#888888"
         return "#%06x".format(c.toArgb() and 0xFFFFFF)
+    }
+
+    /** Comandi dell'amico di un posto: li scrivono i thread del server, li legge il motore. */
+    private class Remote {
+        @Volatile var steer = 0f
+        @Volatile var bits = 0
+        @Volatile var useCount = -1
+        @Volatile var at = 0L
+        /** Ultimo "Usa" già eseguito (solo thread principale). */
+        var usedCount = -1
+    }
+
+    private val remotes = Array(4) { Remote() }
+
+    /** Posti degli amici che corrono la gara in corso (scelti al via: chi entra dopo aspetta la prossima). */
+    private var racingSeats = emptySet<Int>()
+
+    /** Kart seguiti dai riquadri dello schermo diviso (prima i giocatori veri). */
+    var views: IntArray = intArrayOf(0)
+        private set
+
+    private var hudTimer = 0f
+    private val lastHud = arrayOfNulls<String>(4)
+    private val lastHudAt = LongArray(4)
+
+    /**
+     * Comandi dal pad del browser: `[1][sterzo -127..127][bit: 2 derapata, 4 freno, 8 retro][contatore Usa]`.
+     * Il contatore cambia a ogni pressione di Usa (un pacchetto perso o doppio non conta due volte).
+     */
+    override fun onInput(seat: Int, data: ByteArray) {
+        if (data.size < 4 || data[0].toInt() != 1) return
+        val r = remotes.getOrNull(seat) ?: return
+        r.steer = (data[1].toInt() / 127f).coerceIn(-1f, 1f)
+        r.bits = data[2].toInt() and 0xFF
+        r.useCount = data[3].toInt() and 0xFF
+        r.at = System.nanoTime()
+    }
+
+    /** L'amico non c'è più (un minuto scollegato o tolto): il suo kart resta al robot fino alla fine. */
+    override fun onSeatFreed(seat: Int) {
+        racingSeats = racingSeats - seat
+        remotes.getOrNull(seat)?.let {
+            it.steer = 0f
+            it.bits = 0
+            it.at = 0L
+        }
+        lastHud[seat] = null
     }
 
     // ------------------------------------------------------------------ Fasi
@@ -177,9 +225,19 @@ class KartGame(context: Context) : InternalGame, PartyHost {
     }
 
     fun start() {
-        race = newRace(humans = 1, lapCount = laps) ?: return
+        val r = newRace(humans = 1, lapCount = laps) ?: return
+        // Gli amici collegati al via guidano i kart 2–4 al posto dei robot.
+        val friends = Party.players.filter { it.connected && it.seat in 1 until r.karts.size }
+        friends.forEach { p ->
+            r.karts[p.seat].bot = false
+            r.karts[p.seat].name = p.name
+            remotes[p.seat].usedCount = remotes[p.seat].useCount
+        }
+        racingSeats = friends.map { it.seat }.toSet()
+        race = r
         clearInput()
         finishedAt = -1f
+        recordSaved = false
         newRecord = false
         results = emptyList()
         phase = Phase.PLAYING
@@ -191,6 +249,7 @@ class KartGame(context: Context) : InternalGame, PartyHost {
 
     fun toMenu() {
         clearInput()
+        racingSeats = emptySet()
         startDemo()
         phase = Phase.MENU
     }
@@ -206,6 +265,8 @@ class KartGame(context: Context) : InternalGame, PartyHost {
     override fun pause() {
         if (phase == Phase.PLAYING) phase = Phase.PAUSED
         clearInput()
+        // In pausa il motore si ferma (e con lui gli aggiornamenti): gli amici lo sanno subito.
+        race?.let { sendHud(it) }
     }
 
     /**
@@ -350,13 +411,18 @@ class KartGame(context: Context) : InternalGame, PartyHost {
             }
             Phase.PLAYING -> {
                 hostInput(dt, r.inputs[0])
+                friendsInput(r)
                 r.update(dt)
                 val me = r.karts[0]
-                if (me.done && finishedAt < 0f) {
-                    finishedAt = r.time
+                if (me.done && !recordSaved) {
+                    recordSaved = true
                     saveRecord(me)
                 }
-                // Classifica quando sono arrivati tutti, o 6 secondi dopo il giocatore.
+                // Fine quando sono arrivati il telefono e tutti gli amici in gara (anche se ora guida il robot).
+                if (finishedAt < 0f && me.done && racingSeats.all { r.karts.getOrNull(it)?.done != false }) {
+                    finishedAt = r.time
+                }
+                // Classifica quando sono arrivati tutti, o 6 secondi dopo l'ultimo giocatore vero.
                 if (finishedAt >= 0f && (r.finishOrder.size == r.karts.size || r.time - finishedAt > 6f)) {
                     results = buildResults(r)
                     phase = Phase.RESULTS
@@ -364,12 +430,109 @@ class KartGame(context: Context) : InternalGame, PartyHost {
                 updatePhoneInfo(r)
             }
             Phase.RESULTS -> {
-                r.inputs[0].clear()
+                r.inputs.forEach { it.clear() }
                 r.update(dt)
             }
             Phase.PAUSED -> Unit
         }
+        views = viewKarts(r)
+        hudTimer += dt
+        if (hudTimer >= 0.2f) {
+            hudTimer = 0f
+            sendHud(r)
+        }
         frame++
+    }
+
+    /** Riquadri: uno per giocatore vero (telefono + amici in gara); se "Schermi" è di più, gli altri seguono i robot. */
+    private fun viewKarts(r: KartRace): IntArray {
+        if (phase == Phase.MENU) return intArrayOf(followed)
+        val list = ArrayList<Int>(4)
+        list += 0
+        racingSeats.sorted().forEach { if (it < r.karts.size) list += it }
+        var i = 1
+        while (list.size < screens.coerceAtMost(r.karts.size) && i < r.karts.size) {
+            if (i !in list) list += i
+            i++
+        }
+        val out = list.take(4).toIntArray()
+        return if (out.contentEquals(views)) views else out
+    }
+
+    /** Comandi degli amici in gara; chi è scollegato lascia guidare il robot finché non rientra. */
+    private fun friendsInput(r: KartRace) {
+        if (racingSeats.isEmpty()) return
+        val now = System.nanoTime()
+        val players = Party.players
+        for (seat in racingSeats) {
+            val k = r.karts.getOrNull(seat) ?: continue
+            val p = players.firstOrNull { it.seat == seat }
+            k.bot = p == null || !p.connected
+            if (p != null && p.name != k.name) k.name = p.name
+            val inp = r.inputs[seat]
+            val rm = remotes[seat]
+            // Niente comandi da mezzo secondo (Wi‑Fi che si blocca): ruote dritte, pulsanti mollati.
+            val fresh = now - rm.at < 500_000_000L
+            val bits = if (fresh) rm.bits else 0
+            inp.steer = if (fresh) rm.steer else 0f
+            inp.drift = bits and 2 != 0
+            inp.brake = bits and 4 != 0
+            inp.reverse = bits and 8 != 0
+            inp.gas = true
+            val uc = rm.useCount
+            if (uc != rm.usedCount) {
+                rm.usedCount = uc
+                inp.use = true
+            }
+        }
+    }
+
+    /**
+     * Stato per il pad di ogni amico (5 volte al secondo, solo se cambia o ogni 2 secondi):
+     * fase, se corre, posizione, giro, oggetto, conto alla rovescia, colpito, risultato.
+     */
+    private fun sendHud(r: KartRace) {
+        if (!Party.active) return
+        val players = Party.players
+        if (players.isEmpty()) return
+        val now = System.currentTimeMillis()
+        val ranks = r.ranks()
+        for (p in players) {
+            if (!p.connected) continue
+            val seat = p.seat
+            val racing = seat in racingSeats && phase != Phase.MENU
+            val o = org.json.JSONObject().put("t", "hud")
+            o.put(
+                "phase",
+                when (phase) {
+                    Phase.MENU -> "menu"
+                    Phase.PLAYING -> if (r.phase == KartRace.Phase.COUNTDOWN) "countdown" else "playing"
+                    Phase.PAUSED -> "paused"
+                    Phase.RESULTS -> "results"
+                },
+            )
+            o.put("racing", racing)
+            if (racing) {
+                val k = r.karts[seat]
+                o.put("pos", ranks.indexOf(k) + 1).put("n", r.karts.size)
+                o.put("lap", k.lap.coerceIn(1, r.laps)).put("laps", r.laps)
+                o.put("item", if (k.item == KartItem.NONE) "" else k.item.label)
+                o.put("stun", k.stun > 0f)
+                o.put("done", k.done)
+                if (r.phase == KartRace.Phase.COUNTDOWN) o.put("cd", kotlin.math.ceil(-r.time).toInt())
+                if (phase == Phase.RESULTS) {
+                    results.firstOrNull { it.kartIndex == seat }?.let { res ->
+                        o.put("final", res.pos).put("time", formatTime(res.time))
+                    }
+                }
+            }
+            val s = o.toString()
+            if (s != lastHud[seat] || now - lastHudAt[seat] > 2000) {
+                lastHud[seat] = s
+                lastHudAt[seat] = now
+                Party.send(seat, s)
+            }
+        }
     }
 
     /** Un solo giocatore: vince il comando più deciso fra levetta, telefono e tasti. */

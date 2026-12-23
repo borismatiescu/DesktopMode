@@ -111,8 +111,10 @@ fun KartApp(window: InternalWindow, controller: PresentationController) {
             game.frame // lettura: ridisegna a ogni fotogramma
             val r = game.race ?: return@Canvas
             val rd = renderer ?: return@Canvas
-            // Nel menu una sola vista (la gara dimostrativa); in gara lo schermo diviso scelto.
-            val n = if (game.phase == KartGame.Phase.MENU) 1 else game.screens.coerceAtMost(r.karts.size)
+            // Nel menu una sola vista (la gara dimostrativa); in gara un riquadro per giocatore vero
+            // (telefono + amici), più quelli sui robot se "Schermi" è di più.
+            val views = game.views
+            val n = views.size
             val w = size.width
             val h = size.height
             val gap = maxOf(2f, h / 400f)
@@ -129,7 +131,7 @@ fun KartApp(window: InternalWindow, controller: PresentationController) {
             }
             rects.forEachIndexed { i, q ->
                 if (i < n) {
-                    val kart = if (n == 1) game.followed else i
+                    val kart = views[i]
                     rd.drawViewport(
                         this, i, q[0], q[1], q[2], q[3], r, kart, colors, accent, measurer,
                         hud = game.phase != KartGame.Phase.MENU, split = n > 1,
@@ -214,8 +216,10 @@ private fun KartMenu(game: KartGame, accent: Color, fs: Float) {
                 KartFriendsPanel(remember(accent) { kartColors(accent) }, fs)
                 val rec = game.menuRecord()
                 if (rec > 0f) Text("Record con queste scelte: ${KartGame.formatTime(rec)}", color = Fdc.Text2, fontSize = (fs * 0.9f).sp)
-                // Per ora i riquadri in più seguono i robot: servono a provare lo schermo diviso.
-                if (game.screens > 1) Text("Schermo diviso: i riquadri in più seguono i robot (poi saranno gli amici dal browser).", color = Fdc.Text3, fontSize = (fs * 0.8f).sp)
+                Text(
+                    "Schermo diviso: un riquadro per ogni giocatore vero; se «Schermi» è di più, gli altri seguono i robot.",
+                    color = Fdc.Text3, fontSize = (fs * 0.8f).sp,
+                )
                 Text(
                     "Sterzo: levetta, frecce/A-D o telefono · Derapata: A, RB, Spazio (tenuta in curva; poi lo sterzo stringe o allarga " +
                         "la curva; mollando: 0,5 s micro turbo, 1 s turbo, 2 s turbo pieno) · Usa l'oggetto: Y, Shift · Freno: LT, ↓ · Retro: X, Q · Pausa: Start, P. " +
