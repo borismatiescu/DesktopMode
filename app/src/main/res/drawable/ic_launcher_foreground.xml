@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Icona DesktopMode in vetro smerigliato: un monitor di vetro con due finestre e la barra, e davanti
-     il telefono-trackpad (il tocco sul telefono muove il cursore sul monitor). Tutto dentro la safe zone
-     (cerchio di raggio 33 attorno a 54,54), anche gli angoli arrotondati.
-     Il "smerigliato" è finto ma convincente: dentro ogni lastra (clip-path) ridisegniamo le luci dello
-     sfondo più morbide, poi un vetro bianco semitrasparente in gradiente, un riflesso diagonale e un
-     bordo luminoso che si spegne verso il basso a destra (luce che arriva dall'alto a sinistra). -->
+<!-- Icona DesktopMode "Notte": monitor di vetro smerigliato e, davanti, il telefono-trackpad con un solo
+     punto di tocco luminoso. Tutto dentro la safe zone (cerchio di raggio 33 attorno a 54,54).
+     Il "smerigliato" è finto: dentro ogni lastra (clip-path) ridisegniamo la luce dello sfondo, poi un velo
+     bianco semitrasparente in gradiente, un riflesso diagonale e un bordo luminoso che si spegne in basso a
+     destra (luce dall'alto a sinistra). Il telefono ha una base scura densa: il vetro smerigliato vero non
+     lascerebbe vedere nitidi i bordi del monitor dietro. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
@@ -12,72 +12,42 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Ombra morbida sotto monitor e piede: stacca il vetro dallo sfondo -->
-    <path android:pathData="M18,40h72v50h-72z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:type="radial"
-                android:centerX="54" android:centerY="66"
-                android:gradientRadius="30"
-                android:startColor="#66000014"
-                android:endColor="#00000014" />
-        </aapt:attr>
-    </path>
-
     <!-- ===================== MONITOR ===================== -->
     <group>
-        <clip-path android:pathData="M34,31 H72 A6,6 0 0 1 78,37 V59 A6,6 0 0 1 72,65 H34 A6,6 0 0 1 28,59 V37 A6,6 0 0 1 34,31 Z" />
+        <clip-path android:pathData="M36,33 H72 A6,6 0 0 1 78,39 V59 A6,6 0 0 1 72,65 H36 A6,6 0 0 1 30,59 V39 A6,6 0 0 1 36,33 Z" />
 
-        <!-- Luci dello sfondo viste attraverso il vetro (più diffuse) -->
-        <path android:pathData="M28,31h50v34h-50z">
+        <!-- La luce viola dello sfondo vista attraverso il vetro -->
+        <path android:pathData="M30,33h48v32h-48z">
             <aapt:attr name="android:fillColor">
                 <gradient
                     android:type="radial"
-                    android:centerX="30" android:centerY="32"
-                    android:gradientRadius="34"
-                    android:startColor="#998B5CF6"
-                    android:endColor="#008B5CF6" />
-            </aapt:attr>
-        </path>
-        <path android:pathData="M28,31h50v34h-50z">
-            <aapt:attr name="android:fillColor">
-                <gradient
-                    android:type="radial"
-                    android:centerX="80" android:centerY="28"
-                    android:gradientRadius="24"
-                    android:startColor="#80F472B6"
-                    android:endColor="#00F472B6" />
-            </aapt:attr>
-        </path>
-        <path android:pathData="M28,31h50v34h-50z">
-            <aapt:attr name="android:fillColor">
-                <gradient
-                    android:type="radial"
-                    android:centerX="78" android:centerY="68"
-                    android:gradientRadius="24"
-                    android:startColor="#7022D3EE"
-                    android:endColor="#0022D3EE" />
+                    android:centerX="50" android:centerY="48"
+                    android:gradientRadius="30">
+                    <item android:offset="0" android:color="#807C3AED" />
+                    <item android:offset="0.5" android:color="#2D7C3AED" />
+                    <item android:offset="1" android:color="#007C3AED" />
+                </gradient>
             </aapt:attr>
         </path>
 
-        <!-- La lastra: bianco latte, più denso in alto a sinistra -->
-        <path android:pathData="M28,31h50v34h-50z">
+        <!-- Velo bianco, più denso in alto a sinistra -->
+        <path android:pathData="M30,33h48v32h-48z">
             <aapt:attr name="android:fillColor">
                 <gradient
                     android:type="linear"
-                    android:startX="28" android:startY="31"
+                    android:startX="30" android:startY="33"
                     android:endX="78" android:endY="65"
-                    android:startColor="#52FFFFFF"
-                    android:endColor="#12FFFFFF" />
+                    android:startColor="#38FFFFFF"
+                    android:endColor="#0DFFFFFF" />
             </aapt:attr>
         </path>
 
         <!-- Riflesso diagonale -->
-        <path android:pathData="M42,31 H55 L41,65 H28 Z">
+        <path android:pathData="M43.44,33 H54 L38.64,65 H28.08 Z">
             <aapt:attr name="android:fillColor">
                 <gradient
                     android:type="linear"
-                    android:startX="0" android:startY="31"
+                    android:startX="0" android:startY="33"
                     android:endX="0" android:endY="65"
                     android:startColor="#2EFFFFFF"
                     android:endColor="#00FFFFFF" />
@@ -88,217 +58,99 @@
     <!-- Bordo luminoso del monitor -->
     <path
         android:strokeWidth="0.9"
-        android:pathData="M34,31 H72 A6,6 0 0 1 78,37 V59 A6,6 0 0 1 72,65 H34 A6,6 0 0 1 28,59 V37 A6,6 0 0 1 34,31 Z">
+        android:strokeLineJoin="round"
+        android:pathData="M36,33 H72 A6,6 0 0 1 78,39 V59 A6,6 0 0 1 72,65 H36 A6,6 0 0 1 30,59 V39 A6,6 0 0 1 36,33 Z">
         <aapt:attr name="android:strokeColor">
             <gradient
                 android:type="linear"
-                android:startX="28" android:startY="31"
+                android:startX="30" android:startY="33"
                 android:endX="78" android:endY="65"
-                android:startColor="#F2FFFFFF"
-                android:centerColor="#80FFFFFF"
+                android:startColor="#CCFFFFFF"
                 android:endColor="#26FFFFFF" />
         </aapt:attr>
     </path>
-    <!-- Filo di luce sul bordo alto -->
-    <path
-        android:strokeWidth="0.5"
-        android:strokeLineCap="round"
-        android:pathData="M36,31.8 H70">
-        <aapt:attr name="android:strokeColor">
-            <gradient
-                android:type="linear"
-                android:startX="36" android:startY="0"
-                android:endX="70" android:endY="0"
-                android:startColor="#00FFFFFF"
-                android:centerColor="#FFFFFFFF"
-                android:endColor="#00FFFFFF" />
-        </aapt:attr>
-    </path>
-
-    <!-- Finestra dietro (titolo ciano → viola) -->
-    <path
-        android:fillColor="#2EFFFFFF"
-        android:strokeColor="#73FFFFFF"
-        android:strokeWidth="0.5"
-        android:pathData="M35,36 H53 A2,2 0 0 1 55,38 V50 A2,2 0 0 1 53,52 H35 A2,2 0 0 1 33,50 V38 A2,2 0 0 1 35,36 Z" />
-    <path android:pathData="M35,36 H53 A2,2 0 0 1 55,38 V40 H33 V38 A2,2 0 0 1 35,36 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:type="linear"
-                android:startX="33" android:startY="0"
-                android:endX="55" android:endY="0"
-                android:startColor="#E622D3EE"
-                android:endColor="#E68B5CF6" />
-        </aapt:attr>
-    </path>
-    <path
-        android:fillColor="#CCFFFFFF"
-        android:pathData="M50.6,38m-0.55,0a0.55,0.55 0 1,0 1.1,0a0.55,0.55 0 1,0 -1.1,0 M52.6,38m-0.55,0a0.55,0.55 0 1,0 1.1,0a0.55,0.55 0 1,0 -1.1,0" />
-    <path
-        android:fillColor="#80FFFFFF"
-        android:pathData="M36,43h11v1.1h-11z M36,45.5h7v1.1h-7z M36,48h9v1.1h-9z" />
-
-    <!-- Finestra davanti (titolo rosa → arancio), un po' più opaca -->
-    <path
-        android:fillColor="#40FFFFFF"
-        android:strokeColor="#99FFFFFF"
-        android:strokeWidth="0.5"
-        android:pathData="M47,42 H66 A2,2 0 0 1 68,44 V56 A2,2 0 0 1 66,58 H47 A2,2 0 0 1 45,56 V44 A2,2 0 0 1 47,42 Z" />
-    <path android:pathData="M47,42 H66 A2,2 0 0 1 68,44 V46 H45 V44 A2,2 0 0 1 47,42 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:type="linear"
-                android:startX="45" android:startY="0"
-                android:endX="68" android:endY="0"
-                android:startColor="#F0F472B6"
-                android:endColor="#F0FB923C" />
-        </aapt:attr>
-    </path>
-    <!-- "Foto" nella finestra davanti -->
-    <path android:pathData="M48.5,48.5 h7.5 v6.5 h-7.5z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:type="linear"
-                android:startX="48.5" android:startY="48.5"
-                android:endX="56" android:endY="55"
-                android:startColor="#E68B5CF6"
-                android:endColor="#E622D3EE" />
-        </aapt:attr>
-    </path>
-    <path
-        android:fillColor="#B3FFFFFF"
-        android:pathData="M48.5,55 L51.2,51.6 L53,53.6 L54.2,52.4 L56,55 Z" />
-    <path
-        android:fillColor="#80FFFFFF"
-        android:pathData="M57.5,49h6v1.1h-6z M57.5,51.5h4v1.1h-4z" />
-
-    <!-- Barra delle applicazioni sospesa -->
-    <path
-        android:fillColor="#38FFFFFF"
-        android:strokeColor="#66FFFFFF"
-        android:strokeWidth="0.4"
-        android:pathData="M38.6,59.6 H60.4 A1.6,1.6 0 0 1 60.4,62.8 H38.6 A1.6,1.6 0 0 1 38.6,59.6 Z" />
-    <path
-        android:fillColor="#22D3EE"
-        android:pathData="M41.5,61.2m-0.9,0a0.9,0.9 0 1,0 1.8,0a0.9,0.9 0 1,0 -1.8,0" />
-    <path
-        android:fillColor="#A78BFA"
-        android:pathData="M45,61.2m-0.9,0a0.9,0.9 0 1,0 1.8,0a0.9,0.9 0 1,0 -1.8,0" />
-    <path
-        android:fillColor="#F472B6"
-        android:pathData="M48.5,61.2m-0.9,0a0.9,0.9 0 1,0 1.8,0a0.9,0.9 0 1,0 -1.8,0" />
-    <path
-        android:fillColor="#FBBF24"
-        android:pathData="M52,61.2m-0.9,0a0.9,0.9 0 1,0 1.8,0a0.9,0.9 0 1,0 -1.8,0" />
-
-    <!-- Cursore con alone -->
-    <path android:pathData="M49,45h14v14h-14z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:type="radial"
-                android:centerX="56.5" android:centerY="51"
-                android:gradientRadius="6"
-                android:startColor="#80FFFFFF"
-                android:endColor="#00FFFFFF" />
-        </aapt:attr>
-    </path>
-    <path
-        android:fillColor="#FFFFFF"
-        android:strokeColor="#1E1B4B"
-        android:strokeWidth="0.5"
-        android:strokeLineJoin="round"
-        android:pathData="M55,47 L55,55.5 L57.2,53.4 L58.8,56.9 L60.3,56.2 L58.8,52.8 L61.8,52.6 Z" />
 
     <!-- Piede di vetro -->
     <path
-        android:fillColor="#2EFFFFFF"
+        android:fillColor="#1FFFFFFF"
         android:pathData="M51,65 H57 L58,70 H50 Z" />
     <path
-        android:strokeColor="#66FFFFFF"
         android:strokeWidth="0.4"
-        android:pathData="M44,70 H64 A1.6,1.6 0 0 1 64,73.2 H44 A1.6,1.6 0 0 1 44,70 Z">
+        android:pathData="M45.6,70 H62.4 A1.6,1.6 0 0 1 64,71.6 A1.6,1.6 0 0 1 62.4,73.2 H45.6 A1.6,1.6 0 0 1 44,71.6 A1.6,1.6 0 0 1 45.6,70 Z">
         <aapt:attr name="android:fillColor">
             <gradient
                 android:type="linear"
                 android:startX="44" android:startY="70"
                 android:endX="64" android:endY="73.2"
-                android:startColor="#66FFFFFF"
+                android:startColor="#40FFFFFF"
                 android:endColor="#1AFFFFFF" />
+        </aapt:attr>
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="44" android:startY="70"
+                android:endX="64" android:endY="73.2"
+                android:startColor="#F2FFFFFF"
+                android:centerColor="#80FFFFFF"
+                android:endColor="#26FFFFFF" />
         </aapt:attr>
     </path>
 
     <!-- ===================== TELEFONO-TRACKPAD ===================== -->
     <!-- Ombra del telefono sul monitor -->
-    <path android:pathData="M56,44h30v38h-30z">
+    <path android:pathData="M50,42h40v40h-40z">
         <aapt:attr name="android:fillColor">
             <gradient
                 android:type="radial"
-                android:centerX="70" android:centerY="63"
-                android:gradientRadius="14"
-                android:startColor="#73000014"
-                android:endColor="#00000014" />
+                android:centerX="70" android:centerY="62"
+                android:gradientRadius="13">
+                <item android:offset="0" android:color="#80000014" />
+                <item android:offset="0.5" android:color="#39000014" />
+                <item android:offset="1" android:color="#00000014" />
+            </gradient>
         </aapt:attr>
     </path>
 
     <group>
-        <clip-path android:pathData="M68,45 H76 A4,4 0 0 1 80,49 V72 A4,4 0 0 1 76,76 H68 A4,4 0 0 1 64,72 V49 A4,4 0 0 1 68,45 Z" />
+        <clip-path android:pathData="M68,47 H75 A4,4 0 0 1 79,51 V70 A4,4 0 0 1 75,74 H68 A4,4 0 0 1 64,70 V51 A4,4 0 0 1 68,47 Z" />
 
-        <!-- Base densa: il vetro smerigliato non lascia vedere i bordi del monitor dietro, solo luce.
-             Senza, cornice e finestre trasparivano nitide e il telefono sembrava vetro liscio. -->
+        <!-- Base scura densa (vetro smerigliato: dietro si vede solo luce) -->
         <path
-            android:fillColor="#D91A1640"
-            android:pathData="M64,45h16v31h-16z" />
-
-        <path android:pathData="M64,45h16v31h-16z">
+            android:fillColor="#D90A0B1E"
+            android:pathData="M64,47h15v27h-15z" />
+        <!-- Bagliore ciano del tocco -->
+        <path android:pathData="M64,47h15v27h-15z">
             <aapt:attr name="android:fillColor">
                 <gradient
                     android:type="radial"
-                    android:centerX="82" android:centerY="80"
-                    android:gradientRadius="26"
-                    android:startColor="#9922D3EE"
-                    android:endColor="#0022D3EE" />
+                    android:centerX="71.5" android:centerY="62"
+                    android:gradientRadius="8">
+                    <item android:offset="0" android:color="#B306B6D4" />
+                    <item android:offset="0.5" android:color="#3E06B6D4" />
+                    <item android:offset="1" android:color="#0006B6D4" />
+                </gradient>
             </aapt:attr>
         </path>
-        <path android:pathData="M64,45h16v31h-16z">
-            <aapt:attr name="android:fillColor">
-                <gradient
-                    android:type="radial"
-                    android:centerX="66" android:centerY="44"
-                    android:gradientRadius="16"
-                    android:startColor="#668B5CF6"
-                    android:endColor="#008B5CF6" />
-            </aapt:attr>
-        </path>
-        <path android:pathData="M64,45h16v31h-16z">
+        <!-- Velo bianco -->
+        <path android:pathData="M64,47h15v27h-15z">
             <aapt:attr name="android:fillColor">
                 <gradient
                     android:type="linear"
-                    android:startX="64" android:startY="45"
-                    android:endX="80" android:endY="76"
-                    android:startColor="#61FFFFFF"
-                    android:endColor="#1AFFFFFF" />
+                    android:startX="64" android:startY="47"
+                    android:endX="79" android:endY="74"
+                    android:startColor="#33FFFFFF"
+                    android:endColor="#0DFFFFFF" />
             </aapt:attr>
         </path>
         <!-- Riflesso diagonale -->
-        <path android:pathData="M69,45 H74.5 L68.5,76 H63 Z">
+        <path android:pathData="M68.2,47 H71.5 L66.7,74 H63.4 Z">
             <aapt:attr name="android:fillColor">
                 <gradient
                     android:type="linear"
-                    android:startX="0" android:startY="45"
-                    android:endX="0" android:endY="76"
-                    android:startColor="#33FFFFFF"
+                    android:startX="0" android:startY="47"
+                    android:endX="0" android:endY="74"
+                    android:startColor="#2EFFFFFF"
                     android:endColor="#00FFFFFF" />
-            </aapt:attr>
-        </path>
-        <!-- Bagliore del tocco -->
-        <path android:pathData="M63,52h18v20h-18z">
-            <aapt:attr name="android:fillColor">
-                <gradient
-                    android:type="radial"
-                    android:centerX="72" android:centerY="61"
-                    android:gradientRadius="8"
-                    android:startColor="#B367E8F9"
-                    android:endColor="#0067E8F9" />
             </aapt:attr>
         </path>
     </group>
@@ -306,45 +158,20 @@
     <!-- Bordo luminoso del telefono -->
     <path
         android:strokeWidth="0.9"
-        android:pathData="M68,45 H76 A4,4 0 0 1 80,49 V72 A4,4 0 0 1 76,76 H68 A4,4 0 0 1 64,72 V49 A4,4 0 0 1 68,45 Z">
+        android:strokeLineJoin="round"
+        android:pathData="M68,47 H75 A4,4 0 0 1 79,51 V70 A4,4 0 0 1 75,74 H68 A4,4 0 0 1 64,70 V51 A4,4 0 0 1 68,47 Z">
         <aapt:attr name="android:strokeColor">
             <gradient
                 android:type="linear"
-                android:startX="64" android:startY="45"
-                android:endX="80" android:endY="76"
-                android:startColor="#FFFFFFFF"
-                android:centerColor="#8CFFFFFF"
-                android:endColor="#40FFFFFF" />
+                android:startX="64" android:startY="47"
+                android:endX="79" android:endY="74"
+                android:startColor="#D9FFFFFF"
+                android:endColor="#33FFFFFF" />
         </aapt:attr>
     </path>
-    <!-- Fotocamera -->
-    <path
-        android:fillColor="#A6FFFFFF"
-        android:pathData="M70.6,47.4 H73.4 A0.6,0.6 0 0 1 73.4,48.6 H70.6 A0.6,0.6 0 0 1 70.6,47.4 Z" />
-    <!-- Onde del tocco sul trackpad -->
-    <path
-        android:strokeColor="#8C67E8F9"
-        android:strokeWidth="0.5"
-        android:pathData="M72,61m-5,0a5,5 0 1,0 10,0a5,5 0 1,0 -10,0" />
-    <path
-        android:strokeColor="#D9FFFFFF"
-        android:strokeWidth="0.6"
-        android:pathData="M72,61m-2.8,0a2.8,2.8 0 1,0 5.6,0a2.8,2.8 0 1,0 -5.6,0" />
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M72,61m-1.3,0a1.3,1.3 0 1,0 2.6,0a1.3,1.3 0 1,0 -2.6,0" />
-    <!-- Tasti sinistro/destro del trackpad -->
-    <path
-        android:strokeColor="#66FFFFFF"
-        android:strokeWidth="0.4"
-        android:strokeLineCap="round"
-        android:pathData="M66,70.2 H78 M72,70.2 V74.6" />
 
-    <!-- Scintille -->
+    <!-- Punto di tocco -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M74,24.6 Q74.4,26.6 76.4,27 Q74.4,27.4 74,29.4 Q73.6,27.4 71.6,27 Q73.6,26.6 74,24.6 Z" />
-    <path
-        android:fillColor="#CCFFFFFF"
-        android:pathData="M31,68.4 Q31.25,69.65 32.5,69.9 Q31.25,70.15 31,71.4 Q30.75,70.15 29.5,69.9 Q30.75,69.65 31,68.4 Z" />
+        android:pathData="M70.2,62 a1.3,1.3 0 1,0 2.6,0 a1.3,1.3 0 1,0 -2.6,0" />
 </vector>
