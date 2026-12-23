@@ -98,12 +98,13 @@ fun KdeButton(modifier: Modifier = Modifier, height: androidx.compose.ui.unit.Dp
 fun KdeConnectDialog() {
     if (!KdeConnect.dialogOpen) return
     Dialog(onDismissRequest = KdeConnect::closeDialog) {
+        // Col vetro: la schermata dietro si sfoca (Android 12+) e il dialogo è un velo scuro.
+        DialogGlass()
         Column(
             Modifier
                 .fillMaxWidth()
                 .heightIn(max = 560.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(DialogBg)
+                .phoneDialogSurface(RoundedCornerShape(18.dp), DialogBg)
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -191,7 +192,7 @@ private fun IncomingPanel(pc: KdePc) {
 @Composable
 private fun CodeBox(code: String) {
     Box(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(RowBg).padding(12.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(phoneColor(RowBg)).padding(12.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(code, color = Color.White, fontSize = 24.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
@@ -204,7 +205,7 @@ private fun PcRow(pc: KdePc, onClick: (() -> Unit)?) {
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(RowBg)
+            .background(phoneColor(RowBg))
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,

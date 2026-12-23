@@ -309,10 +309,12 @@ fun TrackpadScreen(
             val landscape = maxWidth > maxHeight
 
             val header: @Composable () -> Unit = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                // Altezza fissa, uguale alla pagina senza monitor: collegando o scollegando non si sposta niente.
+                Row(Modifier.fillMaxWidth().height(HEADER_HEIGHT), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         "Collegato a: $displayName",
                         color = Color(0xFFB0B4BC),
+                        fontSize = 14.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
@@ -324,16 +326,9 @@ fun TrackpadScreen(
                         }
                     }
                     // Esci = disconnetti dal monitor/TV.
-                    androidx.compose.material3.IconButton(onClick = {
+                    ExitButton("Disconnetti") {
                         if (keyboardTarget != null) closeKeyboard()
                         onDisconnect()
-                    }) {
-                        Icon(
-                            painterResource(R.drawable.ic_exit),
-                            contentDescription = "Disconnetti",
-                            tint = Color(0xFFFF8A80),
-                            modifier = Modifier.size(22.dp),
-                        )
                     }
                 }
             }
@@ -716,6 +711,32 @@ internal fun LockedScreen(onUnlock: () -> Unit, onMedia: (MediaAction) -> Unit) 
     }
 }
 
+/**
+ * Altezza della riga in cima ("Collegato a…" / "Nessun dispositivo collegato" e tasto Esci), uguale
+ * in tutte le pagine: prima il tasto Esci (IconButton da 48 dp) la allungava e l'interfaccia sotto
+ * scendeva di qualche pixel quando compariva.
+ */
+internal val HEADER_HEIGHT = 40.dp
+
+/** Tasto Esci (scollega monitor o PC): compatto, alto come la riga in cima e come ⚙. */
+@Composable
+internal fun ExitButton(description: String, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(HEADER_HEIGHT)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painterResource(R.drawable.ic_exit),
+            contentDescription = description,
+            tint = Color(0xFFFF8A80),
+            modifier = Modifier.size(22.dp),
+        )
+    }
+}
+
 /** Slider "Scorri per sbloccare": sblocca solo arrivando quasi in fondo, altrimenti torna indietro. */
 @Composable
 private fun UnlockSlider(onUnlock: () -> Unit) {
@@ -725,8 +746,9 @@ private fun UnlockSlider(onUnlock: () -> Unit) {
             .fillMaxWidth()
             .height(56.dp)
             .clip(RoundedCornerShape(28.dp))
-            .background(Color(0xFF0E0F12))
-            .border(1.dp, Color(0xFF1C1E24), RoundedCornerShape(28.dp)),
+            // Col vetro: velo quasi invisibile e bordo chiaro sottile (il fondo resta nero pieno).
+            .background(phoneColor(Color(0xFF0E0F12), PhoneLockGlass))
+            .border(1.dp, phoneColor(Color(0xFF1C1E24), PhoneGlassEdge), RoundedCornerShape(28.dp)),
     ) {
         val thumb = 48.dp
         val maxPx = with(density) { (maxWidth - thumb - 8.dp).toPx() }.coerceAtLeast(1f)
@@ -743,7 +765,8 @@ private fun UnlockSlider(onUnlock: () -> Unit) {
                 .offset { IntOffset((4.dp.toPx() + offset).roundToInt(), 0) }
                 .size(thumb)
                 .clip(CircleShape)
-                .background(Color(0xFF24262D))
+                .background(phoneColor(Color(0xFF24262D), Color(0x1FFFFFFF)))
+                .then(phoneGlassBorder()?.let { Modifier.border(it, CircleShape) } ?: Modifier)
                 .pointerInput(maxPx) {
                     detectHorizontalDragGestures(
                         onDragEnd = { if (offset >= maxPx * 0.92f) onUnlock() else offset = 0f },
@@ -782,7 +805,9 @@ internal fun MediaKeysBar(onAction: (MediaAction) -> Unit, dim: Boolean) {
 @Composable
 private fun MediaKeysRow(onAction: (MediaAction) -> Unit, dim: Boolean) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val bg = if (dim) Color(0xFF0E0F12) else phoneColor(Color(0xFF1C1E24))
+    // Col vetro: superfici velate con bordo chiaro (più spente sulla schermata di blocco).
+    val bg = if (dim) Color(0xFF0E0F12) else Color(0xFF1C1E24)
+    val glassBg = if (dim) PhoneLockGlass else PhoneGlassFill
     val fg = if (dim) Color(0xFF6A6E78) else Color(0xFFD5D8DE)
     // Il volume comanda il player in corso: al posto di "Muto" si vede il suo volume.
     val media = it.brm4t.desktopmode.desktop.MediaHub.current()?.now
@@ -808,8 +833,7 @@ private fun MediaKeysRow(onAction: (MediaAction) -> Unit, dim: Boolean) {
                 Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(bg)
+                    .phoneSurface(RoundedCornerShape(12.dp), bg, glassBg)
                     .clickable { onAction(action) },
                 contentAlignment = Alignment.Center,
             ) {
@@ -821,8 +845,7 @@ private fun MediaKeysRow(onAction: (MediaAction) -> Unit, dim: Boolean) {
             Modifier
                 .weight(1f)
                 .fillMaxHeight()
-                .clip(RoundedCornerShape(12.dp))
-                .background(bg)
+                .phoneSurface(RoundedCornerShape(12.dp), bg, glassBg)
                 .clickable { it.brm4t.desktopmode.desktop.AudioOutput.showPicker(context) },
             contentAlignment = Alignment.Center,
         ) {

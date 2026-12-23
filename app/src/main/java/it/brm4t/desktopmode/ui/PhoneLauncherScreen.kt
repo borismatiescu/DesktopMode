@@ -232,27 +232,17 @@ private fun HomeTouchpad(
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val landscape = maxWidth > maxHeight
             val header: @Composable () -> Unit = {
-                if (kdePc != null) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            "Collegato a: ${kdePc.name} (KDE Connect)",
-                            color = Color(0xFFB0B4BC),
-                            fontSize = 14.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        androidx.compose.material3.IconButton(onClick = KdeConnect::disconnect) {
-                            androidx.compose.material3.Icon(
-                                androidx.compose.ui.res.painterResource(it.brm4t.desktopmode.R.drawable.ic_exit),
-                                contentDescription = "Scollega il PC",
-                                tint = Color(0xFFFF8A80),
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
-                    }
-                } else {
-                    Text("Nessun dispositivo collegato", color = Color(0xFFB0B4BC), fontSize = 14.sp)
+                // Altezza fissa (come col monitor collegato): il tasto Esci non sposta l'interfaccia.
+                Row(Modifier.fillMaxWidth().height(HEADER_HEIGHT), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (kdePc != null) "Collegato a: ${kdePc.name} (KDE Connect)" else "Nessun dispositivo collegato",
+                        color = Color(0xFFB0B4BC),
+                        fontSize = 14.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (kdePc != null) ExitButton("Scollega il PC", onClick = KdeConnect::disconnect)
                 }
             }
             // Una sola riga: Trasmetti, Simula (schermo simulato per provare il desktop senza TV),

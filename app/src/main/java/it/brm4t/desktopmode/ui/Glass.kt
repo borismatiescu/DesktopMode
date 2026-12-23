@@ -287,6 +287,9 @@ internal val PhoneGlassButton = Color(0x0CFFFFFF)
 /** Bordo chiaro sottile del vetro sul telefono. */
 internal val PhoneGlassEdge = Color(0x1CFFFFFF)
 
+/** Superfici sulla schermata di blocco (fondo nero pieno): velo ancora più leggero, resta quasi tutto spento. */
+internal val PhoneLockGlass = Color(0x0AFFFFFF)
+
 /** Blu della scelta attiva, velato. */
 internal val PhoneGlassAccent = Color(0x993D7BE0)
 

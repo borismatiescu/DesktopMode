@@ -622,11 +622,11 @@ internal fun KeyboardChooserDialog(
     onPickSystem: () -> Unit,
 ) {
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        DialogGlass()
         Column(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .background(Color(0xFF1B1D22))
+                .phoneDialogSurface(RoundedCornerShape(18.dp), Color(0xFF1B1D22))
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -660,7 +660,7 @@ private fun ChooserOption(title: String, detail: String, selected: Boolean, onCl
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) Color(0xFF26446E) else Color(0xFF24262D))
+            .background(if (selected) phoneColor(Color(0xFF26446E), PhoneGlassAccent) else phoneColor(Color(0xFF24262D)))
             .clickable(onClick = onClick)
             .padding(12.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),

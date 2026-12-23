@@ -109,7 +109,7 @@ internal fun MediaProgress(dim: Boolean) {
                     modifier = Modifier
                         .padding(start = 6.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(if (dim) Color(0xFF0E0F12) else phoneColor(Color(0xFF1C1E24)))
+                        .background(if (dim) phoneColor(Color(0xFF0E0F12), PhoneLockGlass) else phoneColor(Color(0xFF1C1E24)))
                         .clickable { KdeConnect.nextPcPlayer() }
                         .padding(horizontal = 10.dp, vertical = 2.dp),
                 )
@@ -124,7 +124,7 @@ internal fun MediaProgress(dim: Boolean) {
                         modifier = Modifier
                             .padding(start = 6.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(if (dim) Color(0xFF0E0F12) else phoneColor(Color(0xFF1C1E24)))
+                            .background(if (dim) phoneColor(Color(0xFF0E0F12), PhoneLockGlass) else phoneColor(Color(0xFF1C1E24)))
                             .clickable { act() }
                             .padding(horizontal = 10.dp, vertical = 2.dp),
                     )

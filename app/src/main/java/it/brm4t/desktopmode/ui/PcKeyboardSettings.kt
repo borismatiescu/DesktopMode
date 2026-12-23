@@ -89,8 +89,9 @@ internal fun PcKeyboardSettingsDialog(onDismiss: () -> Unit, onChooseKeyboard: (
         return
     }
     Dialog(onDismissRequest = onDismiss) {
+        DialogGlass()
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(DialogBg)
+            Modifier.fillMaxWidth().phoneDialogSurface(RoundedCornerShape(18.dp), DialogBg)
                 .verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -109,7 +110,7 @@ internal fun PcKeyboardSettingsDialog(onDismiss: () -> Unit, onChooseKeyboard: (
                     val on = WordSuggestions.lang == l
                     Box(
                         Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
-                            .background(if (on) Color(0xFF26446E) else RowBg)
+                            .background(if (on) phoneColor(Color(0xFF26446E), PhoneGlassAccent) else phoneColor(RowBg))
                             .clickable { WordSuggestions.chooseLang(l) }
                             .padding(vertical = 12.dp),
                         contentAlignment = Alignment.Center,
@@ -162,8 +163,9 @@ private fun LearnedWordsDialog(onDismiss: () -> Unit) {
         }
     }
     Dialog(onDismissRequest = onDismiss) {
+        DialogGlass()
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(DialogBg).padding(16.dp),
+            Modifier.fillMaxWidth().phoneDialogSurface(RoundedCornerShape(18.dp), DialogBg).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -184,7 +186,7 @@ private fun LearnedWordsDialog(onDismiss: () -> Unit) {
                     cursorBrush = SolidColor(Color(0xFF6EA8FE)),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { add() }),
-                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(RowBg)
+                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(phoneColor(RowBg))
                         .border(1.dp, Color(0xFF33363E), RoundedCornerShape(10.dp)).padding(12.dp),
                     decorationBox = { inner ->
                         Box {
@@ -211,7 +213,7 @@ private fun LearnedWordsDialog(onDismiss: () -> Unit) {
                 LazyColumn(Modifier.heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(list, key = { it.first.lowercase() }) { (w, count) ->
                         Row(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(RowBg)
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(phoneColor(RowBg))
                                 .padding(start = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -236,7 +238,7 @@ private fun LearnedWordsDialog(onDismiss: () -> Unit) {
 @Composable
 private fun SettingRow(title: String, detail: String, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(RowBg).clickable(onClick = onClick).padding(12.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(phoneColor(RowBg)).clickable(onClick = onClick).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -251,7 +253,7 @@ private fun SettingRow(title: String, detail: String, onClick: () -> Unit) {
 private fun ChoiceRow(title: String, detail: String, selected: Boolean, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-            .background(if (selected) Color(0xFF26446E) else RowBg)
+            .background(if (selected) phoneColor(Color(0xFF26446E), PhoneGlassAccent) else phoneColor(RowBg))
             .clickable(onClick = onClick).padding(12.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
