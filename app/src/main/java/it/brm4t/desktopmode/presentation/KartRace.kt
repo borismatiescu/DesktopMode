@@ -87,6 +87,8 @@ class Kart(var name: String, var bot: Boolean, val skill: Float, val lane: Float
     var driftDir = 0f
     var off = false
     var item = KartItem.NONE
+    /** Ritardo della camera rispetto al muso (radianti): si azzera da solo dopo l'uscita dalla derapata. */
+    var camLag = 0f
     /** Colpito da una palla: fermo finché non torna a 0. */
     var stun = 0f
     // Robot: distrazione in corso (lato verso cui esce) e prossimo errore; tempo con l'oggetto in mano.
@@ -381,12 +383,31 @@ class KartRace(
         // Derapata: parte tenendo premuto mentre si sterza; il lato resta quello d'inizio finché si tiene
         // premuto (o si rallenta troppo). Mollando arriva il turbo del livello raggiunto.
         if (k.drifting) {
-            if (!inp.drift || s < maxSpeed * 0.3f) releaseDrift(k) else k.driftT += dt
+            if (!inp.drift || s < maxSpeed * 0.3f) {
+                // Uscita: in derapata il muso punta verso l'interno mentre si scivola fuori, e mollando si
+                // partiva dove guardava il muso (il turbo "sapeva" della direzione di prima). Ora il kart si
+                // allinea a dove sta andando davvero più un poco verso lo sterzo, senza perdere velocità;
+                // sterzando verso l'interno resta col muso dov'è (non torna verso l'esterno), in proporzione.
+                if (s > 0f) {
+                    var turn = atan2(lat, s) + k.steer * DRIFT_EXIT_ANGLE
+                    val inward = (k.steer * k.driftDir).coerceIn(0f, 1f)
+                    if (turn * k.driftDir < 0f) turn *= 1f - inward
+                    k.a += turn
+                    k.camLag -= turn
+                    s = hypot(s, lat)
+                    lat = 0f
+                }
+                releaseDrift(k)
+            } else {
+                k.driftT += dt
+            }
         } else if (inp.drift && abs(k.steer) > 0.3f && s > maxSpeed * 0.4f) {
             k.drifting = true
             k.driftDir = sign(k.steer)
             k.driftT = 0f
         }
+        // La camera raggiunge il muso in un attimo (niente scatto della visuale all'uscita dalla derapata).
+        k.camLag *= exp(-dt * 12f)
         // In derapata lo sterzo dice solo quanto si curva: verso l'interno stretto, al contrario largo
         // (ma sempre dalla parte della derapata, scivolando). In retromarcia lo sterzo si inverte (s negativa).
         val turn = if (k.drifting) {
@@ -512,7 +533,10 @@ class KartRace(
          * DRIFT_MIN (negativo = un poco dall'altra parte), neutro DRIFT_MID, verso l'interno 1.
          */
         const val DRIFT_MIN = -0.1f
-        const val DRIFT_MID = 0.4f
+        // 0,1 e non 0,4 (scelto dall'utente): senza sterzo la derapata quasi non gira, si curva sterzando.
+        const val DRIFT_MID = 0.1f
+        /** All'uscita dalla derapata il muso va dove si sta andando davvero, più fino a ~15° verso lo sterzo. */
+        const val DRIFT_EXIT_ANGLE = 0.26f
         /** Spinta dei turbo delle frecce e dell'oggetto. */
         const val BOOST_MUL = 1.3f
 

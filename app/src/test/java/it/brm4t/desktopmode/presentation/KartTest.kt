@@ -220,6 +220,47 @@ class KartTest {
     }
 
     @Test
+    fun usciteDallaDerapata_ilMusoVaDoveSiSterza() {
+        // Stessa derapata a destra, mollata con tre sterzi diversi: il kart parte allineato alla direzione
+        // in cui scivolava, corretta verso lo sterzo (sinistra < dritto < destra), senza perdere velocità.
+        fun exit(steer: Float): Pair<Float, Float> {
+            val race = KartRace(anello(), 600f, 0.55f, 3, listOf("Tu"), humans = 1, seed = 1)
+            val k = race.karts[0]
+            repeat(((KartRace.COUNTDOWN + 0.1f) / KartRace.STEP).toInt()) { race.step(KartRace.STEP) }
+            val t = race.track
+            k.x = t.x[0]
+            k.y = t.y[0]
+            k.idx = 0
+            k.prevIdx = 0
+            k.a = kotlin.math.atan2(t.ty[0], t.tx[0])
+            k.vx = t.tx[0] * 450f
+            k.vy = t.ty[0] * 450f
+            val inp = race.inputs[0]
+            inp.steer = 1f
+            inp.drift = true
+            repeat((0.6f / KartRace.STEP).toInt()) { race.step(KartRace.STEP) }
+            assertTrue(k.drifting)
+            // Lo sterzo si sposta mentre si tiene ancora premuto (come farebbe una persona).
+            inp.steer = steer
+            // (lo sterzo applicato segue il comando con un piccolo ritardo: si aspetta che arrivi)
+            repeat((0.4f / KartRace.STEP).toInt()) { race.step(KartRace.STEP) }
+            assertTrue("ancora in derapata", k.drifting)
+            val travel = kotlin.math.atan2(k.vy, k.vx)
+            val speed = hypot(k.vx, k.vy)
+            inp.drift = false
+            race.step(KartRace.STEP)
+            assertTrue(!k.drifting)
+            assertEquals("velocità conservata", speed, hypot(k.vx, k.vy), speed * 0.03f)
+            return (k.a - travel) to kotlin.math.atan2(k.vy, k.vx)
+        }
+        val left = exit(-1f).first
+        val straight = exit(0f).first
+        val right = exit(1f).first
+        assertEquals("senza sterzo si parte lungo la scivolata", 0f, straight, 0.05f)
+        assertTrue("sinistra ($left) < dritto ($straight) < destra ($right)", left < straight - 0.1f && right >= straight)
+    }
+
+    @Test
     fun all_indietro_sul_traguardo_si_perde_il_giro() {
         val t = anello()
         val race = KartRace(t, 600f, 1f, 3, listOf("Tu"), humans = 1)

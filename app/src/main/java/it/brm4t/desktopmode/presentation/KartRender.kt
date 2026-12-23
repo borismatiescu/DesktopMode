@@ -187,7 +187,8 @@ internal class KartCam {
         hor = vh * 0.36f
         // Il kart sta all'80% dell'altezza qualunque sia la forma del riquadro.
         h = (vh * 0.8f - hor) * DIST / f
-        a = if (top) k.a else k.a - k.steer * 0.06f // la camera segue lo sterzo con un filo di ritardo
+        // La camera segue lo sterzo con un filo di ritardo (e il muso con [Kart.camLag] dopo una derapata).
+        a = if (top) k.a else k.a + k.camLag - k.steer * 0.06f
         x = k.x - cos(a) * DIST
         y = k.y - sin(a) * DIST
         zoom = vh / 620f
