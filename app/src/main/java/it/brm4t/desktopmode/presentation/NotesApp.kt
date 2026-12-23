@@ -106,7 +106,7 @@ fun NotesApp(window: InternalWindow, controller: PresentationController) {
 
     Column(Modifier.fillMaxSize().background(Color(0xFFFDFDFB))) {
         Row(
-            Modifier.fillMaxWidth().height(36.dp).background(Color(0xFF2A2D35)).padding(horizontal = 8.dp),
+            Modifier.fillMaxWidth().height(40.dp).background(it.brm4t.desktopmode.ui.theme.Fdc.Bg).padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             BarButton("Salva", enabled = state.dirty && !state.readOnly, onClick = ::save)

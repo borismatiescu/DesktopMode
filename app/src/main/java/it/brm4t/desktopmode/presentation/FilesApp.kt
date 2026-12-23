@@ -31,7 +31,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import it.brm4t.desktopmode.ui.FdcIcons
+import it.brm4t.desktopmode.ui.hoverSurface
+import it.brm4t.desktopmode.ui.theme.Fdc
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -109,7 +113,7 @@ class FilesState {
     }
 }
 
-private val Muted = Color(0xFF8A8F99)
+private val Muted: Color get() = Fdc.Text3
 
 @Composable
 fun FilesApp(window: InternalWindow, controller: PresentationController) {
@@ -145,44 +149,26 @@ fun FilesApp(window: InternalWindow, controller: PresentationController) {
         }
     }
 
-    Column(Modifier.fillMaxSize().background(Color(0xFF1B1D22))) {
+    Column(Modifier.fillMaxSize().background(Fdc.Bg)) {
         if (!hasAccess) {
-            Column(
-                Modifier.fillMaxSize().padding(32.dp),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally,
+            EmptyState(
+                FdcIcons.Lock,
+                "Serve il permesso \"Accesso a tutti i file\"",
+                "Si concede dalle impostazioni, che si aprono sul telefono.",
             ) {
-                Text(
-                    "Per vedere i file serve il permesso \"Accesso a tutti i file\".",
-                    color = Color.White,
-                    fontSize = 14.sp,
-                    textAlign = TextAlign.Center,
-                )
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    "Concedi accesso (si apre sul telefono)",
-                    color = Color(0xFF6EA8FE),
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { requestFilesAccess(context) }
-                        .padding(8.dp),
-                )
+                ToolButton(null, "Concedi accesso", primary = true) { requestFilesAccess(context) }
             }
             return@Column
         }
 
-        // Barra: su di un livello + percorso.
-        Row(
-            Modifier.fillMaxWidth().height(40.dp).background(Color(0xFF2A2D35)).padding(horizontal = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            ToolButton("↑", enabled = state.canGoUp()) { state.goUp() }
+        // Barra: su di un livello, percorso, ordinamento, Espelli.
+        AppToolbar {
+            ToolButton(FdcIcons.Up, enabled = state.canGoUp(), description = "Su di un livello") { state.goUp() }
             Spacer(Modifier.width(6.dp))
             Text(
                 state.dir.absolutePath.removePrefix(state.volumeRoot.absolutePath).ifBlank { "/" }
                     .let { (currentDrive?.label ?: "Memoria") + it },
-                color = Color(0xFFE6E8EC),
+                color = Fdc.Text2,
                 fontSize = 12.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -191,24 +177,19 @@ fun FilesApp(window: InternalWindow, controller: PresentationController) {
             // Ordinamento (si ricorda): ricliccando quello attivo si inverte.
             listOf("name" to "Nome", "date" to "Data", "size" to "Dimensione").forEach { (key, label) ->
                 val active = DesktopSession.filesSort == key
-                Text(
+                Spacer(Modifier.width(4.dp))
+                AppChip(
                     label + if (active) (if (DesktopSession.filesSortDesc) " ↓" else " ↑") else "",
-                    color = if (active) Color.White else Color(0xFFB0B4BC),
-                    fontSize = 11.sp,
-                    modifier = Modifier
-                        .padding(start = 4.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (active) Color(0xFF3D7BE0) else Color(0xFF353943))
-                        .clickable {
-                            // Data e dimensione partono dai più recenti/grandi, il nome dalla A.
-                            val desc = if (active) !DesktopSession.filesSortDesc else key != "name"
-                            DesktopSession.chooseFilesSort(key, desc)
-                        }
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                )
+                    selected = active,
+                ) {
+                    // Data e dimensione partono dai più recenti/grandi, il nome dalla A.
+                    val desc = if (active) !DesktopSession.filesSortDesc else key != "name"
+                    DesktopSession.chooseFilesSort(key, desc)
+                }
             }
             currentDrive?.let { drive ->
-                ToolButton("⏏ Espelli", enabled = true) {
+                Spacer(Modifier.width(4.dp))
+                ToolButton(FdcIcons.Eject, "Espelli") {
                     scope.launch {
                         usbMessage = UsbDrives.eject(context, drive)
                     }
@@ -233,44 +214,24 @@ fun FilesApp(window: InternalWindow, controller: PresentationController) {
                 "Musica" to File(state.root, Environment.DIRECTORY_MUSIC),
             )
             places.forEach { (label, dir) ->
-                val selected = state.dir == dir
-                Text(
-                    label,
-                    color = if (selected) Color.White else Color(0xFFB0B4BC),
-                    fontSize = 11.sp,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (selected) Color(0xFF3D7BE0) else Color(0xFF2A2D35))
-                        .clickable {
-                            if (dir.isDirectory) {
-                                state.volumeRoot = state.root
-                                state.dir = dir
-                            }
-                        }
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                )
+                AppChip(label, selected = state.dir == dir) {
+                    if (dir.isDirectory) {
+                        state.volumeRoot = state.root
+                        state.dir = dir
+                    }
+                }
             }
             // Chiavette e dischi USB collegati.
             drives.forEach { drive ->
-                val selected = currentDrive == drive
-                Text(
-                    "🔌 " + drive.label,
-                    color = Color.White,
-                    fontSize = 11.sp,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (selected) Color(0xFFE08A3D) else Color(0xFF5A4630))
-                        .clickable {
-                            usbMessage = null
-                            state.volumeRoot = drive.dir
-                            state.dir = drive.dir
-                        }
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                )
+                AppChip(drive.label, selected = currentDrive == drive, icon = FdcIcons.Usb) {
+                    usbMessage = null
+                    state.volumeRoot = drive.dir
+                    state.dir = drive.dir
+                }
             }
         }
         usbMessage?.let {
-            Text(it, color = Color(0xFFE6E8EC), fontSize = 11.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp))
+            Text(it, color = Fdc.Text, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp))
         }
 
         val sortKey = DesktopSession.filesSort
@@ -311,8 +272,14 @@ fun FilesApp(window: InternalWindow, controller: PresentationController) {
         ) {
             when {
                 list == null -> Text("Caricamento…", color = Muted, modifier = Modifier.padding(16.dp))
-                list.isEmpty() -> Text("Cartella vuota", color = Muted, modifier = Modifier.padding(16.dp))
-                else -> LazyColumn(Modifier.fillMaxSize()) {
+                list.isEmpty() -> EmptyState(
+                    if (currentDrive != null) FdcIcons.Usb else FdcIcons.Folder,
+                    if (currentDrive != null && state.dir == state.volumeRoot) "La chiavetta è vuota" else "Cartella vuota",
+                    "Qui si vedranno i file salvati in questa cartella.",
+                ) {
+                    if (state.canGoUp()) ToolButton(FdcIcons.Up, "Su di un livello") { state.goUp() }
+                }
+                else -> LazyColumn(Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 2.dp)) {
                     items(list, key = { it.absolutePath }) { f ->
                         FileRow(
                             f,
@@ -327,15 +294,15 @@ fun FilesApp(window: InternalWindow, controller: PresentationController) {
                 anchor = menu?.second,
                 actions = menu?.first?.let { f ->
                     buildList {
-                        add(it.brm4t.desktopmode.ui.MenuAction("Apri") {
+                        add(it.brm4t.desktopmode.ui.MenuAction("Apri", FdcIcons.Forward) {
                             if (f.isDirectory) state.dir = f else controller.openFile(f)
                         })
                         if (FileKind.of(f) == FileKind.ZIP && !f.isDirectory) {
-                            add(it.brm4t.desktopmode.ui.MenuAction("Estrai qui") {
+                            add(it.brm4t.desktopmode.ui.MenuAction("Estrai qui", FdcIcons.Download, separatorBefore = true) {
                                 runZip("Estrazione di ${f.name}…") { Zips.extractWithMessage(f).second }
                             })
                         }
-                        add(it.brm4t.desktopmode.ui.MenuAction("Comprimi in .zip") {
+                        add(it.brm4t.desktopmode.ui.MenuAction("Comprimi in .zip", FdcIcons.Zip, separatorBefore = FileKind.of(f) != FileKind.ZIP || f.isDirectory) {
                             runZip("Compressione di ${f.name}…") { Zips.compressWithMessage(f) }
                         })
                     }
@@ -350,34 +317,27 @@ fun FilesApp(window: InternalWindow, controller: PresentationController) {
 @Composable
 private fun FileRow(file: File, onLongClick: (androidx.compose.ui.geometry.Offset) -> Unit, onClick: () -> Unit) {
     var origin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Row(
         Modifier
             .fillMaxWidth()
             .onGloballyPositioned { origin = it.positionInRoot() }
+            // Velo al passaggio del mouse, righe arrotondate come negli elenchi dei PC.
+            .hoverSurface(source)
             .combinedClickable(
+                interactionSource = source,
+                indication = null,
                 onClick = onClick,
                 onLongClick = { onLongClick(origin + androidx.compose.ui.geometry.Offset(160f, 36f)) },
             )
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 8.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val icon = when {
-            file.isDirectory -> "📁"
-            else -> when (FileKind.of(file)) {
-                FileKind.IMAGE -> "🖼"
-                FileKind.MEDIA -> "🎬"
-                FileKind.TEXT -> "📝"
-                FileKind.APK -> "📦"
-                FileKind.HTML -> "🌐"
-                FileKind.PDF -> "📕"
-                FileKind.ZIP -> "🗜"
-                FileKind.OTHER -> "📄"
-            }
-        }
-        Text(icon, fontSize = 18.sp, modifier = Modifier.width(30.dp))
+        Icon(fileIcon(file), contentDescription = null, tint = fileIconTint(file), modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(12.dp))
         Text(
             file.name,
-            color = Color(0xFFE6E8EC),
+            color = Fdc.Text,
             fontSize = 13.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -396,18 +356,6 @@ private fun FileRow(file: File, onLongClick: (androidx.compose.ui.geometry.Offse
     }
 }
 
-@Composable
-fun ToolButton(label: String, enabled: Boolean = true, onClick: () -> Unit) {
-    Box(
-        Modifier
-            .size(32.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(label, color = if (enabled) Color(0xFFD5D8DE) else Color(0xFF55595F), fontSize = 15.sp)
-    }
-}
 
 internal fun formatFileSize(bytes: Long): String = when {
     bytes < 1024 -> "$bytes B"

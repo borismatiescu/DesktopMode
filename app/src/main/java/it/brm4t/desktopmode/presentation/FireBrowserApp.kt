@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import it.brm4t.desktopmode.desktop.DesktopSession
 import it.brm4t.desktopmode.ui.formatEditableText
+import it.brm4t.desktopmode.ui.hoverClickable
 import androidx.compose.foundation.lazy.LazyColumn
 import kotlinx.coroutines.delay
 import org.mozilla.geckoview.GeckoView
@@ -968,10 +969,29 @@ internal fun FireButton(
     tint: Color = Color(0xFFD5D8DE),
     onClick: () -> Unit,
 ) {
+    // I simboli diventano icone vettoriali (stesso stile del resto del desktop); velo al passaggio del mouse.
+    val icon = when (label) {
+        "◀" -> it.brm4t.desktopmode.ui.FdcIcons.ArrowLeft
+        "▶" -> it.brm4t.desktopmode.ui.FdcIcons.ArrowRight
+        "⟳" -> it.brm4t.desktopmode.ui.FdcIcons.Reload
+        "✕" -> it.brm4t.desktopmode.ui.FdcIcons.Close
+        "⬇" -> it.brm4t.desktopmode.ui.FdcIcons.Download
+        "⚙" -> it.brm4t.desktopmode.ui.FdcIcons.More
+        "−" -> it.brm4t.desktopmode.ui.FdcIcons.Minimize
+        "+" -> it.brm4t.desktopmode.ui.FdcIcons.Plus
+        "▲" -> it.brm4t.desktopmode.ui.FdcIcons.ChevronUp
+        "▼" -> it.brm4t.desktopmode.ui.FdcIcons.ChevronDown
+        else -> null
+    }
+    val color = if (enabled) tint else Color(0xFF55595F)
     Box(
-        Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).clickable(enabled = enabled, onClick = onClick),
+        Modifier.size(32.dp).hoverClickable(shape = RoundedCornerShape(6.dp), enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, color = if (enabled) tint else Color(0xFF55595F), fontSize = 14.sp)
+        if (icon != null) {
+            androidx.compose.material3.Icon(icon, contentDescription = label, tint = color, modifier = Modifier.size(17.dp))
+        } else {
+            Text(label, color = color, fontSize = 14.sp)
+        }
     }
 }

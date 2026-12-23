@@ -10,6 +10,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import it.brm4t.desktopmode.ui.hoverClickable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -187,7 +190,7 @@ private class TerminalTextTarget(
     }
 }
 
-private val TermBg = Color(0xFF0D0F12)
+private val TermBg = Color(0xFF0F1014)
 private val TermText = Color(0xFFD7DAE0)
 
 @Composable
@@ -204,16 +207,13 @@ fun TerminalApp(window: InternalWindow, controller: PresentationController) {
 
     Column(Modifier.fillMaxSize().background(TermBg)) {
         // Barra: cronologia, pulisci e qualche comando pronto.
-        Row(
-            Modifier.fillMaxWidth().height(36.dp).background(Color(0xFF1E2127))
-                .horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            TermButton("Scrivi") { keyboard() }
-            TermButton("↑ Prec.") { state.historyStep(back = true) }
-            TermButton("↓ Succ.") { state.historyStep(back = false) }
-            TermButton("Pulisci") { state.lines.clear() }
+        // Barra comune delle app (stessa altezza e pulsanti); il terminale resta più scuro.
+        AppToolbar(Modifier.background(it.brm4t.desktopmode.ui.theme.Fdc.Bg).horizontalScroll(rememberScrollState())) {
+            ToolButton(it.brm4t.desktopmode.ui.FdcIcons.Keyboard, "Scrivi") { keyboard() }
+            ToolButton(it.brm4t.desktopmode.ui.FdcIcons.ChevronUp, "Prec.") { state.historyStep(back = true) }
+            ToolButton(it.brm4t.desktopmode.ui.FdcIcons.ChevronDown, "Succ.") { state.historyStep(back = false) }
+            ToolButton(it.brm4t.desktopmode.ui.FdcIcons.Trash, "Pulisci") { state.lines.clear() }
+            Spacer(Modifier.width(8.dp))
             listOf(
                 "ls -la",
                 "pm list packages -3",
@@ -269,17 +269,17 @@ fun TerminalApp(window: InternalWindow, controller: PresentationController) {
     }
 }
 
+/** Comando pronto: in monospace come nel terminale, su un velo (si distingue dai pulsanti). */
 @Composable
 private fun TermButton(label: String, onClick: () -> Unit) {
     Text(
         label,
-        color = Color.White,
+        color = it.brm4t.desktopmode.ui.theme.Fdc.Text,
         fontSize = 12.sp,
         fontFamily = FontFamily.Monospace,
         modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(Color(0xFF30343C))
-            .clickable(onClick = onClick)
+            .padding(horizontal = 2.dp)
+            .hoverClickable(rest = it.brm4t.desktopmode.ui.theme.Fdc.Raised, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 5.dp),
     )
 }

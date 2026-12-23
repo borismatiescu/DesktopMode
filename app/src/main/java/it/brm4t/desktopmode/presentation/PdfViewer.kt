@@ -185,7 +185,8 @@ fun PdfViewerApp(window: InternalWindow) {
         }
     }
 
-    Column(Modifier.fillMaxSize().background(Color(0xFF3A3D44))) {
+    // Fondo un filo più chiaro di quello delle altre app: le pagine bianche si staccano meglio.
+    Column(Modifier.fillMaxSize().background(Color(0xFF24262C))) {
         PdfToolbar(state)
         val d = doc
         when {
@@ -202,44 +203,22 @@ fun PdfViewerApp(window: InternalWindow) {
 
 @Composable
 private fun PdfToolbar(state: PdfState) {
-    Row(
-        Modifier.fillMaxWidth().height(40.dp).background(Color(0xFF2A2D35)).padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        PdfButton("‹", enabled = state.page > 0) { state.goTo(state.page - 1) }
+    AppToolbar(Modifier.background(it.brm4t.desktopmode.ui.theme.Fdc.Bg)) {
+        ToolButton(it.brm4t.desktopmode.ui.FdcIcons.Back, enabled = state.page > 0, description = "Pagina precedente") { state.goTo(state.page - 1) }
         Text(
             if (state.pageCount > 0) "Pagina ${state.page + 1} di ${state.pageCount}" else "",
-            color = Color(0xFFE6E8EC),
+            color = it.brm4t.desktopmode.ui.theme.Fdc.Text2,
             fontSize = 12.sp,
+            modifier = Modifier.padding(horizontal = 6.dp),
         )
-        PdfButton("›", enabled = state.page < state.pageCount - 1) { state.goTo(state.page + 1) }
+        ToolButton(it.brm4t.desktopmode.ui.FdcIcons.Forward, enabled = state.page < state.pageCount - 1, description = "Pagina successiva") {
+            state.goTo(state.page + 1)
+        }
         Spacer(Modifier.weight(1f))
-        PdfButton("−") { state.zoomStep(-1) }
-        Text(
-            "${(state.zoom * 100).roundToInt()}%",
-            color = Color(0xFFE6E8EC),
-            fontSize = 12.sp,
-            modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .clickable { state.zoomStep(0) }
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-        )
-        PdfButton("+") { state.zoomStep(1) }
-    }
-}
-
-@Composable
-private fun PdfButton(label: String, enabled: Boolean = true, onClick: () -> Unit) {
-    Box(
-        Modifier
-            .size(32.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(Color(0xFF353943))
-            .clickable(enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(label, color = if (enabled) Color.White else Color(0xFF55595F), fontSize = 15.sp)
+        ToolButton(it.brm4t.desktopmode.ui.FdcIcons.Minimize, description = "Rimpicciolisci") { state.zoomStep(-1) }
+        // Clic sulla percentuale = torna al 100%.
+        ToolButton(null, "${(state.zoom * 100).roundToInt()}%", description = "Dimensione normale") { state.zoomStep(0) }
+        ToolButton(it.brm4t.desktopmode.ui.FdcIcons.Plus, description = "Ingrandisci") { state.zoomStep(1) }
     }
 }
 

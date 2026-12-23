@@ -45,7 +45,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private val Muted = Color(0xFFB0B4BC)
-private val Card = Color(0xFF1F2228)
+private val Card = it.brm4t.desktopmode.ui.theme.Fdc.Surface
 
 /**
  * App "Attività" (punto 6 del piano Shizuku): memoria, finestre della plancia e,
@@ -80,7 +80,7 @@ fun TasksApp(window: InternalWindow, controller: PresentationController) {
     }
 
     Column(
-        Modifier.fillMaxSize().background(Color(0xFF17191E)).verticalScroll(rememberScrollState()).padding(20.dp),
+        Modifier.fillMaxSize().background(it.brm4t.desktopmode.ui.theme.Fdc.Bg).verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         // Memoria del telefono.

@@ -42,7 +42,7 @@ import it.brm4t.desktopmode.shizuku.openOnPhone
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private val Card = Color(0xFF1F2228)
+private val Card = it.brm4t.desktopmode.ui.theme.Fdc.Surface
 private val Muted = Color(0xFFB0B4BC)
 private val Good = Color(0xFF69F0AE)
 private val Warn = Color(0xFFFFB74D)

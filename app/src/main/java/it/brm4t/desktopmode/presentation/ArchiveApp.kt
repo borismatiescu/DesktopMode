@@ -12,6 +12,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import it.brm4t.desktopmode.ui.hoverClickable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -202,7 +205,7 @@ class ArchiveState(val file: File) {
     }
 }
 
-private val ArchiveMuted = Color(0xFF8A8F99)
+private val ArchiveMuted: Color get() = it.brm4t.desktopmode.ui.theme.Fdc.Text3
 
 @Composable
 fun ArchiveApp(window: InternalWindow, controller: PresentationController) {
@@ -220,22 +223,19 @@ fun ArchiveApp(window: InternalWindow, controller: PresentationController) {
         }
     }
 
-    Column(Modifier.fillMaxSize().background(Color(0xFF1B1D22))) {
-        Row(
-            Modifier.fillMaxWidth().height(40.dp).background(Color(0xFF2A2D35)).padding(horizontal = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            ToolButton("↑", enabled = state.folder.isNotEmpty()) { state.goUp() }
+    Column(Modifier.fillMaxSize().background(it.brm4t.desktopmode.ui.theme.Fdc.Bg)) {
+        AppToolbar {
+            ToolButton(it.brm4t.desktopmode.ui.FdcIcons.Up, enabled = state.folder.isNotEmpty(), description = "Su di un livello") { state.goUp() }
+            Spacer(Modifier.width(6.dp))
             Text(
                 state.file.name + if (state.folder.isEmpty()) "" else " › " + state.folder.replace("/", " › "),
-                color = Color(0xFFE6E8EC),
+                color = it.brm4t.desktopmode.ui.theme.Fdc.Text2,
                 fontSize = 12.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            ArchiveAction("Estrai tutto", enabled = !state.busy && state.entries != null) {
+            ToolButton(it.brm4t.desktopmode.ui.FdcIcons.Download, "Estrai tutto", enabled = !state.busy && state.entries != null, primary = true) {
                 state.busy = true
                 state.message = "Estrazione…"
                 scope.launch {
@@ -261,9 +261,9 @@ fun ArchiveApp(window: InternalWindow, controller: PresentationController) {
                     e.path.startsWith(prefix) && e.path.length > prefix.length && '/' !in e.path.substring(prefix.length)
                 }.sortedWith(compareBy<ArchiveEntry> { !it.isDirectory }.thenBy { it.name.lowercase() })
                 if (here.isEmpty()) {
-                    Text("Cartella vuota", color = ArchiveMuted, modifier = Modifier.padding(16.dp))
+                    EmptyState(it.brm4t.desktopmode.ui.FdcIcons.Zip, "Cartella vuota", "In questa cartella dell'archivio non ci sono file.")
                 } else {
-                    LazyColumn(Modifier.fillMaxSize()) {
+                    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 2.dp)) {
                         items(here, key = { it.path }) { e ->
                             ArchiveRow(e) {
                                 if (e.isDirectory) {
@@ -304,14 +304,20 @@ private fun ArchiveRow(e: ArchiveEntry, onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .hoverClickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(if (e.isDirectory) "📁" else "📄", fontSize = 18.sp, modifier = Modifier.width(30.dp))
+        androidx.compose.material3.Icon(
+            if (e.isDirectory) it.brm4t.desktopmode.ui.FdcIcons.Folder else it.brm4t.desktopmode.ui.FdcIcons.File,
+            contentDescription = null,
+            tint = if (e.isDirectory) Color(0xFFF2B84B) else it.brm4t.desktopmode.ui.theme.Fdc.Text2,
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(Modifier.width(12.dp))
         Text(
             e.name,
-            color = Color(0xFFE6E8EC),
+            color = it.brm4t.desktopmode.ui.theme.Fdc.Text,
             fontSize = 13.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -323,15 +329,3 @@ private fun ArchiveRow(e: ArchiveEntry, onClick: () -> Unit) {
     }
 }
 
-@Composable
-private fun ArchiveAction(label: String, enabled: Boolean, onClick: () -> Unit) {
-    Box(
-        Modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (enabled) it.brm4t.desktopmode.ui.theme.Fdc.accentFill else Color(0xFF353943))
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 5.dp),
-    ) {
-        Text(label, color = if (enabled) Color.White else Color(0xFF8A8F99), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-    }
-}

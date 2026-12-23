@@ -65,7 +65,7 @@ fun ScreensApp(window: InternalWindow, controller: PresentationController) {
     Column(
         Modifier
             .fillMaxSize()
-            .background(Color(0xFF17191E))
+            .background(it.brm4t.desktopmode.ui.theme.Fdc.Bg)
             .verticalScroll(rememberScrollState())
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -213,7 +213,7 @@ private fun MonitorSettings(screen: DesktopScreen, number: Int, showNumber: Bool
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xFF1F2228))
+            .background(it.brm4t.desktopmode.ui.theme.Fdc.Surface)
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -264,7 +264,7 @@ private fun PointerSettings() {
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xFF1F2228))
+            .background(it.brm4t.desktopmode.ui.theme.Fdc.Surface)
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {

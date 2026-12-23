@@ -508,7 +508,9 @@ private fun FileContent(dialog: FileDialog) {
         return
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        ToolButton("↑", enabled = dialog.dir != dialog.root) { dialog.dir.parentFile?.let { dialog.dir = it } }
+        ToolButton(it.brm4t.desktopmode.ui.FdcIcons.Up, enabled = dialog.dir != dialog.root, description = "Su di un livello") {
+            dialog.dir.parentFile?.let { dialog.dir = it }
+        }
         Text(
             "Memoria" + dialog.dir.absolutePath.removePrefix(dialog.root.absolutePath),
             color = Color(0xFFE6E8EC),
