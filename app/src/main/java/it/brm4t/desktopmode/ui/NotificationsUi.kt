@@ -129,8 +129,7 @@ fun NotificationPanel(
         modifier
             .width(380.dp)
             .heightIn(max = 640.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(PanelBg)
+            .glassPanel(RoundedCornerShape(20.dp), PanelBg, elevation = 24.dp)
             // Assorbe i click sul pannello (non devono chiuderlo).
             .clickable(remember { MutableInteractionSource() }, indication = null, onClick = {})
             .padding(14.dp),
@@ -206,7 +205,7 @@ private fun NowPlayingCard(np: NowPlaying, control: NotificationControl?) {
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(CardBg)
+            .background(glassColor(CardBg))
             .padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -239,9 +238,17 @@ fun NotificationPopupCard(
     Box(
         modifier
             .width(360.dp)
-            .shadow(16.dp, RoundedCornerShape(12.dp))
-            .clip(RoundedCornerShape(12.dp))
-            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(12.dp)),
+            .then(
+                // Col vetro il popup è un pannello di vetro (la scheda dentro diventa un velo).
+                if (LocalGlass.current != null) {
+                    Modifier.glassPanel(RoundedCornerShape(12.dp), CardBg)
+                } else {
+                    Modifier
+                        .shadow(16.dp, RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(12.dp))
+                        .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
+                },
+            ),
     ) {
         NotificationCard(n, app, onOpen, onDismiss = onClose, reply = reply, showClose = true)
     }
@@ -260,7 +267,7 @@ private fun NotificationCard(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(CardBg),
+            .background(glassColor(CardBg)),
     ) {
     Row(
         Modifier
@@ -317,7 +324,7 @@ private fun NotificationCard(
                     .fillMaxWidth()
                     .padding(horizontal = 10.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFF1B1D24))
+                    .background(glassColor(Color(0xFF1B1D24), Color(0x40000000)))
                     .clickable { reply.onEdit() }
                     .padding(horizontal = 10.dp, vertical = 8.dp),
             )

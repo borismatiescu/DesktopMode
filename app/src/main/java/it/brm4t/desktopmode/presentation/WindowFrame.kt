@@ -1,5 +1,7 @@
 package it.brm4t.desktopmode.presentation
 
+import it.brm4t.desktopmode.ui.micaBackground
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -43,6 +45,8 @@ import kotlin.math.roundToInt
 private val FrameColor = Color(0xFF202228)
 private val TitleColor = Color(0xFF2A2D35)
 private val TitleActive = Color(0xFF33373F)
+private val MicaActive = Color(0xA616181E)
+private val MicaInactive = Color(0xD616181E)
 private const val MIN_W = 360f
 private const val MIN_H = 240f
 
@@ -139,7 +143,11 @@ private fun TitleBar(
         Modifier
             .fillMaxWidth()
             .height(34.dp)
-            .background(if (isActive) TitleActive else TitleColor)
+            // Mica col vetro acceso: lo sfondo del desktop sfocato sotto un velo (più coprente se inattiva).
+            .micaBackground(
+                fallback = if (isActive) TitleActive else TitleColor,
+                veil = if (isActive) MicaActive else MicaInactive,
+            )
             .pointerInput(window.id) {
                 detectTapGestures(onDoubleTap = { controller.toggleMaximize(window) })
             }

@@ -263,8 +263,7 @@ fun DesktopShell(
                             }
                         }
                     }
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(DrawerColor)
+                    .glassPanel(RoundedCornerShape(12.dp), DrawerColor)
                     .padding(8.dp),
             ) {
                 windowPreview(preview.first, closePreview)
@@ -458,8 +457,7 @@ private fun AppDrawer(
         modifier
             .width(600.dp)
             .heightIn(max = 640.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(DrawerColor)
+            .glassPanel(RoundedCornerShape(20.dp), DrawerColor, elevation = 24.dp)
             // Assorbe i click sul pannello (non devono chiudere il menu).
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -472,7 +470,7 @@ private fun AppDrawer(
             Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
-                .background(FieldColor)
+                .background(glassColor(FieldColor))
                 .clickable(onClick = onSearchClick)
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,

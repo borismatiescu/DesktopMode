@@ -1,5 +1,9 @@
 package it.brm4t.desktopmode.presentation
 
+import it.brm4t.desktopmode.ui.LocalGlass
+import it.brm4t.desktopmode.ui.glassColor
+import it.brm4t.desktopmode.ui.glassPanel
+
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -115,12 +119,13 @@ fun PresentationController.windowTitle(w: InternalWindow): String =
 fun WindowSwitcher(controller: PresentationController) {
     val list = controller.switcherWindows ?: return
     val multi = controller.screens.size > 1
-    Box(Modifier.fillMaxSize().background(Color(0x66000000)), contentAlignment = Alignment.Center) {
+    // Col vetro lo sfondo si scurisce meno: il pannello di vetro si stacca già da solo.
+    val glass = LocalGlass.current != null
+    Box(Modifier.fillMaxSize().background(Color(if (glass) 0x40000000 else 0x66000000)), contentAlignment = Alignment.Center) {
         FlowRow(
             Modifier
                 .widthIn(max = 1100.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(Color(0xF0202228))
+                .glassPanel(RoundedCornerShape(16.dp), Color(0xF0202228), elevation = 24.dp)
                 .padding(16.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -133,7 +138,13 @@ fun WindowSwitcher(controller: PresentationController) {
                     Modifier
                         .width(150.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(if (selected) Color(0xFF3A5F8F) else Color(0xFF2A2D35))
+                        .background(
+                            when {
+                                selected && glass -> Color(0x426EA8FE)
+                                selected -> Color(0xFF3A5F8F)
+                                else -> glassColor(Color(0xFF2A2D35))
+                            },
+                        )
                         .border(2.dp, if (selected) Color(0xFF8AB8F0) else Color.Transparent, RoundedCornerShape(12.dp))
                         .clickable { controller.commitSwitcher(i) }
                         .padding(12.dp),
