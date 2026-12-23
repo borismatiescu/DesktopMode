@@ -159,17 +159,24 @@ class KartTest {
     }
 
     @Test
-    fun miniTurbo_soloDopoUnSecondoDiDerapata() {
+    fun derapata_miniTurboAMezzoSecondo_turboForteAUnSecondo() {
         val race = KartRace(anello(), 600f, 0.55f, 3, listOf("Tu"), humans = 1, seed = 1)
         val k = race.karts[0]
         k.drifting = true
-        k.driftT = 0.5f
-        race.step(KartRace.STEP) // mollata dopo mezzo secondo: niente
+        k.driftT = 0.3f
+        race.step(KartRace.STEP) // mollata troppo presto: niente
         assertEquals(0f, k.boost, 0f)
         k.drifting = true
         k.driftT = KartRace.DRIFT_CHARGE
-        race.step(KartRace.STEP) // mollata dopo un secondo: mini turbo
+        race.step(KartRace.STEP) // mezzo secondo: mini turbo
         assertEquals(KartRace.MINI_TURBO, k.boost, 0.05f)
+        assertEquals(KartRace.BOOST_MUL, k.boostMul, 0f)
+        k.boost = 0f
+        k.drifting = true
+        k.driftT = KartRace.DRIFT_SUPER
+        race.step(KartRace.STEP) // un secondo: turbo più lungo e più forte
+        assertEquals(KartRace.SUPER_TURBO, k.boost, 0.05f)
+        assertEquals(KartRace.SUPER_MUL, k.boostMul, 0f)
     }
 
     @Test

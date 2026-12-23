@@ -74,6 +74,8 @@ class Kart(val name: String, val bot: Boolean, val skill: Float, val lane: Float
     var lapStart = 0f
     var bestLap = -1f
     var boost = 0f
+    /** Quanto spinge il turbo in corso (moltiplica la velocità massima). */
+    var boostMul = 1.3f
     var driftT = 0f
     var drifting = false
     var off = false
@@ -175,6 +177,7 @@ class KartRace(
     }
 
     fun step(h: Float) {
+        ranksCache = null
         time += h
         if (phase == Phase.COUNTDOWN && time >= 0f) phase = Phase.RACE
         karts.forEachIndexed { i, k ->
@@ -193,8 +196,10 @@ class KartRace(
         }
     }
 
-    /** Classifica: prima chi è arrivato (in ordine), poi chi è più avanti. */
-    fun ranks(): List<Kart> = karts.sortedByDescending { progress(it) }
+    /** Classifica: prima chi è arrivato (in ordine), poi chi è più avanti. Calcolata una volta per passo. */
+    fun ranks(): List<Kart> = ranksCache ?: karts.sortedByDescending { progress(it) }.also { ranksCache = it }
+
+    private var ranksCache: List<Kart>? = null
 
     private fun progress(k: Kart): Float =
         if (k.done) 1e9f - k.finish else (k.lap * track.size + k.idx).toFloat()
@@ -225,7 +230,7 @@ class KartRace(
         if (phase == Phase.COUNTDOWN || k.stun > 0f) return
         when (k.item) {
             KartItem.NONE -> return
-            KartItem.BOOST -> k.boost = max(k.boost, BOOST_ITEM)
+            KartItem.BOOST -> giveBoost(k, BOOST_ITEM, BOOST_MUL)
             KartItem.BALL -> {
                 val b = KartBall(k.x + cos(k.a) * 24f, k.y + sin(k.a) * 24f, k.a, i, maxSpeed * 1.7f + max(0f, k.forward) * 0.3f)
                 b.idx = k.idx
@@ -341,7 +346,7 @@ class KartRace(
         k.idx = track.nearest(k.x, k.y, k.idx)
         val offset = track.offset(k.idx, k.x, k.y)
         k.off = abs(offset) > track.width / 2 + 6f
-        val vmax = (if (k.off) maxSpeed * 0.5f else maxSpeed) * (if (k.boost > 0f) 1.3f else 1f)
+        val vmax = (if (k.off) maxSpeed * 0.5f else maxSpeed) * (if (k.boost > 0f) k.boostMul else 1f)
 
         if (k.stun > 0f) {
             // Colpito: fermo del tutto per mezzo secondo.
@@ -372,8 +377,11 @@ class KartRace(
             k.drifting = true
             k.driftT += dt
         } else {
-            // Mollando dopo almeno DRIFT_CHARGE secondi (quando il fumo è diventato scintille): mini turbo.
-            if (k.drifting && k.driftT >= DRIFT_CHARGE) k.boost = max(k.boost, MINI_TURBO)
+            // Mollando: dopo DRIFT_CHARGE (scintille piccole) mini turbo, dopo DRIFT_SUPER (scintille grandi) turbo forte.
+            if (k.drifting) {
+                if (k.driftT >= DRIFT_SUPER) giveBoost(k, SUPER_TURBO, SUPER_MUL)
+                else if (k.driftT >= DRIFT_CHARGE) giveBoost(k, MINI_TURBO, BOOST_MUL)
+            }
             k.drifting = false
             k.driftT = 0f
         }
@@ -384,7 +392,7 @@ class KartRace(
 
         // Frecce turbo sull'asfalto.
         for (ti in track.turboIdx) {
-            if (abs(track.along(ti, k.idx)) < 4 && abs(offset) < track.width * 0.25f) k.boost = max(k.boost, 0.9f)
+            if (abs(track.along(ti, k.idx)) < 4 && abs(offset) < track.width * 0.25f) giveBoost(k, 0.9f, BOOST_MUL)
         }
         if (k.boost > 0f) k.boost -= dt
 
@@ -404,6 +412,12 @@ class KartRace(
             k.vy *= 0.9f
         }
         countLap(k)
+    }
+
+    /** Turbo di [seconds] secondi; se ce n'è già uno più forte in corso resta la spinta più forte. */
+    private fun giveBoost(k: Kart, seconds: Float, mul: Float) {
+        if (k.boost <= 0f || mul >= k.boostMul) k.boostMul = mul
+        k.boost = max(k.boost, seconds)
     }
 
     /** Giri: passaggio sul traguardo (campione 0) in avanti o all'indietro. */
@@ -465,9 +479,15 @@ class KartRace(
         const val TURN = 2.5f
         const val BRAKE = 1000f
         const val REVERSE_MAX = 220f
-        /** Secondi di derapata per caricare il mini turbo (il fumo diventa scintille). */
-        const val DRIFT_CHARGE = 1f
-        const val MINI_TURBO = 0.7f
+        /** Secondi di derapata per il mini turbo (il fumo diventa scintille piccole). */
+        const val DRIFT_CHARGE = 0.5f
+        /** Secondi di derapata per il turbo forte (scintille grandi). */
+        const val DRIFT_SUPER = 1f
+        const val MINI_TURBO = 0.6f
+        const val SUPER_TURBO = 1.1f
+        /** Spinta dei turbo normali (frecce, oggetto, mini turbo) e di quello forte. */
+        const val BOOST_MUL = 1.3f
+        const val SUPER_MUL = 1.42f
         const val KART_R = 13f
         const val PICKUP_R = 26f
         const val PICKUP_RESPAWN = 3f
