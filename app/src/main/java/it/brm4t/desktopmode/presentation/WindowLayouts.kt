@@ -23,6 +23,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -95,14 +98,26 @@ fun SnapPreview(zone: SnapZone, area: IntSize) {
     val b = zone.bounds(area)
     val density = LocalDensity.current
     val pad = 8f
+    // Compare in dissolvenza (120 ms) invece che di colpo; ricomincia cambiando zona.
+    val appear = rememberAppear(zone, 120)
     Box(
         Modifier
             .offset { IntOffset((b.left + pad).roundToInt(), (b.top + pad).roundToInt()) }
+            .graphicsLayer { alpha = appear.value }
             .size(with(density) { (b.width - pad * 2).toDp() }, with(density) { (b.height - pad * 2).toDp() })
             .clip(RoundedCornerShape(12.dp))
             .background(it.brm4t.desktopmode.ui.theme.Fdc.accent.copy(alpha = 0.18f))
             .border(2.dp, it.brm4t.desktopmode.ui.theme.Fdc.accent.copy(alpha = 0.65f), RoundedCornerShape(12.dp)),
     )
+}
+
+/** Valore che va da 0 a 1 in [millis] alla comparsa (o subito 1 con le animazioni spente). */
+@Composable
+private fun rememberAppear(key: Any, millis: Int): androidx.compose.animation.core.Animatable<Float, androidx.compose.animation.core.AnimationVector1D> {
+    val on = it.brm4t.desktopmode.desktop.DisplaySettings.animations
+    val a = remember(key) { androidx.compose.animation.core.Animatable(if (on) 0f else 1f) }
+    LaunchedEffect(key) { a.animateTo(1f, androidx.compose.animation.core.tween<Float>(millis)) }
+    return a
 }
 
 /** Titolo da mostrare per una finestra (per FireBrowser la scheda attiva). */
@@ -121,7 +136,11 @@ fun WindowSwitcher(controller: PresentationController) {
     val multi = controller.screens.size > 1
     // Col vetro lo sfondo si scurisce meno: il pannello di vetro si stacca già da solo.
     val glass = LocalGlass.current != null
-    Box(Modifier.fillMaxSize().background(Color(if (glass) 0x40000000 else 0x66000000)), contentAlignment = Alignment.Center) {
+    val appear = rememberAppear(Unit, 110)
+    Box(
+        Modifier.fillMaxSize().graphicsLayer { alpha = appear.value }.background(Color(if (glass) 0x40000000 else 0x66000000)),
+        contentAlignment = Alignment.Center,
+    ) {
         FlowRow(
             Modifier
                 .widthIn(max = 1100.dp)

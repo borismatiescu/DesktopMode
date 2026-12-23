@@ -6,6 +6,10 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -171,14 +175,26 @@ fun DesktopShell(
                     )
             )
         }
-        if (notificationsOpen) {
-            notificationPanel(
-                Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 8.dp, bottom = (TASKBAR_HEIGHT_DP + 8).dp)
-            )
+        AnimatedVisibility(
+            visible = notificationsOpen,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 8.dp, bottom = (TASKBAR_HEIGHT_DP + 8).dp),
+            enter = panelEnter(),
+            exit = panelExit(),
+        ) {
+            notificationPanel(Modifier)
         }
-        if (drawerOpen) {
+        // Menu Start: sale di poco e compare in dissolvenza (160 ms). Con le icone della taskbar al
+        // centro si apre al centro, sopra il tasto.
+        AnimatedVisibility(
+            visible = drawerOpen,
+            modifier = Modifier
+                .align(if (DisplaySettings.taskbarCentered) Alignment.BottomCenter else Alignment.BottomStart)
+                .padding(start = 8.dp, end = 8.dp, bottom = (TASKBAR_HEIGHT_DP + 8).dp),
+            enter = panelEnter(),
+            exit = panelExit(),
+        ) {
             AppDrawer(
                 apps = filterApps(apps, query),
                 query = query,
@@ -191,10 +207,10 @@ fun DesktopShell(
                         menuAnchor = anchor
                     }
                 },
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(start = 8.dp, bottom = (TASKBAR_HEIGHT_DP + 8).dp),
+                modifier = Modifier,
             )
+        }
+        if (drawerOpen) {
             menuApp?.let { app ->
                 ContextMenuLayer(
                     anchor = menuAnchor,
@@ -277,6 +293,15 @@ fun DesktopShell(
 }
 
 private const val PREVIEW_CARD_WIDTH_DP = 260
+
+/** Comparsa dei pannelli (Start, notifiche): dissolvenza e una salita di pochi dp. */
+internal fun panelEnter(): EnterTransition =
+    if (!DisplaySettings.animations) EnterTransition.None
+    else fadeIn(tween(140)) + slideInVertically(tween(160, easing = FastOutSlowInEasing)) { it / 14 }
+
+internal fun panelExit(): ExitTransition =
+    if (!DisplaySettings.animations) ExitTransition.None
+    else fadeOut(tween(90)) + slideOutVertically(tween(90)) { it / 24 }
 
 @Composable
 private fun Taskbar(

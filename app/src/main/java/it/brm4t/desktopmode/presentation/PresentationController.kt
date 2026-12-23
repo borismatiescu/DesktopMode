@@ -61,6 +61,9 @@ class InternalWindow(val id: Int, val appId: String, val state: Any?) {
     var maximized by mutableStateOf(false)
     var title by mutableStateOf("")
 
+    /** Si sta chiudendo: la cornice la fa sparire in dissolvenza, poi esce dall'elenco. */
+    var closing by mutableStateOf(false)
+
     /**
      * Schermo (uniqueId del monitor) su cui sta la finestra; null = lo schermo 1.
      * Se quel monitor è scollegato la finestra appare sull'1 e ci torna quando lo si ricollega.
@@ -1051,7 +1054,20 @@ class PresentationController(private val context: Context) : PresentationHost, S
     }
 
     fun close(w: InternalWindow) {
+        if (w.closing) return
         releaseHeldKeys()
+        if (it.brm4t.desktopmode.desktop.DisplaySettings.animations && !w.minimized) {
+            // Prima la dissolvenza (WindowFrame), poi la si toglie davvero: 130 ms, appena più
+            // dell'animazione, così non resta un fotogramma vuoto.
+            w.closing = true
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ removeWindow(w) }, 130)
+            return
+        }
+        removeWindow(w)
+    }
+
+    private fun removeWindow(w: InternalWindow) {
+        if (w !in windows) return
         windows.remove(w)
         // FireBrowser: ricordiamo le schede (per riaprirlo uguale) e chiudiamo le sessioni Gecko.
         (w.state as? FireState)?.let { fs ->

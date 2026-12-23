@@ -1,6 +1,14 @@
 package it.brm4t.desktopmode.presentation
 
 import it.brm4t.desktopmode.ui.FdcIcons
+import it.brm4t.desktopmode.desktop.DisplaySettings
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.graphicsLayer
 import it.brm4t.desktopmode.ui.hoverSurface
 import it.brm4t.desktopmode.ui.micaBackground
 import it.brm4t.desktopmode.ui.theme.Fdc
@@ -86,6 +94,36 @@ fun WindowFrame(
     // Schermo intero chiesto dalla pagina: come ingrandita, ma senza barra del titolo.
     val immersive = window.immersive
     val maximized = window.maximized || immersive
+
+    // --- Animazioni brevi (si spengono nelle ⚙) ---
+    // Solo graphicsLayer (scala, opacità, spostamento): la GPU sposta l'immagine già disegnata,
+    // niente nuova disposizione né ridimensionamento della pagina di GeckoView.
+    val animate = DisplaySettings.animations
+    // Apertura (0 → 1) e chiusura (1 → 0, poi il controller la toglie).
+    val shown = remember(window.id) { Animatable(if (animate) 0f else 1f) }
+    LaunchedEffect(window.id, window.closing) {
+        if (window.closing) shown.animateTo(0f, tween(110)) else shown.animateTo(1f, tween(170, easing = FastOutSlowInEasing))
+    }
+    // Riduzione: la finestra scende rimpicciolendosi verso la taskbar, poi esce dallo schermo.
+    val minimizing = remember(window.id) { Animatable(if (window.minimized) 1f else 0f) }
+    LaunchedEffect(window.minimized) {
+        val target = if (window.minimized) 1f else 0f
+        if (animate) minimizing.animateTo(target, tween(180, easing = FastOutSlowInEasing)) else minimizing.snapTo(target)
+    }
+    // Ingrandita, ripristinata o agganciata: un attimo di assestamento (98% → 100%).
+    val settle = remember(window.id) { Animatable(1f) }
+    var lastLayout by remember(window.id) { mutableStateOf(window.maximized to window.snap) }
+    LaunchedEffect(window.maximized, window.snap) {
+        val now = window.maximized to window.snap
+        if (now != lastLayout) {
+            lastLayout = now
+            if (animate) {
+                settle.snapTo(0.97f)
+                settle.animateTo(1f, tween(160, easing = FastOutSlowInEasing))
+            }
+        }
+    }
+    val hidden = window.minimized && minimizing.value >= 0.999f
     // Ridotta: resta in memoria (non perde la pagina) ma fuori dallo schermo.
     val w = when {
         maximized -> area.width.toFloat()
@@ -98,13 +136,13 @@ fun WindowFrame(
         else -> window.height
     }
     val x = when {
-        window.minimized -> -100_000f
+        hidden -> -100_000f
         maximized -> 0f
         area.width > 0 -> window.x.coerceIn(-w + 120f, (area.width - 120f).coerceAtLeast(0f))
         else -> window.x
     }
     val y = when {
-        maximized || window.minimized -> 0f
+        maximized || hidden -> 0f
         area.height > 0 -> window.y.coerceIn(0f, (area.height - 32f).coerceAtLeast(0f))
         else -> window.y
     }
@@ -116,6 +154,23 @@ fun WindowFrame(
         Modifier
             .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
             .size(with(density) { w.toDp() }, with(density) { h.toDp() })
+            // Livello grafico solo mentre si anima: ferma, la finestra si disegna come prima.
+            .then(
+                if (shown.value < 1f || minimizing.value > 0f || settle.value < 1f) {
+                    Modifier.graphicsLayer {
+                        val o = shown.value
+                        val m = minimizing.value
+                        alpha = o * (1f - m)
+                        val s = (0.94f + 0.06f * o) * (1f - 0.75f * m) * settle.value
+                        scaleX = s
+                        scaleY = s
+                        // Riducendo scende verso la taskbar.
+                        translationY = m * (area.height - (y + h / 2f)).coerceAtLeast(0f)
+                    }
+                } else {
+                    Modifier
+                },
+            )
             // A tutto schermo niente ombra/ritaglio: sono livelli grafici in più sopra i video.
             .then(if (maximized) Modifier else Modifier.shadow(if (isActive) 16.dp else 6.dp, shape).clip(shape))
             .background(FrameColor)
