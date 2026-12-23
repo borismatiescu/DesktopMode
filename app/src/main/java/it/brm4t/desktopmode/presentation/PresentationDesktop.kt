@@ -56,6 +56,9 @@ import it.brm4t.desktopmode.desktop.WidgetController
 import it.brm4t.desktopmode.ui.CursorOverlay
 import it.brm4t.desktopmode.ui.ContextMenuLayer
 import it.brm4t.desktopmode.ui.MenuAction
+import it.brm4t.desktopmode.ui.FdcIcons
+import it.brm4t.desktopmode.ui.hoverSurface
+import it.brm4t.desktopmode.ui.theme.Fdc
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -197,14 +200,22 @@ fun PresentationDesktop(
                 ) {
                     desktopIcons.forEach { app ->
                         var center by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+                        val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                         Column(
                             Modifier
                                 .width(88.dp)
                                 .onGloballyPositioned {
                                     center = it.positionInRoot() + androidx.compose.ui.geometry.Offset(it.size.width / 2f, it.size.height / 2f)
                                 }
-                                .clip(RoundedCornerShape(12.dp))
+                                // Velo al passaggio del mouse (più marcato se premuta o col menu aperto).
+                                .hoverSurface(
+                                    source,
+                                    shape = RoundedCornerShape(8.dp),
+                                    rest = if (iconMenu?.first == app) Fdc.Pressed else Color.Transparent,
+                                )
                                 .combinedClickable(
+                                    interactionSource = source,
+                                    indication = null,
                                     onClick = { controller.launch(app) },
                                     onLongClick = { iconMenu = app to center },
                                 )
@@ -217,10 +228,18 @@ fun PresentationDesktop(
                                 app.label,
                                 color = Color.White,
                                 fontSize = 12.sp,
+                                lineHeight = 15.sp,
                                 textAlign = TextAlign.Center,
-                                // Ombra: il nome si legge anche su uno sfondo chiaro.
+                                // Al massimo due righe: un nome lungo non spinge in basso le altre icone.
+                                maxLines = 2,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                // Ombra un filo spostata in basso: il nome si legge anche su uno sfondo chiaro.
                                 style = androidx.compose.ui.text.TextStyle(
-                                    shadow = androidx.compose.ui.graphics.Shadow(Color.Black, blurRadius = 6f),
+                                    shadow = androidx.compose.ui.graphics.Shadow(
+                                        Color.Black.copy(alpha = 0.9f),
+                                        offset = androidx.compose.ui.geometry.Offset(0f, 1.5f),
+                                        blurRadius = 5f,
+                                    ),
                                 ),
                             )
                         }
@@ -320,18 +339,20 @@ fun PresentationDesktop(
                 ContextMenuLayer(
                     anchor = anchor,
                     actions = buildList {
-                        add(MenuAction("Apri") { controller.launch(app) })
+                        add(MenuAction("Apri", FdcIcons.Forward) { controller.launch(app) })
                         if (index > 0) {
-                            add(MenuAction("Sposta prima") { move(index - 1) })
-                            add(MenuAction("Sposta all'inizio") { move(0) })
+                            add(MenuAction("Sposta prima", FdcIcons.ChevronUp, separatorBefore = true) { move(index - 1) })
+                            add(MenuAction("Sposta all'inizio", FdcIcons.Up) { move(0) })
                         }
                         if (index in 0 until ids.lastIndex) {
-                            add(MenuAction("Sposta dopo") { move(index + 1) })
-                            add(MenuAction("Sposta in fondo") { move(ids.size) })
+                            add(MenuAction("Sposta dopo", FdcIcons.ChevronDown, separatorBefore = index == 0) { move(index + 1) })
+                            add(MenuAction("Sposta in fondo", FdcIcons.Down) { move(ids.size) })
                         }
                         if (webApp != null) {
-                            add(MenuAction("Modifica nome e icona") { controller.open(APP_WEBAPP_EDIT, WebAppDraft.forEdit(webApp)) })
-                            add(MenuAction("Elimina") { controller.removeWebApp(webApp) })
+                            add(MenuAction("Modifica nome e icona", FdcIcons.Edit, separatorBefore = true) {
+                                controller.open(APP_WEBAPP_EDIT, WebAppDraft.forEdit(webApp))
+                            })
+                            add(MenuAction("Elimina", FdcIcons.Trash, danger = true) { controller.removeWebApp(webApp) })
                         }
                     },
                     onDismiss = { iconMenu = null },

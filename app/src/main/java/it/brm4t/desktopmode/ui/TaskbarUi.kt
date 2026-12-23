@@ -199,11 +199,14 @@ fun DesktopShell(
                 ContextMenuLayer(
                     anchor = menuAnchor,
                     actions = listOf(
-                        MenuAction("Apri") { onLaunch(app) },
-                        MenuAction(if (isPinned(app)) "Rimuovi dal desktop" else "Aggiungi al desktop") {
+                        MenuAction("Apri", FdcIcons.Forward) { onLaunch(app) },
+                        MenuAction(
+                            if (isPinned(app)) "Rimuovi dal desktop" else "Aggiungi al desktop",
+                            if (isPinned(app)) FdcIcons.Unpin else FdcIcons.Pin,
+                        ) {
                             onTogglePin(app)
                         },
-                        MenuAction("Info app") { onAppInfo(app) },
+                        MenuAction("Info app", FdcIcons.Info, separatorBefore = true) { onAppInfo(app) },
                     ),
                     onDismiss = {
                         menuApp = null
