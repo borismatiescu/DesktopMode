@@ -32,12 +32,15 @@ enum class KartSound(val loop: Boolean, val volume: Float) {
 
 /**
  * Suoni di Curva, sintetizzati in codice (niente file audio nell'APK): generati una volta in
- * background, salvati come WAV nella cache e suonati con [SoundPool]. Il motore è un giro continuo
- * che cambia tono con la velocità ([setLoops]); si sente solo il kart di chi gioca col telefono.
+ * background, salvati come WAV nella cache e suonati con [SoundPool]. Ogni kart ha il suo motore,
+ * un giro continuo che cambia tono con la velocità, e le sue gomme ([setLoops]); il mix (chi si
+ * sente e quanto) lo decide KartGame, come nei giochi a schermo diviso delle console.
  */
 class KartAudio(private val context: Context) {
+    // 4 motori + 4 gomme + suoni brevi: i giri continui hanno priorità più alta, così un bip
+    // con i canali pieni toglie un altro suono breve e non zittisce un motore.
     private val pool: SoundPool = SoundPool.Builder()
-        .setMaxStreams(8)
+        .setMaxStreams(MAX_KARTS * 2 + 6)
         .setAudioAttributes(
             AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_GAME)
@@ -48,9 +51,11 @@ class KartAudio(private val context: Context) {
     private val ids = IntArray(KartSound.entries.size)
     private val ready = BooleanArray(KartSound.entries.size)
     @Volatile private var released = false
-    private var engineStream = 0
-    private var skidStream = 0
-    private var lastRate = 0f
+    private val engineStream = IntArray(MAX_KARTS)
+    private val skidStream = IntArray(MAX_KARTS)
+    private val lastRate = FloatArray(MAX_KARTS)
+    private val lastVol = FloatArray(MAX_KARTS)
+    private val lastSkidVol = FloatArray(MAX_KARTS)
 
     var enabled = true
         set(value) {
@@ -86,43 +91,60 @@ class KartAudio(private val context: Context) {
         files.forEachIndexed { i, f -> ids[i] = pool.load(f.path, 1) }
     }
 
-    /** Suono breve; [rate] cambia il tono (0,5–2). */
-    fun play(s: KartSound, rate: Float = 1f) {
-        if (!enabled || released || !ready[s.ordinal]) return
-        pool.play(ids[s.ordinal], s.volume, s.volume, 1, 0, rate.coerceIn(0.5f, 2f))
+    /** Suono breve; [rate] cambia il tono (0,5–2), [gain] 0..1 lo abbassa (kart lontani, altri giocatori). */
+    fun play(s: KartSound, rate: Float = 1f, gain: Float = 1f) {
+        if (!enabled || released || !ready[s.ordinal] || gain < MIN_GAIN) return
+        val v = s.volume * gain.coerceAtMost(1f)
+        pool.play(ids[s.ordinal], v, v, 1, 0, rate.coerceIn(0.5f, 2f))
     }
 
     /**
-     * Suoni continui, a ogni fotogramma: [engineRate] = tono del motore (0 = spento),
-     * [skid] = gomme che stridono (derapata).
+     * Suoni continui del kart [kart], a ogni fotogramma: [engineRate] = tono del motore (0 = spento),
+     * [engineGain] = suo volume 0..1, [skidGain] = gomme che stridono (0 = niente derapata).
+     * Un suono che non si sente (lontano) si ferma, e riparte quando torna vicino.
      */
-    fun setLoops(engineRate: Float, skid: Boolean) {
-        if (released) return
-        val on = enabled && engineRate > 0f
-        if (on && engineStream == 0 && ready[KartSound.ENGINE.ordinal]) {
-            val v = KartSound.ENGINE.volume
-            engineStream = pool.play(ids[KartSound.ENGINE.ordinal], v, v, 0, -1, engineRate.coerceIn(0.5f, 2f))
-            lastRate = engineRate
-        } else if (!on && engineStream != 0) {
-            pool.stop(engineStream)
-            engineStream = 0
+    fun setLoops(kart: Int, engineRate: Float, engineGain: Float, skidGain: Float) {
+        if (released || kart !in 0 until MAX_KARTS) return
+        val on = enabled && engineRate > 0f && engineGain >= MIN_GAIN
+        val rate = engineRate.coerceIn(0.5f, 2f)
+        val ev = KartSound.ENGINE.volume * engineGain.coerceAtMost(1f)
+        if (on && engineStream[kart] == 0 && ready[KartSound.ENGINE.ordinal]) {
+            engineStream[kart] = pool.play(ids[KartSound.ENGINE.ordinal], ev, ev, 2, -1, rate)
+            lastRate[kart] = engineRate
+            lastVol[kart] = ev
+        } else if (!on && engineStream[kart] != 0) {
+            pool.stop(engineStream[kart])
+            engineStream[kart] = 0
         }
-        // Il tono si aggiorna solo se cambia davvero (ogni chiamata a SoundPool ha un costo).
-        if (engineStream != 0 && abs(engineRate - lastRate) > 0.02f) {
-            pool.setRate(engineStream, engineRate.coerceIn(0.5f, 2f))
-            lastRate = engineRate
+        // Tono e volume si aggiornano solo se cambiano davvero (ogni chiamata a SoundPool ha un costo).
+        val es = engineStream[kart]
+        if (es != 0) {
+            if (abs(engineRate - lastRate[kart]) > 0.02f) {
+                pool.setRate(es, rate)
+                lastRate[kart] = engineRate
+            }
+            if (abs(ev - lastVol[kart]) > 0.01f) {
+                pool.setVolume(es, ev, ev)
+                lastVol[kart] = ev
+            }
         }
-        val sk = enabled && skid
-        if (sk && skidStream == 0 && ready[KartSound.SKID.ordinal]) {
-            val v = KartSound.SKID.volume
-            skidStream = pool.play(ids[KartSound.SKID.ordinal], v, v, 0, -1, 1f)
-        } else if (!sk && skidStream != 0) {
-            pool.stop(skidStream)
-            skidStream = 0
+        val sk = enabled && skidGain >= MIN_GAIN
+        val sv = KartSound.SKID.volume * skidGain.coerceAtMost(1f)
+        if (sk && skidStream[kart] == 0 && ready[KartSound.SKID.ordinal]) {
+            skidStream[kart] = pool.play(ids[KartSound.SKID.ordinal], sv, sv, 2, -1, 1f)
+            lastSkidVol[kart] = sv
+        } else if (!sk && skidStream[kart] != 0) {
+            pool.stop(skidStream[kart])
+            skidStream[kart] = 0
+        } else if (sk && skidStream[kart] != 0 && abs(sv - lastSkidVol[kart]) > 0.01f) {
+            pool.setVolume(skidStream[kart], sv, sv)
+            lastSkidVol[kart] = sv
         }
     }
 
-    fun stopLoops() = setLoops(0f, false)
+    fun stopLoops() {
+        for (k in 0 until MAX_KARTS) setLoops(k, 0f, 0f, 0f)
+    }
 
     fun release() {
         released = true
@@ -139,8 +161,12 @@ class KartAudio(private val context: Context) {
         return b.array()
     }
 
-    private companion object {
-        const val RATE = 22050
+    companion object {
+        private const val RATE = 22050
+        /** Kart con motore e gomme propri. */
+        const val MAX_KARTS = 4
+        /** Sotto questo volume un suono non si suona (e un giro continuo si ferma). */
+        private const val MIN_GAIN = 0.03f
     }
 }
 
