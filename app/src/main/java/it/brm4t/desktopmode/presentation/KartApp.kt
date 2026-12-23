@@ -127,6 +127,8 @@ fun KartApp(window: InternalWindow, controller: PresentationController) {
             game.frame // lettura: ridisegna a ogni fotogramma
             val r = game.race ?: return@Canvas
             val rd = renderer ?: return@Canvas
+            // Pista appena cambiata: l'immagine nuova si sta ancora preparando (quella vecchia non va).
+            if (art?.track !== r.track) return@Canvas
             // Nel menu una sola vista (la gara dimostrativa); in gara un riquadro per giocatore vero
             // (telefono + amici), più quelli sui robot se "Schermi" è di più.
             val views = game.views
@@ -160,7 +162,7 @@ fun KartApp(window: InternalWindow, controller: PresentationController) {
         }
         when {
             track == null -> CenterNote("Pista non leggibile: ${game.loadError}", fs)
-            art == null -> CenterNote("Preparo la pista…", fs)
+            art == null || art?.track !== track -> CenterNote("Preparo la pista…", fs)
             game.phase == KartGame.Phase.MENU -> KartMenu(game, accent, fs)
             game.phase == KartGame.Phase.PAUSED -> KartPause(game, accent, fs)
             game.phase == KartGame.Phase.RESULTS -> KartResults(game, colors, accent, fs)
@@ -222,7 +224,10 @@ private fun KartMenu(game: KartGame, accent: Color, fs: Float) {
                     Spacer(Modifier.width((fs * 0.6f).dp))
                     Text("Curva", color = Fdc.Text, fontSize = (fs * 2.4f).sp, fontWeight = FontWeight.Bold)
                 }
-                Text("${game.track?.def?.name} · 4 kart", color = Fdc.Text2, fontSize = fs.sp)
+                Text(
+                    if (game.tracks.size > 1) "${game.tracks.size} piste · 4 kart" else "4 kart · altre piste: apri un file .pista",
+                    color = Fdc.Text2, fontSize = fs.sp,
+                )
                 KartMenuRows(game, accent, fs)
             }
             Column(Modifier.weight(0.85f), verticalArrangement = Arrangement.spacedBy((fs * 0.7f).dp)) {
@@ -230,6 +235,13 @@ private fun KartMenu(game: KartGame, accent: Color, fs: Float) {
                 KartButton("Inizia gara", Fdc.accentFill, fs, selected = game.menuRow == KartGame.START_ROW, modifier = Modifier.fillMaxWidth()) { game.start() }
                 KartButton(fullscreenLabel(game), null, fs, modifier = Modifier.fillMaxWidth()) { game.toggleFullscreen() }
                 KartFriendsPanel(remember(accent) { kartColors(accent) }, fs)
+                if (game.trackId != KartTracks.BUILT_IN) {
+                    Text(
+                        "Togli la pista «${game.trackName}»",
+                        color = Fdc.Danger, fontSize = (fs * 0.85f).sp,
+                        modifier = Modifier.clip(Fdc.R6).clickable { game.removeCurrentTrack() }.padding((fs * 0.3f).dp),
+                    )
+                }
                 val rec = game.menuRecord()
                 if (rec > 0f) Text("Record con queste scelte: ${KartGame.formatTime(rec)}", color = Fdc.Text2, fontSize = (fs * 0.9f).sp)
                 Text(
@@ -262,7 +274,10 @@ private fun KartMenuRows(game: KartGame, accent: Color, fs: Float) {
         ) {
             Text(label, color = Fdc.Text2, fontSize = fs.sp, modifier = Modifier.weight(1f))
             Text("◀", color = Fdc.Text2, fontSize = (fs * 1.1f).sp, modifier = Modifier.clip(Fdc.R6).clickable { game.changeSetting(i, -1) }.padding((fs * 0.4f).dp))
-            Text(value, color = Fdc.Text, fontSize = (fs * 1.1f).sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.width((fs * 6).dp))
+            Text(
+                value, color = Fdc.Text, fontSize = (fs * 1.1f).sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.width((fs * 9).dp),
+            )
             Text("▶", color = Fdc.Text2, fontSize = (fs * 1.1f).sp, modifier = Modifier.clip(Fdc.R6).clickable { game.changeSetting(i, 1) }.padding((fs * 0.4f).dp))
         }
     }
@@ -270,6 +285,7 @@ private fun KartMenuRows(game: KartGame, accent: Color, fs: Float) {
 
 /** Voci del menu (etichetta, valore), uguali sul monitor e sul telefono. */
 private fun kartMenuRows(game: KartGame): List<Pair<String, String>> = listOf(
+    "Pista" to game.trackName,
     "Velocità" to KartSettings.SPEEDS[game.speedIdx].first,
     "Derapata" to KartSettings.DRIFTS[game.driftIdx].first,
     "Giri" to "${game.laps}",
@@ -404,7 +420,10 @@ private fun KartPhoneMenu(game: KartGame, accent: Color, modifier: Modifier) {
                     ) {
                         Text(label, color = Fdc.Text2, fontSize = 14.sp, modifier = Modifier.padding(start = 14.dp).width(84.dp))
                         GamePadButton("◀", gray, Modifier.fillMaxHeight().width(64.dp), 18f) { game.changeSetting(i, -1) }
-                        Text(value, color = Fdc.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+                        Text(
+                            value, color = Fdc.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+                            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                        )
                         GamePadButton("▶", gray, Modifier.fillMaxHeight().width(64.dp), 18f) { game.changeSetting(i, 1) }
                     }
                 }

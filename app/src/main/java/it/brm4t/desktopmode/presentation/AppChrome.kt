@@ -159,6 +159,7 @@ fun fileIcon(file: java.io.File): ImageVector = when {
         FileKind.HTML -> it.brm4t.desktopmode.ui.FdcIcons.Globe
         FileKind.PDF -> it.brm4t.desktopmode.ui.FdcIcons.Doc
         FileKind.ZIP -> it.brm4t.desktopmode.ui.FdcIcons.Zip
+        FileKind.TRACK -> it.brm4t.desktopmode.ui.FdcIcons.Gamepad
         FileKind.OTHER -> it.brm4t.desktopmode.ui.FdcIcons.File
     }
 }

@@ -32,23 +32,55 @@ class KartResult(val pos: Int, val name: String, val kartIndex: Int, val time: F
 class KartGame(context: Context) : InternalGame, PartyHost {
     enum class Phase { MENU, PLAYING, PAUSED, RESULTS }
 
-    /** Pista caricata dagli asset (null = file rovinato: lo dice [loadError]). */
-    val track: KartTrack?
-    val loadError: String?
-    private val trackId = "anello"
+    private val appContext: Context = context.applicationContext
+
+    /** Pista in uso (null = file rovinato: lo dice [loadError]). */
+    var track by mutableStateOf<KartTrack?>(null)
+        private set
+    var loadError by mutableStateOf<String?>(null)
+        private set
+    var trackId by mutableStateOf(KartTracks.BUILT_IN)
+        private set
+    /** Piste disponibili: quella dell'APK e quelle aggiunte da file. */
+    var tracks by mutableStateOf<List<KartTrackInfo>>(emptyList())
+        private set
 
     init {
-        var t: KartTrack? = null
-        var err: String? = null
-        try {
-            val text = context.assets.open("kart/$trackId.pista").use { it.readBytes().toString(Charsets.UTF_8) }
-            t = KartTrack(KartTrackDef.parse(text))
-        } catch (e: Exception) {
-            err = e.message ?: "Pista non leggibile"
-        }
-        track = t
-        loadError = err
+        tracks = KartTracks.list(appContext)
+        loadTrack(DesktopSession.kartTrack)
     }
+
+    /** Carica la pista [id]; se non va si torna a quella dell'APK. */
+    private fun loadTrack(id: String): Boolean = try {
+        track = KartTrack(KartTracks.load(appContext, id))
+        trackId = id
+        loadError = null
+        DesktopSession.kartTrack = id
+        true
+    } catch (e: Exception) {
+        if (id != KartTracks.BUILT_IN) {
+            loadTrack(KartTracks.BUILT_IN)
+        } else {
+            loadError = e.message ?: "Pista non leggibile"
+        }
+        false
+    }
+
+    /** Cambia pista (dal menu o da un file aperto): si torna al menu con la gara dimostrativa nuova. */
+    fun selectTrack(id: String) {
+        tracks = KartTracks.list(appContext)
+        if (!loadTrack(id)) return
+        if (phase == Phase.MENU) startDemo() else toMenu()
+    }
+
+    /** Toglie la pista aggiunta da file scelta ora (quella dell'APK resta). */
+    fun removeCurrentTrack() {
+        if (trackId == KartTracks.BUILT_IN) return
+        KartTracks.remove(appContext, trackId)
+        selectTrack(KartTracks.BUILT_IN)
+    }
+
+    val trackName: String get() = tracks.firstOrNull { it.id == trackId }?.name ?: track?.def?.name ?: "—"
 
     var phase by mutableStateOf(Phase.MENU)
         private set
@@ -93,7 +125,7 @@ class KartGame(context: Context) : InternalGame, PartyHost {
     private var sDrift = 0
     private var sDone = false
 
-    /** Riga scelta col controller: 0 velocità, 1 derapata, 2 giri, 3 robot, 4 schermi, 5 suoni, 6 Inizia. */
+    /** Riga scelta col controller: 0 pista, 1 velocità, 2 derapata, 3 giri, 4 robot, 5 schermi, 6 suoni, 7 Inizia. */
     var menuRow by mutableIntStateOf(START_ROW)
         private set
 
@@ -372,26 +404,34 @@ class KartGame(context: Context) : InternalGame, PartyHost {
     fun changeSetting(row: Int, delta: Int) {
         when (row) {
             0 -> {
+                // Piste in giro (dall'ultima si torna alla prima).
+                val list = tracks
+                if (list.size > 1) {
+                    val i = list.indexOfFirst { it.id == trackId }.coerceAtLeast(0)
+                    selectTrack(list[(i + delta + list.size) % list.size].id)
+                }
+            }
+            1 -> {
                 speedIdx = (speedIdx + delta).coerceIn(0, KartSettings.SPEEDS.lastIndex)
                 DesktopSession.kartSpeed = speedIdx
             }
-            1 -> {
+            2 -> {
                 driftIdx = (driftIdx + delta).coerceIn(0, KartSettings.DRIFTS.lastIndex)
                 DesktopSession.kartDrift = driftIdx
             }
-            2 -> {
+            3 -> {
                 laps = (laps + delta).coerceIn(1, 9)
                 DesktopSession.kartLaps = laps
             }
-            3 -> {
+            4 -> {
                 botsIdx = (botsIdx + delta).coerceIn(0, KartSettings.BOTS.lastIndex)
                 DesktopSession.kartBots = botsIdx
             }
-            4 -> {
+            5 -> {
                 screens = (screens + delta).coerceIn(1, 4)
                 DesktopSession.kartScreens = screens
             }
-            5 -> {
+            6 -> {
                 soundOn = !soundOn
                 DesktopSession.kartSound = soundOn
                 audio?.enabled = soundOn
@@ -659,7 +699,7 @@ class KartGame(context: Context) : InternalGame, PartyHost {
 
     companion object {
         val NAMES = listOf("Tu", "Giulia", "Marco", "Sara")
-        const val START_ROW = 6
+        const val START_ROW = 7
         private const val DEAD = 0.12f
 
         fun formatTime(t: Float): String {

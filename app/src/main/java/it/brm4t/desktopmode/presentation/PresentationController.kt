@@ -441,8 +441,26 @@ class PresentationController(private val context: Context) : PresentationHost, S
             FileKind.HTML -> open(APP_MINIAPP, MiniAppInstallState(file))
             FileKind.PDF -> open(APP_PDF, PdfState(file))
             FileKind.ZIP -> open(APP_ARCHIVE, ArchiveState(file))
+            FileKind.TRACK -> openTrack(file)
             FileKind.TEXT, FileKind.OTHER -> open(APP_NOTES, NotesState(file))
         }
+    }
+
+    /** File `.pista`: controllata e aggiunta a Curva, che si apre (o torna davanti) con quella pista. */
+    private fun openTrack(file: File) {
+        KartTracks.install(context, file)
+            .onSuccess { id ->
+                DesktopSession.kartTrack = id
+                val w = windows.firstOrNull { it.appId == APP_KART }
+                if (w != null) {
+                    (w.state as? KartGame)?.selectTrack(id)
+                    focus(w)
+                } else {
+                    open(APP_KART)
+                }
+                toast("Pista aggiunta a Curva")
+            }
+            .onFailure { toast("Pista non valida: ${it.message ?: "file rovinato"}") }
     }
 
     fun focus(w: InternalWindow) {

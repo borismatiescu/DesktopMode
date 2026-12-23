@@ -283,6 +283,35 @@ class KartTest {
     }
 
     @Test
+    fun pisteDellaCartella() {
+        // Le piste in più (cartella piste/ del progetto, fuori dall'APK): valide, senza tratti che si
+        // toccano, e i robot le finiscono.
+        val files = File("../piste").listFiles { f -> f.name.endsWith(".pista") }.orEmpty().toList()
+        assertTrue("piste trovate: ${files.size}", files.size >= 2)
+        for (f in files + File("src/main/assets/kart/anello.pista")) {
+            val t = KartTrack(KartTrackDef.parse(f.readText()))
+            assertEquals("${f.name}: ${t.problem()}", null, t.problem())
+            val race = KartRace(t, maxSpeed = 450f, driftSens = 1f, laps = 1, names = listOf("A", "B", "C", "D"), humans = 0, bots = KartSettings.BOTS[2], seed = 3)
+            var s = 0f
+            while (s < 150f && race.finishOrder.size < 4) {
+                race.step(KartRace.STEP)
+                s += KartRace.STEP
+            }
+            assertEquals("${f.name}: robot all'arrivo in ${s.toInt()} s", 4, race.finishOrder.size)
+        }
+    }
+
+    @Test
+    fun pistaCheSiIncrocia_rifiutata() {
+        // Un "otto": i due tratti si incrociano nel mezzo.
+        val otto = """{"mondo":4000,"larghezza":140,"punti":[[600,600],[2000,2000],[3400,3400],[3400,600],[2000,2000],[600,3400]]}"""
+        val t = KartTrack(KartTrackDef.parse(otto))
+        assertTrue(t.problem() != null)
+        assertEquals("pista", KartTracks.safeId("../"))
+        assertEquals("mia_pista-2", KartTracks.safeId("Mia pista-2"))
+    }
+
+    @Test
     fun contromano_dopoUnSecondo() {
         val race = KartRace(anello(), 600f, 1f, 3, listOf("Tu"), humans = 1, seed = 1)
         val k = race.karts[0]

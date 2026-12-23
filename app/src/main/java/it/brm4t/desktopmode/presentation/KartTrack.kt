@@ -145,6 +145,24 @@ class KartTrack(val def: KartTrackDef) {
 
     val length: Float get() = size * STEP
 
+    /**
+     * Pista da file: null se si può correre, altrimenti cosa non va (da mostrare). Due tratti lontani
+     * lungo la pista non devono avvicinarsi tanto da toccarsi (asfalto + cordoli + ghiaia): il kart
+     * salterebbe da uno all'altro e i giri non tornerebbero. Niente incroci, quindi niente "otto".
+     */
+    fun problem(): String? {
+        if (length < MIN_LENGTH) return "Pista troppo corta"
+        val minD = width + 140f
+        val min2 = minD * minD
+        for (i in 0 until size) for (j in i + GAP until size) {
+            if (size - (j - i) < GAP) continue
+            val dx = x[i] - x[j]
+            val dy = y[i] - y[j]
+            if (dx * dx + dy * dy < min2) return "Due tratti della pista sono troppo vicini o si incrociano"
+        }
+        return null
+    }
+
     fun wrap(i: Int): Int = ((i % size) + size) % size
 
     /** Campione più vicino cercando attorno a [from] (il kart non salta: basta una finestra piccola). */
@@ -218,6 +236,10 @@ class KartTrack(val def: KartTrackDef) {
 
     companion object {
         const val STEP = 8f
+        /** Lunghezza minima di una pista (unità del mondo): sotto è un giro di pochi secondi. */
+        const val MIN_LENGTH = 3000f
+        /** Campioni lungo la pista oltre i quali due punti contano come "tratti diversi" (~480 unità). */
+        const val GAP = 60
 
         /** Curva chiusa che passa per i punti: coppie x,y una dopo l'altra. */
         private fun catmullRom(p: List<FloatArray>): FloatArray {

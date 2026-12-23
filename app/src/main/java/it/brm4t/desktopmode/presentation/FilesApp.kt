@@ -65,7 +65,7 @@ import java.util.Date
 
 /** Tipo di file → app interna che lo apre. */
 enum class FileKind {
-    IMAGE, MEDIA, TEXT, APK, HTML, PDF, ZIP, OTHER;
+    IMAGE, MEDIA, TEXT, APK, HTML, PDF, ZIP, TRACK, OTHER;
 
     companion object {
         private val IMAGE_EXT = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif", "avif")
@@ -87,6 +87,8 @@ enum class FileKind {
             "html", "htm" -> HTML
             "pdf" -> PDF
             "zip" -> ZIP
+            // Pista di Curva: si aggiunge al gioco.
+            "pista" -> TRACK
             else -> OTHER
         }
     }

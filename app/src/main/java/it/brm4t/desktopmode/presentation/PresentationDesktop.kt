@@ -654,6 +654,7 @@ private fun startRecents(controller: PresentationController): List<StartRecent> 
             FileKind.MEDIA -> FdcIcons.Film
             FileKind.PDF -> FdcIcons.Doc
             FileKind.ZIP -> FdcIcons.Zip
+            FileKind.TRACK -> FdcIcons.Gamepad
             FileKind.TEXT -> FdcIcons.Note
             FileKind.HTML -> FdcIcons.Globe
             FileKind.APK -> FdcIcons.Download
