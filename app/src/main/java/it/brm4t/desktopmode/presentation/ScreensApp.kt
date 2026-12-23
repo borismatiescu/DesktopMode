@@ -48,10 +48,6 @@ import it.brm4t.desktopmode.shizuku.ResolutionControl
 import it.brm4t.desktopmode.shizuku.ShizukuShell
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
-import androidx.compose.runtime.mutableStateOf
-import it.brm4t.desktopmode.RestartActivity
-import it.brm4t.desktopmode.desktop.DesktopBackup
-import it.brm4t.desktopmode.desktop.DesktopSession
 
 private val Accent = Color(0xFF6A55C8)
 private val ChipOff = Color(0xFF2E3138)
@@ -180,8 +176,6 @@ fun ScreensApp(window: InternalWindow, controller: PresentationController) {
         }
 
         PointerSettings()
-
-        BackupSettings()
 
         AdvancedSettings()
 
@@ -340,84 +334,6 @@ private fun PointerStyleOption(style: DisplaySettings.PointerStyle, selected: Bo
         }
         Text(style.label, color = Color.White, fontSize = 12.sp)
     }
-}
-
-/**
- * Backup della plancia: esporta in Download e importa da lì (es. dal telefono al tablet).
- * L'importazione sostituisce tutto e riavvia l'app, quindi chiede conferma.
- */
-@Composable
-private fun BackupSettings() {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var status by remember { mutableStateOf<String?>(null) }
-    var busy by remember { androidx.compose.runtime.mutableStateOf(false) }
-    var backups by remember { mutableStateOf<List<java.io.File>?>(null) }
-    var pending by remember { mutableStateOf<java.io.File?>(null) }
-
-    Section("Backup della plancia") {
-        Chip("Esporta in Download", selected = false, enabled = !busy) {
-            busy = true
-            status = "Esportazione…"
-            // Stato di adesso su disco prima di copiarlo.
-            DesktopSession.savePresentation(sync = true)
-            scope.launch {
-                status = DesktopBackup.export(context).fold(
-                    { name -> "Salvato in Download: $name" },
-                    { e -> "Esportazione non riuscita: ${e.message}" },
-                )
-                busy = false
-            }
-        }
-        Chip("Importa…", selected = backups != null, enabled = !busy) {
-            pending = null
-            if (!hasFilesAccess(context)) {
-                status = "Serve l'accesso ai file: concedilo sul telefono e riprova"
-                requestFilesAccess(context)
-            } else {
-                backups = DesktopBackup.findBackups()
-                status = if (backups.isNullOrEmpty()) {
-                    "Nessun backup in Download (file ${DesktopBackup.FILE_PREFIX}….zip)"
-                } else {
-                    null
-                }
-            }
-        }
-    }
-    val list = backups
-    if (!list.isNullOrEmpty() && pending == null) {
-        FlowSection("Scegli il backup da importare") {
-            list.take(6).forEach { f ->
-                Chip(f.name.removeSuffix(".zip") + " · " + formatFileSize(f.length()), selected = false) { pending = f }
-            }
-        }
-    }
-    pending?.let { f ->
-        Text(
-            "Importando ${f.name} plancia, finestre, web app, mini-app, segnalibri e impostazioni di " +
-                "questo dispositivo vengono sostituiti, poi l'app si riavvia. Accessi ai siti e dati " +
-                "del browser non sono nel backup.",
-            color = Muted,
-            fontSize = 12.sp,
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Chip("Importa e riavvia", selected = true, enabled = !busy) {
-                busy = true
-                status = "Importazione…"
-                scope.launch {
-                    DesktopBackup.import(context, f).fold(
-                        { RestartActivity.restart(context, save = false) },
-                        { e ->
-                            status = "Importazione non riuscita: ${e.message}"
-                            busy = false
-                        },
-                    )
-                }
-            }
-            Chip("Annulla", selected = false, enabled = !busy) { pending = null }
-        }
-    }
-    status?.let { Text(it, color = Muted, fontSize = 12.sp) }
 }
 
 /** Come [Section] ma le voci vanno a capo se non ci stanno. */

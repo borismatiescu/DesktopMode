@@ -39,6 +39,11 @@ import it.brm4t.desktopmode.desktop.DisplaySettings
 import it.brm4t.desktopmode.desktop.PhoneTouchpad
 import it.brm4t.desktopmode.desktop.SimulatedDisplay
 import kotlinx.coroutines.launch
+import it.brm4t.desktopmode.RestartActivity
+import it.brm4t.desktopmode.desktop.DesktopBackup
+import it.brm4t.desktopmode.presentation.formatFileSize
+import it.brm4t.desktopmode.presentation.hasFilesAccess
+import it.brm4t.desktopmode.presentation.requestFilesAccess
 import kotlin.math.roundToInt
 
 private val Bg = Color(0xFF1B1D22)
@@ -144,6 +149,8 @@ internal fun PhoneSettingsDialog(onOrientationChanged: () -> Unit, onDismiss: ()
                 DisplaySettings.chooseEdgeScrollSpeed(it)
             }
 
+            BackupSection()
+
             Section("Touchpad sopra le altre app")
             Text(
                 "2 tocchi: doppio clic · 2 dita: destro · 3 tocchi: sposta · 5 tocchi: spegni",
@@ -234,6 +241,83 @@ private fun SpeedSlider(title: String, initial: Float, onDone: (Float) -> Unit) 
 @Composable
 private fun Section(title: String) {
     Text(title, color = Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+}
+
+/**
+ * Backup della plancia: esporta in Download e importa da lì (es. dal telefono al tablet).
+ * Qui nel ⚙ del telefono e non nelle Impostazioni della plancia: si usa anche senza monitor.
+ * L'importazione sostituisce tutto e riavvia l'app, quindi chiede conferma.
+ */
+@Composable
+private fun BackupSection() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var status by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var backups by remember { mutableStateOf<List<java.io.File>?>(null) }
+    var pending by remember { mutableStateOf<java.io.File?>(null) }
+
+    Section("Backup della plancia")
+    Grid(listOf("Esporta in Download", "Importa…"), selected = if (backups != null) 1 else -1) { i ->
+        if (busy) return@Grid
+        pending = null
+        if (i == 0) {
+            busy = true
+            status = "Esportazione…"
+            // Stato di adesso su disco prima di copiarlo.
+            DesktopSession.savePresentation(sync = true)
+            scope.launch {
+                status = DesktopBackup.export(context).fold(
+                    { name -> "Salvato in Download: $name" },
+                    { e -> "Esportazione non riuscita: ${e.message}" },
+                )
+                busy = false
+            }
+        } else if (!hasFilesAccess(context)) {
+            status = "Serve l'accesso a tutti i file: concedilo e riprova"
+            requestFilesAccess(context)
+        } else {
+            val found = DesktopBackup.findBackups()
+            backups = found
+            status = if (found.isEmpty()) "Nessun backup in Download (${DesktopBackup.FILE_PREFIX}….zip)" else null
+        }
+    }
+    val list = backups
+    if (!list.isNullOrEmpty() && pending == null) {
+        Text("Scegli il backup da importare", color = Dim, fontSize = 11.sp)
+        val shown = list.take(6)
+        Grid(shown.map { it.name.removeSuffix(".zip").removePrefix(DesktopBackup.FILE_PREFIX) + "\n" + formatFileSize(it.length()) }, selected = -1, columns = 1) { i ->
+            pending = shown[i]
+        }
+    }
+    pending?.let { f ->
+        Text(
+            "Importando ${f.name} plancia, finestre, web app, mini-app, segnalibri e impostazioni di " +
+                "questo dispositivo vengono sostituiti, poi l'app si riavvia. Accessi ai siti e dati " +
+                "del browser non sono nel backup.",
+            color = Dim,
+            fontSize = 11.sp,
+        )
+        Grid(listOf("Importa e riavvia", "Annulla"), selected = 0) { i ->
+            if (busy) return@Grid
+            if (i == 1) {
+                pending = null
+                return@Grid
+            }
+            busy = true
+            status = "Importazione…"
+            scope.launch {
+                DesktopBackup.import(context, f).fold(
+                    { RestartActivity.restart(context, save = false) },
+                    { e ->
+                        status = "Importazione non riuscita: ${e.message}"
+                        busy = false
+                    },
+                )
+            }
+        }
+    }
+    status?.let { Text(it, color = Dim, fontSize = 11.sp) }
 }
 
 /** Scelte a griglia (una sola selezionata). */
