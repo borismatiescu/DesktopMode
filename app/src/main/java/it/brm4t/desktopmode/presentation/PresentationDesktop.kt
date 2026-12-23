@@ -184,7 +184,8 @@ fun PresentationDesktop(
                         contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
                     )
-                } else if (glass != null) {
+                } else {
+                    // Sfondo predefinito scelto nelle ⚙ (di serie lo sfumato scuro; "Nero" = nero pieno).
                     DarkGlassWallpaper()
                 }
 
@@ -574,7 +575,7 @@ fun PresentationDesktop(
                             .align(Alignment.Center)
                             .size(220.dp)
                             .clip(RoundedCornerShape(32.dp))
-                            .background(Color(0xCC6A55C8)),
+                            .background(Fdc.accentFill.copy(alpha = 0.8f)),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(number.toString(), color = Color.White, fontSize = 140.sp)

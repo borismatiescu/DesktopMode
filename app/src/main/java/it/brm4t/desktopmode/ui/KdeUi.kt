@@ -38,7 +38,7 @@ import it.brm4t.desktopmode.kde.KdePc
 
 private val DialogBg = Color(0xFF1B1D22)
 private val RowBg = Color(0xFF24262D)
-private val Accent = Color(0xFF3D7BE0)
+private val Accent: Color get() = it.brm4t.desktopmode.ui.theme.Fdc.accentFill
 private val Dim = Color(0xFF9AA0AA)
 
 /**
@@ -184,7 +184,7 @@ private fun IncomingPanel(pc: KdePc) {
     Text("${pc.name} chiede di associarsi", color = Color.White, fontSize = 14.sp)
     pc.code?.let { CodeBox(it) }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        SmallAction("Accetta", color = Color(0xFF6EA8FE)) { KdeConnect.acceptFromPc(pc.id) }
+        SmallAction("Accetta", color = it.brm4t.desktopmode.ui.theme.Fdc.accent) { KdeConnect.acceptFromPc(pc.id) }
         SmallAction("Rifiuta", color = Color(0xFFFF8A80), onClick = KdeConnect::closeDialog)
     }
 }
@@ -232,7 +232,7 @@ private fun PcRow(pc: KdePc, onClick: (() -> Unit)?) {
 }
 
 @Composable
-private fun SmallAction(label: String, color: Color = Color(0xFF6EA8FE), onClick: () -> Unit) {
+private fun SmallAction(label: String, color: Color = it.brm4t.desktopmode.ui.theme.Fdc.accent, onClick: () -> Unit) {
     Text(
         label,
         color = color,

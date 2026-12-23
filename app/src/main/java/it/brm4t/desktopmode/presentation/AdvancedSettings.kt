@@ -47,7 +47,7 @@ private val Muted = Color(0xFFB0B4BC)
 private val Good = Color(0xFF69F0AE)
 private val Warn = Color(0xFFFFB74D)
 private val Off = Color(0xFF6B7078)
-private val ButtonOn = Color(0xFF6A55C8)
+private val ButtonOn: Color get() = it.brm4t.desktopmode.ui.theme.Fdc.accentFill
 private val ButtonOff = Color(0xFF2E3138)
 
 const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"

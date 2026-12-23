@@ -49,7 +49,7 @@ class MiniAppInstallState(val file: File) {
 }
 
 private val Muted = Color(0xFFB0B4BC)
-private val Accent = Color(0xFF6A55C8)
+private val Accent: Color get() = it.brm4t.desktopmode.ui.theme.Fdc.accentFill
 private val Warn = Color(0xFFFFCC80)
 
 @OptIn(ExperimentalLayoutApi::class)

@@ -343,7 +343,7 @@ internal class FindTarget(private val state: FireState, private val tab: FireTab
 
 private val Panel = Color(0xF52A2D36)
 private val Muted = Color(0xFF8A8F99)
-private val Accent = Color(0xFF3D7BE0)
+private val Accent: Color get() = it.brm4t.desktopmode.ui.theme.Fdc.accentFill
 
 /** La finestra di dialogo della scheda, centrata sopra la pagina (che resta oscurata dietro). */
 @Composable
@@ -442,7 +442,7 @@ private fun ChoiceContent(dialog: ChoiceDialog) {
                     Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(8.dp))
-                        .background(if (on && !dialog.multiple) Color(0x333D7BE0) else Color.Transparent)
+                        .background(if (on && !dialog.multiple) Accent.copy(alpha = 0.2f) else Color.Transparent)
                         .clickable(enabled = !choice.disabled) { dialog.pick(choice) }
                         .padding(horizontal = 10.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -453,7 +453,7 @@ private fun ChoiceContent(dialog: ChoiceDialog) {
                             on -> "●"
                             else -> "○"
                         },
-                        color = if (on) Color(0xFF6EA8FE) else Muted,
+                        color = if (on) it.brm4t.desktopmode.ui.theme.Fdc.accent else Muted,
                         fontSize = 14.sp,
                         modifier = Modifier.width(26.dp),
                     )
@@ -538,7 +538,7 @@ private fun FileContent(dialog: FileDialog) {
                         Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
-                            .background(if (on) Color(0x333D7BE0) else Color.Transparent)
+                            .background(if (on) Accent.copy(alpha = 0.2f) else Color.Transparent)
                             .clickable { if (f.isDirectory) dialog.dir = f else dialog.pick(f) }
                             .padding(horizontal = 8.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -628,7 +628,7 @@ private fun ColorContent(dialog: ColorDialog) {
                             .size(34.dp)
                             .clip(CircleShape)
                             .background(color)
-                            .border(if (hex == dialog.value) 3.dp else 1.dp, if (hex == dialog.value) Color(0xFF6EA8FE) else Color(0xFF55595F), CircleShape)
+                            .border(if (hex == dialog.value) 3.dp else 1.dp, if (hex == dialog.value) it.brm4t.desktopmode.ui.theme.Fdc.accent else Color(0xFF55595F), CircleShape)
                             .clickable { dialog.value = hex },
                     )
                 }

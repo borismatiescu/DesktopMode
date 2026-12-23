@@ -45,6 +45,13 @@ import it.brm4t.desktopmode.presentation.formatFileSize
 import it.brm4t.desktopmode.presentation.hasFilesAccess
 import it.brm4t.desktopmode.presentation.requestFilesAccess
 import kotlin.math.roundToInt
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.drawBehind
+import it.brm4t.desktopmode.presentation.DesktopWallpaper
+import it.brm4t.desktopmode.ui.theme.Accent
 
 private val Bg = Color(0xFF1B1D22)
 private val Cell = Color(0xFF24262D)
@@ -84,7 +91,7 @@ internal fun PhoneSettingsDialog(onOrientationChanged: () -> Unit, onDismiss: ()
                 Text("Impostazioni", color = Color.White, fontSize = 17.sp, modifier = Modifier.weight(1f))
                 Text(
                     "Fatto",
-                    color = Color(0xFF6EA8FE),
+                    color = it.brm4t.desktopmode.ui.theme.Fdc.accent,
                     fontSize = 14.sp,
                     modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onDismiss).padding(8.dp),
                 )
@@ -108,6 +115,18 @@ internal fun PhoneSettingsDialog(onOrientationChanged: () -> Unit, onDismiss: ()
                     DisplaySettings.chooseMicaOn(i == 0)
                 }
             }
+
+            Section("Colore d'accento")
+            AccentPicker()
+
+            Section("Sfondo del desktop")
+            WallpaperPicker()
+            Text(
+                if (DesktopWallpaper.image != null) "Ora c'è una foto: sceglierne uno qui la toglie. Una foto si sceglie da Foto → Usa come sfondo."
+                else "Una foto si sceglie da Foto → Usa come sfondo.",
+                color = Dim,
+                fontSize = 11.sp,
+            )
 
             Section("Taskbar del desktop")
             Grid(listOf("Icone a sinistra", "Icone al centro"), selected = if (DisplaySettings.taskbarCentered) 1 else 0) { i ->
@@ -379,6 +398,62 @@ private fun BackupSection() {
     status?.let { Text(it, color = Dim, fontSize = 11.sp) }
 }
 
+/** Pallini dei colori d'accento: quello scelto ha un anello bianco. */
+@Composable
+private fun AccentPicker() {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+        Accent.entries.forEach { a ->
+            val on = DisplaySettings.accentChoice == a
+            Box(
+                Modifier
+                    .size(40.dp)
+                    .border(2.dp, if (on) Color.White else Color.Transparent, CircleShape)
+                    .padding(5.dp)
+                    .clip(CircleShape)
+                    .background(a.light)
+                    .clickable { DisplaySettings.chooseAccent(a) },
+            )
+        }
+    }
+}
+
+/** Anteprime degli sfondi predefiniti (disegnati come sul monitor). */
+@Composable
+private fun WallpaperPicker() {
+    val context = LocalContext.current
+    val photo = DesktopWallpaper.image != null
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        WallpaperPreset.entries.chunked(4).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                row.forEach { p ->
+                    val on = !photo && DisplaySettings.wallpaperPreset == p
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(16f / 10f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .drawBehind { drawWallpaperPreset(p, size) }
+                                .border(
+                                    if (on) 2.dp else 1.dp,
+                                    if (on) it.brm4t.desktopmode.ui.theme.Fdc.accent else Color(0x26FFFFFF),
+                                    RoundedCornerShape(8.dp),
+                                )
+                                .clickable {
+                                    // Una foto coprirebbe lo sfondo scelto: la si toglie.
+                                    if (photo) DesktopWallpaper.clear(context)
+                                    DisplaySettings.chooseWallpaperPreset(p)
+                                },
+                        )
+                        Text(p.label, color = if (on) Color.White else Dim, fontSize = 11.sp, maxLines = 1)
+                    }
+                }
+                repeat(4 - row.size) { Box(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
 /** Scelte a griglia (una sola selezionata). */
 @Composable
 private fun Grid(labels: List<String>, selected: Int, columns: Int = 2, onPick: (Int) -> Unit) {
@@ -412,8 +487,9 @@ private fun LabeledSlider(
     onChange: (Float) -> Unit,
     onDone: () -> Unit,
 ) {
+    // Superficie di vetro come le scelte a griglia (prima era un grigio pieno anche col vetro acceso).
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Cell).padding(horizontal = 12.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().phoneSurface(RoundedCornerShape(10.dp), Cell).padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
         Row {
             Text(title, color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
@@ -424,7 +500,11 @@ private fun LabeledSlider(
             onValueChange = onChange,
             onValueChangeFinished = onDone,
             valueRange = range,
-            colors = SliderDefaults.colors(thumbColor = Color(0xFF6EA8FE), activeTrackColor = Color(0xFF3D7BE0)),
+            colors = SliderDefaults.colors(
+                thumbColor = it.brm4t.desktopmode.ui.theme.Fdc.accent,
+                activeTrackColor = it.brm4t.desktopmode.ui.theme.Fdc.accentFill,
+                inactiveTrackColor = Color(0x33FFFFFF),
+            ),
         )
     }
 }

@@ -252,7 +252,7 @@ private fun CheckRow(label: String, checked: Boolean, onChange: (Boolean) -> Uni
         Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { onChange(!checked) }.padding(vertical = 6.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(if (checked) "☑" else "☐", color = if (checked) Color(0xFF6EA8FE) else MutedText, fontSize = 16.sp, modifier = Modifier.width(28.dp))
+        Text(if (checked) "☑" else "☐", color = if (checked) it.brm4t.desktopmode.ui.theme.Fdc.accent else MutedText, fontSize = 16.sp, modifier = Modifier.width(28.dp))
         Text(label, color = Color.White, fontSize = 13.sp)
     }
 }
@@ -336,7 +336,7 @@ fun DownloadsPanel(controller: PresentationController, modifier: Modifier, onDon
             Text("Download", color = Color.White, fontSize = 13.sp, modifier = Modifier.weight(1f))
             Text(
                 "Apri cartella",
-                color = Color(0xFF6EA8FE),
+                color = it.brm4t.desktopmode.ui.theme.Fdc.accent,
                 fontSize = 12.sp,
                 modifier = Modifier
                     .clip(RoundedCornerShape(6.dp))
@@ -403,7 +403,7 @@ fun DownloadsPanel(controller: PresentationController, modifier: Modifier, onDon
                                     Modifier
                                         .fillMaxWidth(if (p < 0f) 0.3f else p)
                                         .fillMaxHeight()
-                                        .background(Color(0xFF6EA8FE)),
+                                        .background(it.brm4t.desktopmode.ui.theme.Fdc.accent),
                                 )
                             }
                         }

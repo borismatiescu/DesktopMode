@@ -100,7 +100,7 @@ fun TasksApp(window: InternalWindow, controller: PresentationController) {
                 val f = if (memory.totalMb > 0) used.toFloat() / memory.totalMb else 0f
                 Box(
                     Modifier.fillMaxWidth(f.coerceIn(0f, 1f)).height(8.dp)
-                        .background(if (f > 0.85f) Color(0xFFFF8A80) else Color(0xFF6A55C8)),
+                        .background(if (f > 0.85f) Color(0xFFFF8A80) else it.brm4t.desktopmode.ui.theme.Fdc.accentFill),
                 )
             }
         }

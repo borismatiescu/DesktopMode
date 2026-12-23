@@ -148,7 +148,7 @@ internal fun MediaProgress(dim: Boolean) {
                     valueRange = 0f..duration.toFloat(),
                     colors = SliderDefaults.colors(
                         thumbColor = if (dim) Color(0xFF6A6E78) else Color.White,
-                        activeTrackColor = if (dim) Color(0xFF2A3A55) else Color(0xFF3D7BE0),
+                        activeTrackColor = if (dim) Color(0xFF2A3A55) else it.brm4t.desktopmode.ui.theme.Fdc.accentFill,
                         inactiveTrackColor = if (dim) Color(0xFF16171B) else Color(0xFF2E3138),
                     ),
                     modifier = Modifier.weight(1f),

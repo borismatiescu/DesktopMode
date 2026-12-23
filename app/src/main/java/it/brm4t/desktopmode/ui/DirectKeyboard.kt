@@ -64,8 +64,8 @@ private val PanelBorder = Color(0xFF2E3138)
 fun formatEditableText(
     text: String,
     selection: Pair<Int, Int>?,
-    cursorColor: Color = Color(0xFF6EA8FE),
-    selectionColor: Color = Color(0xFF3D7BE0).copy(alpha = 0.5f),
+    cursorColor: Color = it.brm4t.desktopmode.ui.theme.Fdc.accent,
+    selectionColor: Color = it.brm4t.desktopmode.ui.theme.Fdc.accentFill.copy(alpha = 0.5f),
 ): AnnotatedString = buildAnnotatedString {
     if (selection == null) {
         append(text)

@@ -370,7 +370,7 @@ private fun ActionChip(label: String, primary: Boolean = false, onClick: () -> U
         modifier = Modifier
             .widthIn(max = 140.dp)
             .clip(RoundedCornerShape(8.dp))
-            .background(if (primary) Color(0xFF3D7BE0) else Color.White.copy(alpha = 0.06f))
+            .background(if (primary) Fdc.accentFill else Color.White.copy(alpha = 0.06f))
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp),
     )

@@ -236,7 +236,7 @@ fun FireBrowserApp(window: InternalWindow, controller: PresentationController) {
                             .background(Color(0xFF1B1D22))
                             .then(
                                 if (editing != null) {
-                                    Modifier.border(1.dp, Color(0xFF6EA8FE), RoundedCornerShape(13.dp))
+                                    Modifier.border(1.dp, it.brm4t.desktopmode.ui.theme.Fdc.accent, RoundedCornerShape(13.dp))
                                 } else {
                                     Modifier
                                 },
@@ -275,13 +275,13 @@ fun FireBrowserApp(window: InternalWindow, controller: PresentationController) {
                     // Download in corso o appena finiti.
                     if (FireDownloads.items.isNotEmpty()) {
                         val running = FireDownloads.items.any { it.running }
-                        FireButton("⬇", tint = if (running || downloadsOpen) Color(0xFF6EA8FE) else Color(0xFFD5D8DE)) {
+                        FireButton("⬇", tint = if (running || downloadsOpen) it.brm4t.desktopmode.ui.theme.Fdc.accent else Color(0xFFD5D8DE)) {
                             downloadsOpen = !downloadsOpen
                             menuOpen = false
                             historyOpen = false
                         }
                     }
-                    FireButton("⚙", tint = if (menuOpen || historyOpen) Color(0xFF6EA8FE) else Color(0xFFD5D8DE)) {
+                    FireButton("⚙", tint = if (menuOpen || historyOpen) it.brm4t.desktopmode.ui.theme.Fdc.accent else Color(0xFFD5D8DE)) {
                         downloadsOpen = false
                         if (historyOpen) {
                             historyOpen = false
@@ -298,7 +298,7 @@ fun FireBrowserApp(window: InternalWindow, controller: PresentationController) {
                             Modifier
                                 .fillMaxWidth(progress / 100f)
                                 .fillMaxHeight()
-                                .background(Color(0xFF6EA8FE)),
+                                .background(it.brm4t.desktopmode.ui.theme.Fdc.accent),
                         )
                     }
                 }
@@ -744,7 +744,7 @@ private fun FireMenu(
             ) {
                 Text(
                     "${(tab.zoom * 100).roundToInt()}%",
-                    color = if (tab.zoom == 1f) Color(0xFF8A8F99) else Color(0xFF6EA8FE),
+                    color = if (tab.zoom == 1f) Color(0xFF8A8F99) else it.brm4t.desktopmode.ui.theme.Fdc.accent,
                     fontSize = 12.sp,
                 )
             }
@@ -912,7 +912,7 @@ private fun DensityNotice(context: android.content.Context, onIgnore: () -> Unit
         )
         Text(
             "Riavvia per il layout PC",
-            color = Color(0xFF6EA8FE),
+            color = it.brm4t.desktopmode.ui.theme.Fdc.accent,
             fontSize = 12.sp,
             modifier = Modifier
                 .clip(RoundedCornerShape(6.dp))
@@ -941,7 +941,7 @@ private fun FireNotice(notice: BlockedNotice, state: FireState) {
         if (notice.host != null) {
             Text(
                 "Consenti per ${notice.host}",
-                color = Color(0xFF6EA8FE),
+                color = it.brm4t.desktopmode.ui.theme.Fdc.accent,
                 fontSize = 12.sp,
                 modifier = Modifier
                     .clip(RoundedCornerShape(6.dp))

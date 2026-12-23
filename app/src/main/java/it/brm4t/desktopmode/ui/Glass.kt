@@ -238,33 +238,94 @@ fun DarkGlassWallpaper(modifier: Modifier = Modifier) {
     Box(modifier.fillMaxSize().drawBehind { drawDarkWallpaper(size) })
 }
 
-private fun DrawScope.drawDarkWallpaper(area: Size, phone: Boolean = false) {
+/**
+ * Sfondi predefiniti del desktop, disegnati da codice (nessuna immagine nell'APK): uno sfumato
+ * scuro con tre aloni di colore. Valgono quando non c'è una foto scelta; la Mica li usa uguali,
+ * così le barre del titolo restano intonate. [base] = sfumato, [glows] = colore, x, y, raggio.
+ */
+enum class WallpaperPreset(val label: String, val base: List<Color>, val glows: List<Glow>) {
+    DARK(
+        "Scuro",
+        listOf(Color(0xFF0B0D14), Color(0xFF06070B), Color(0xFF040508)),
+        listOf(Glow(Color(0xFF465AC8), 0.22f, 0.15f, 0.25f, 0.45f), Glow(Color(0xFF783CAA), 0.18f, 0.80f, 0.80f, 0.45f), Glow(Color(0xFF1E788C), 0.12f, 0.60f, 0.10f, 0.35f)),
+    ),
+    NIGHT(
+        "Notte blu",
+        listOf(Color(0xFF0B1226), Color(0xFF070B18), Color(0xFF04060D)),
+        listOf(Glow(Color(0xFF3A6BFF), 0.40f, 0.20f, 0.30f, 0.50f), Glow(Color(0xFF2CB3FF), 0.22f, 0.85f, 0.75f, 0.45f), Glow(Color(0xFF6A4BFF), 0.18f, 0.55f, 0.05f, 0.35f)),
+    ),
+    AURORA(
+        "Aurora",
+        listOf(Color(0xFF07161A), Color(0xFF050D10), Color(0xFF030608)),
+        listOf(Glow(Color(0xFF14C8A0), 0.34f, 0.25f, 0.15f, 0.50f), Glow(Color(0xFF2E8BFF), 0.24f, 0.85f, 0.70f, 0.45f), Glow(Color(0xFF7CFFB0), 0.12f, 0.50f, 0.45f, 0.30f)),
+    ),
+    SUNSET(
+        "Tramonto",
+        listOf(Color(0xFF1A0B12), Color(0xFF10070C), Color(0xFF070407)),
+        listOf(Glow(Color(0xFFFF7A3D), 0.32f, 0.80f, 0.85f, 0.50f), Glow(Color(0xFFE8386E), 0.28f, 0.20f, 0.70f, 0.45f), Glow(Color(0xFF8B3DFF), 0.16f, 0.45f, 0.05f, 0.40f)),
+    ),
+    AMETHYST(
+        "Ametista",
+        listOf(Color(0xFF130B1E), Color(0xFF0B0713), Color(0xFF06040B)),
+        listOf(Glow(Color(0xFF9B5CFF), 0.36f, 0.25f, 0.30f, 0.50f), Glow(Color(0xFFE05CC8), 0.20f, 0.80f, 0.75f, 0.45f), Glow(Color(0xFF4B6BFF), 0.14f, 0.65f, 0.10f, 0.35f)),
+    ),
+    GRAPHITE(
+        "Grafite",
+        listOf(Color(0xFF1C1E24), Color(0xFF131418), Color(0xFF0C0D10)),
+        listOf(Glow(Color(0xFFFFFFFF), 0.05f, 0.30f, 0.20f, 0.55f)),
+    ),
+    BLACK("Nero", listOf(Color.Black, Color.Black), emptyList()),
+}
+
+/** Alone di uno sfondo predefinito: colore, intensità, centro (frazioni dello schermo), raggio. */
+@Immutable
+data class Glow(val color: Color, val alpha: Float, val x: Float, val y: Float, val radius: Float)
+
+/** Uno sfondo predefinito disegnato in un riquadro qualsiasi (anche le anteprime nelle ⚙). */
+fun DrawScope.drawWallpaperPreset(preset: WallpaperPreset, area: Size, dim: Float = 1f) {
     drawRect(
-        Brush.linearGradient(
-            if (phone) {
-                // Telefono: ancora più scuro (OLED: quasi tutti i pixel restano spenti).
-                listOf(Color(0xFF07080C), Color(0xFF030304), Color(0xFF010102))
-            } else {
-                listOf(Color(0xFF0B0D14), Color(0xFF06070B), Color(0xFF040508))
-            },
-            start = Offset.Zero,
-            end = Offset(area.width * 0.6f, area.height),
-        ),
+        Brush.linearGradient(preset.base, start = Offset.Zero, end = Offset(area.width * 0.6f, area.height)),
         size = area,
     )
     val r = max(area.width, area.height)
-    fun glow(color: Color, x: Float, y: Float, radius: Float) = drawRect(
-        Brush.radialGradient(
-            listOf(color, Color.Transparent),
-            center = Offset(area.width * x, area.height * y),
-            radius = r * radius,
-        ),
-        size = area,
-    )
-    val k = if (phone) 0.6f else 1f
-    glow(Color(0x38465AC8).copy(alpha = 0.22f * k), 0.15f, 0.25f, 0.45f)
-    glow(Color(0x2E783CAA).copy(alpha = 0.18f * k), 0.80f, 0.80f, 0.45f)
-    glow(Color(0x1F1E788C).copy(alpha = 0.12f * k), 0.60f, 0.10f, 0.35f)
+    preset.glows.forEach { g ->
+        drawRect(
+            Brush.radialGradient(
+                listOf(g.color.copy(alpha = g.alpha * dim), Color.Transparent),
+                center = Offset(area.width * g.x, area.height * g.y),
+                radius = r * g.radius,
+            ),
+            size = area,
+        )
+    }
+}
+
+private fun DrawScope.drawDarkWallpaper(area: Size, phone: Boolean = false) {
+    if (phone) {
+        // Telefono: sempre lo "Scuro", con la base ancora più nera e gli aloni più deboli
+        // (OLED: quasi tutti i pixel restano spenti).
+        drawRect(
+            Brush.linearGradient(
+                listOf(Color(0xFF07080C), Color(0xFF030304), Color(0xFF010102)),
+                start = Offset.Zero,
+                end = Offset(area.width * 0.6f, area.height),
+            ),
+            size = area,
+        )
+        val r = max(area.width, area.height)
+        WallpaperPreset.DARK.glows.forEach { g ->
+            drawRect(
+                Brush.radialGradient(
+                    listOf(g.color.copy(alpha = g.alpha * 0.6f), Color.Transparent),
+                    center = Offset(area.width * g.x, area.height * g.y),
+                    radius = r * g.radius,
+                ),
+                size = area,
+            )
+        }
+    } else {
+        drawWallpaperPreset(DisplaySettings.wallpaperPreset, area)
+    }
 }
 
 // ---------------------------------------------------------------- Telefono
@@ -291,14 +352,14 @@ internal val PhoneGlassEdge = Color(0x1CFFFFFF)
 internal val PhoneLockGlass = Color(0x0AFFFFFF)
 
 /** Blu della scelta attiva, velato. */
-internal val PhoneGlassAccent = Color(0x993D7BE0)
+internal val PhoneGlassAccent: Color get() = it.brm4t.desktopmode.ui.theme.Fdc.accentFill.copy(alpha = 0.6f)
 
 /** [normal] col vetro del telefono spento, [glass] acceso. */
 fun phoneColor(normal: Color, glass: Color = PhoneGlassFill): Color =
     if (DisplaySettings.glassOnPhone) glass else normal
 
 /** Blu delle scelte attive (pieno senza vetro, velato col vetro). */
-fun phoneAccent(): Color = phoneColor(Color(0xFF3D7BE0), PhoneGlassAccent)
+fun phoneAccent(): Color = phoneColor(it.brm4t.desktopmode.ui.theme.Fdc.accentFill, PhoneGlassAccent)
 
 /** Superficie: col vetro velo + bordo chiaro, altrimenti la tinta piena di sempre. */
 fun Modifier.phoneSurface(shape: Shape, normal: Color, glass: Color = PhoneGlassFill): Modifier =

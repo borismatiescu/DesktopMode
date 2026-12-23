@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import it.brm4t.desktopmode.ui.WallpaperPreset
 import it.brm4t.desktopmode.ui.theme.Accent
 import org.json.JSONObject
 import java.util.concurrent.CopyOnWriteArraySet
@@ -206,6 +207,15 @@ object DisplaySettings {
         prefs?.edit()?.putBoolean(KEY_TASKBAR_CENTERED, value)?.apply()
     }
 
+    /** Sfondo predefinito del desktop (quando non c'è una foto scelta). */
+    var wallpaperPreset by mutableStateOf(WallpaperPreset.DARK)
+        private set
+
+    fun chooseWallpaperPreset(value: WallpaperPreset) {
+        wallpaperPreset = value
+        prefs?.edit()?.putString(KEY_WALLPAPER_PRESET, value.name)?.apply()
+    }
+
     /** Animazioni brevi di finestre e menu; spente = tutto istantaneo come prima. */
     var animations by mutableStateOf(true)
         private set
@@ -293,6 +303,8 @@ object DisplaySettings {
         accentChoice = runCatching { Accent.valueOf(p.getString(KEY_ACCENT, null) ?: "") }.getOrDefault(Accent.BLUE)
         taskbarCentered = p.getBoolean(KEY_TASKBAR_CENTERED, false)
         animations = p.getBoolean(KEY_ANIMATIONS, true)
+        wallpaperPreset = runCatching { WallpaperPreset.valueOf(p.getString(KEY_WALLPAPER_PRESET, null) ?: "") }
+            .getOrDefault(WallpaperPreset.DARK)
     }
 
     // --- Monitor ---
@@ -372,5 +384,6 @@ object DisplaySettings {
     private const val KEY_ACCENT = "accent"
     private const val KEY_TASKBAR_CENTERED = "taskbar_centered"
     private const val KEY_ANIMATIONS = "animations"
+    private const val KEY_WALLPAPER_PRESET = "wallpaper_preset"
     private const val DEFAULT_EDGE_SCROLL = 0.1f
 }

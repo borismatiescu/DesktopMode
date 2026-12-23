@@ -116,7 +116,7 @@ private class WebAppNameTarget(private val draft: WebAppDraft) : TextTarget {
 }
 
 private val Muted = Color(0xFFB0B4BC)
-private val Accent = Color(0xFF6A55C8)
+private val Accent: Color get() = it.brm4t.desktopmode.ui.theme.Fdc.accentFill
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -159,7 +159,7 @@ fun WebAppEditorApp(window: InternalWindow, controller: PresentationController) 
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
                         .background(Color(0xFF2B2E38))
-                        .then(if (draft.nameSelection != null) Modifier.border(1.dp, Color(0xFF6EA8FE), RoundedCornerShape(10.dp)) else Modifier)
+                        .then(if (draft.nameSelection != null) Modifier.border(1.dp, it.brm4t.desktopmode.ui.theme.Fdc.accent, RoundedCornerShape(10.dp)) else Modifier)
                         .clickable { controller.requestKeyboard(WebAppNameTarget(draft)) }
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                 ) {
@@ -221,7 +221,7 @@ private fun IconOption(image: ImageBitmap, label: String?, selected: Boolean, on
             Modifier
                 .size(54.dp)
                 .clip(CircleShape)
-                .border(if (selected) 3.dp else 0.dp, if (selected) Color(0xFF9E8CFF) else Color.Transparent, CircleShape)
+                .border(if (selected) 3.dp else 0.dp, if (selected) it.brm4t.desktopmode.ui.theme.Fdc.accent else Color.Transparent, CircleShape)
                 .clickable(onClick = onClick)
                 .padding(4.dp),
             contentAlignment = Alignment.Center,

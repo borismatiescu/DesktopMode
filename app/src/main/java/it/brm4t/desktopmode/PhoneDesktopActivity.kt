@@ -228,7 +228,7 @@ class PhoneDesktopActivity : ComponentActivity() {
             Modifier
                 .height(28.dp)
                 .clip(RoundedCornerShape(9.dp))
-                .background(if (highlighted) Color(0xFF3D7BE0) else Color.White.copy(alpha = 0.1f))
+                .background(if (highlighted) it.brm4t.desktopmode.ui.theme.Fdc.accentFill else Color.White.copy(alpha = 0.1f))
                 .clickable(onClick = onClick)
                 .padding(horizontal = 10.dp),
             contentAlignment = Alignment.Center,

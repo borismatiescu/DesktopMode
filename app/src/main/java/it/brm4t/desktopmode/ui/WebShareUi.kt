@@ -53,7 +53,7 @@ private val DialogBg = Color(0xFF1B1D22)
 private val RowBg = Color(0xFF24262D)
 private val Dim = Color(0xFF9AA0AA)
 private val Danger = Color(0xFFFF8A80)
-private val Link = Color(0xFF6EA8FE)
+private val Link: Color get() = it.brm4t.desktopmode.ui.theme.Fdc.accent
 
 /**
  * Tasto Trasmetti: scelta fra schermo wireless (pannello Trasmetti di Android) e browser web.

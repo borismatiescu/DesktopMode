@@ -101,7 +101,7 @@ fun InstallerApp(window: InternalWindow) {
                 fontSize = 14.sp,
                 modifier = Modifier
                     .clip(RoundedCornerShape(16.dp))
-                    .background(if (state.busy || !state.loaded) Color(0xFF2E3138) else Color(0xFF6A55C8))
+                    .background(if (state.busy || !state.loaded) Color(0xFF2E3138) else it.brm4t.desktopmode.ui.theme.Fdc.accentFill)
                     .clickable(enabled = !state.busy && state.loaded) {
                         state.busy = true
                         state.message = null

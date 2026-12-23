@@ -328,7 +328,7 @@ private fun ArchiveAction(label: String, enabled: Boolean, onClick: () -> Unit) 
     Box(
         Modifier
             .clip(RoundedCornerShape(10.dp))
-            .background(if (enabled) Color(0xFF3D7BE0) else Color(0xFF353943))
+            .background(if (enabled) it.brm4t.desktopmode.ui.theme.Fdc.accentFill else Color(0xFF353943))
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 5.dp),
     ) {

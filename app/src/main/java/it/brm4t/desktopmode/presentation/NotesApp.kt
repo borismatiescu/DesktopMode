@@ -185,7 +185,7 @@ private fun BarButton(label: String, enabled: Boolean, onClick: () -> Unit) {
         fontSize = 12.sp,
         modifier = Modifier
             .clip(RoundedCornerShape(8.dp))
-            .background(if (enabled) Color(0xFF3D7BE0) else Color(0xFF33363E))
+            .background(if (enabled) it.brm4t.desktopmode.ui.theme.Fdc.accentFill else Color(0xFF33363E))
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 5.dp),
     )

@@ -172,7 +172,7 @@ private fun LearnedWordsDialog(onDismiss: () -> Unit) {
                 Text("Parole imparate", color = Color.White, fontSize = 17.sp, modifier = Modifier.weight(1f))
                 Text(
                     "Fatto",
-                    color = Color(0xFF6EA8FE),
+                    color = it.brm4t.desktopmode.ui.theme.Fdc.accent,
                     fontSize = 14.sp,
                     modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onDismiss).padding(8.dp),
                 )
@@ -183,7 +183,7 @@ private fun LearnedWordsDialog(onDismiss: () -> Unit) {
                     onValueChange = { draft = it.filter { c -> c.isLetter() }.take(32) },
                     singleLine = true,
                     textStyle = TextStyle(color = Color.White, fontSize = 16.sp),
-                    cursorBrush = SolidColor(Color(0xFF6EA8FE)),
+                    cursorBrush = SolidColor(it.brm4t.desktopmode.ui.theme.Fdc.accent),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { add() }),
                     modifier = Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(phoneColor(RowBg))

@@ -49,7 +49,7 @@ import it.brm4t.desktopmode.shizuku.ShizukuShell
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 
-private val Accent = Color(0xFF6A55C8)
+private val Accent: Color get() = it.brm4t.desktopmode.ui.theme.Fdc.accentFill
 private val ChipOff = Color(0xFF2E3138)
 private val Muted = Color(0xFFB0B4BC)
 
@@ -287,7 +287,7 @@ private fun PointerSettings() {
                         .size(34.dp)
                         .clip(CircleShape)
                         .background(Color(argb))
-                        .border(if (selected) 3.dp else 1.dp, if (selected) Color(0xFF9E8CFF) else Color(0xFF55595F), CircleShape)
+                        .border(if (selected) 3.dp else 1.dp, if (selected) it.brm4t.desktopmode.ui.theme.Fdc.accent else Color(0xFF55595F), CircleShape)
                         .clickable { DisplaySettings.setPointer(color = argb) },
                 )
             }

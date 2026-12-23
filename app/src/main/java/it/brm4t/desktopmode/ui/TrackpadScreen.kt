@@ -958,7 +958,7 @@ internal fun SimulateBall(size: androidx.compose.ui.unit.Dp) {
         Box(
             Modifier
                 .size(size)
-                .phoneSurface(RoundedCornerShape(12.dp), if (on) Color(0xFF3D7BE0) else Color(0xFF1C1E24), if (on) PhoneGlassAccent else PhoneGlassFill)
+                .phoneSurface(RoundedCornerShape(12.dp), if (on) it.brm4t.desktopmode.ui.theme.Fdc.accentFill else Color(0xFF1C1E24), if (on) PhoneGlassAccent else PhoneGlassFill)
                 .combinedClickable(
                     onClick = { scope.launch { sim.toggle(context) } },
                     onLongClick = { menuOpen = true },
@@ -1093,7 +1093,7 @@ internal fun NavigationBar(
                     painterResource(R.drawable.ic_nav_gamepad),
                     contentDescription = "Pad e modalità gioco",
                     tint = when {
-                        gamepadActive -> Color(0xFF6EA8FE)
+                        gamepadActive -> it.brm4t.desktopmode.ui.theme.Fdc.accent
                         gameAvailable -> Color(0xFFFF5252)
                         else -> Color(0xFFD5D8DE)
                     },

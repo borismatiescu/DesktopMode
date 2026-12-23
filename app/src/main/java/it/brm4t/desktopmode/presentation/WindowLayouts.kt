@@ -100,8 +100,8 @@ fun SnapPreview(zone: SnapZone, area: IntSize) {
             .offset { IntOffset((b.left + pad).roundToInt(), (b.top + pad).roundToInt()) }
             .size(with(density) { (b.width - pad * 2).toDp() }, with(density) { (b.height - pad * 2).toDp() })
             .clip(RoundedCornerShape(12.dp))
-            .background(Color(0x334A90E2))
-            .border(2.dp, Color(0xAA8AB8F0), RoundedCornerShape(12.dp)),
+            .background(it.brm4t.desktopmode.ui.theme.Fdc.accent.copy(alpha = 0.18f))
+            .border(2.dp, it.brm4t.desktopmode.ui.theme.Fdc.accent.copy(alpha = 0.65f), RoundedCornerShape(12.dp)),
     )
 }
 
@@ -140,12 +140,12 @@ fun WindowSwitcher(controller: PresentationController) {
                         .clip(RoundedCornerShape(12.dp))
                         .background(
                             when {
-                                selected && glass -> Color(0x426EA8FE)
-                                selected -> Color(0xFF3A5F8F)
+                                selected && glass -> it.brm4t.desktopmode.ui.theme.Fdc.accent.copy(alpha = 0.26f)
+                                selected -> it.brm4t.desktopmode.ui.theme.Fdc.accentFill.copy(alpha = 0.7f)
                                 else -> glassColor(Color(0xFF2A2D35))
                             },
                         )
-                        .border(2.dp, if (selected) Color(0xFF8AB8F0) else Color.Transparent, RoundedCornerShape(12.dp))
+                        .border(2.dp, if (selected) it.brm4t.desktopmode.ui.theme.Fdc.accent else Color.Transparent, RoundedCornerShape(12.dp))
                         .clickable { controller.commitSwitcher(i) }
                         .padding(12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,

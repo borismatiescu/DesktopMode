@@ -328,7 +328,7 @@ private fun PhotoButton(label: String, modifier: Modifier = Modifier, primary: B
         fontSize = 13.sp,
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
-            .background(if (primary) Color(0xFF3D7BE0) else Color(0x99000000))
+            .background(if (primary) it.brm4t.desktopmode.ui.theme.Fdc.accentFill else Color(0x99000000))
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 6.dp),
     )
@@ -594,14 +594,14 @@ fun MediaPlayerApp(window: InternalWindow) {
                     state.positionAt = android.os.SystemClock.elapsedRealtime()
                 },
                 valueRange = 0f..duration.coerceAtLeast(1).toFloat(),
-                colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color(0xFF3D7BE0)),
+                colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = it.brm4t.desktopmode.ui.theme.Fdc.accentFill),
                 modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
             )
             Text(formatTime(duration), color = Color(0xFFB0B4BC), fontSize = 11.sp)
             Spacer(Modifier.width(6.dp))
             Text(
                 if (state.fullscreen) "🗗" else "⛶",
-                color = if (state.fullscreen) Color(0xFF6EA8FE) else Color.White,
+                color = if (state.fullscreen) it.brm4t.desktopmode.ui.theme.Fdc.accent else Color.White,
                 fontSize = 16.sp,
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
