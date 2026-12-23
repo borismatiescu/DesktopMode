@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import org.json.JSONObject
 import java.util.concurrent.CopyOnWriteArraySet
@@ -116,6 +117,33 @@ object DisplaySettings {
         prefs?.edit()?.putFloat(KEY_WEAR_GYRO_SPEED, wearGyroSpeed)?.apply()
     }
 
+    /**
+     * Telefono come puntatore col giroscopio (come l'orologio): [phonePointerEnabled] = opzione
+     * nelle Impostazioni (mostra l'icona nel touchpad), [phonePointerOn] = icona accesa,
+     * [phoneGyroSpeed] = sensibilità, separata dall'orologio (il telefono si muove diversamente dal polso).
+     */
+    var phonePointerEnabled by mutableStateOf(false)
+        private set
+    var phonePointerOn by mutableStateOf(false)
+        private set
+    var phoneGyroSpeed by mutableFloatStateOf(1f)
+        private set
+
+    fun choosePhonePointerEnabled(value: Boolean) {
+        phonePointerEnabled = value
+        prefs?.edit()?.putBoolean(KEY_PHONE_POINTER_ENABLED, value)?.apply()
+    }
+
+    fun choosePhonePointerOn(value: Boolean) {
+        phonePointerOn = value
+        prefs?.edit()?.putBoolean(KEY_PHONE_POINTER_ON, value)?.apply()
+    }
+
+    fun choosePhoneGyroSpeed(value: Float) {
+        phoneGyroSpeed = value.coerceIn(MIN_SPEED, MAX_SPEED)
+        prefs?.edit()?.putFloat(KEY_PHONE_GYRO_SPEED, phoneGyroSpeed)?.apply()
+    }
+
     /** Limiti degli slider delle sensibilità. */
     const val MIN_SPEED = 0.3f
     const val MAX_SPEED = 3f
@@ -182,6 +210,9 @@ object DisplaySettings {
         edgeScroll = p.getFloat(KEY_EDGE_SCROLL, DEFAULT_EDGE_SCROLL)
         edgeScrollSpeed = p.getFloat(KEY_EDGE_SCROLL_SPEED, 1f)
         wearGyroSpeed = p.getFloat(KEY_WEAR_GYRO_SPEED, 1f)
+        phonePointerEnabled = p.getBoolean(KEY_PHONE_POINTER_ENABLED, false)
+        phonePointerOn = p.getBoolean(KEY_PHONE_POINTER_ON, false)
+        phoneGyroSpeed = p.getFloat(KEY_PHONE_GYRO_SPEED, 1f)
     }
 
     // --- Monitor ---
@@ -250,5 +281,8 @@ object DisplaySettings {
     private const val KEY_EDGE_SCROLL = "edge_scroll"
     private const val KEY_EDGE_SCROLL_SPEED = "edge_scroll_speed"
     private const val KEY_WEAR_GYRO_SPEED = "wear_gyro_speed"
+    private const val KEY_PHONE_POINTER_ENABLED = "phone_pointer_enabled"
+    private const val KEY_PHONE_POINTER_ON = "phone_pointer_on"
+    private const val KEY_PHONE_GYRO_SPEED = "phone_gyro_speed"
     private const val DEFAULT_EDGE_SCROLL = 0.1f
 }

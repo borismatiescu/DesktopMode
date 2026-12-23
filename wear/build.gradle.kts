@@ -54,6 +54,8 @@ android {
 }
 
 dependencies {
+    // Puntatore col giroscopio (lo stesso del telefono)
+    implementation(project(":gyro"))
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.ui)

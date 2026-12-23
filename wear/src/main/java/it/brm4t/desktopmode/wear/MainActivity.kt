@@ -34,6 +34,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
 import androidx.core.view.ViewConfigurationCompat
+import it.brm4t.desktopmode.gyro.Forward
+import it.brm4t.desktopmode.gyro.GyroPointer
 
 /**
  * Touchpad a schermo intero:
@@ -57,7 +59,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         sender = PointerSender(applicationContext)
-        gyro = GyroPointer(applicationContext, sender)
+        gyro = GyroPointer(applicationContext, sender, Forward.WATCH)
         gyroMode = intent.getBooleanExtra(EXTRA_GYRO, false)
         setContent { Touchpad(sender, gyro, gyroMode) }
     }

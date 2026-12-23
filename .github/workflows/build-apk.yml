@@ -74,7 +74,7 @@ jobs:
       - name: Test unitari
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest --stacktrace
+          ./gradlew :app:testDebugUnitTest :gyro:testDebugUnitTest --stacktrace
 
       # Rapporto dei test da scaricare dagli Artifacts quando qualcosa non va.
       - uses: actions/upload-artifact@v4

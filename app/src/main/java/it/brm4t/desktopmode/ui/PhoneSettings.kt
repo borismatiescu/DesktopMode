@@ -199,6 +199,31 @@ internal fun PhoneSettingsDialog(onOrientationChanged: () -> Unit, onDismiss: ()
                 DisplaySettings.chooseWearGyroSpeed(it)
             }
 
+            // Lo stesso puntatore dell'orologio, col telefono tenuto come un telecomando.
+            Section("Telefono come puntatore")
+            val gyroAvailable = remember { it.brm4t.desktopmode.desktop.PhonePointer.available(context) }
+            Text(
+                if (gyroAvailable) {
+                    "Come l'orologio: punta il telefono verso il monitor e giralo per muovere il cursore; " +
+                        "ruotalo di scatto (come una chiave) = click, due volte = tasto destro. " +
+                        "Si accende dall'icona in alto a destra del touchpad."
+                } else {
+                    "Questo telefono non ha il giroscopio."
+                },
+                color = Dim,
+                fontSize = 11.sp,
+            )
+            if (gyroAvailable) {
+                Grid(listOf("Abilitato", "Disabilitato"), selected = if (DisplaySettings.phonePointerEnabled) 0 else 1) { i ->
+                    DisplaySettings.choosePhonePointerEnabled(i == 0)
+                }
+                if (DisplaySettings.phonePointerEnabled) {
+                    SpeedSlider("Sensibilità giroscopio", DisplaySettings.phoneGyroSpeed) {
+                        DisplaySettings.choosePhoneGyroSpeed(it)
+                    }
+                }
+            }
+
             // In fondo: si usa di rado. Icona "Desktop Auto" (serve ad Android Auto per mostrare
             // l'app nell'auto; sul telefono apre le impostazioni di Android Auto).
             Section("Android Auto")

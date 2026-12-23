@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.google.android.gms.wearable.Wearable
+import it.brm4t.desktopmode.gyro.GyroTarget
 import java.nio.ByteBuffer
 
 /**
@@ -23,7 +24,7 @@ import java.nio.ByteBuffer
  * trascinamento/scorrimento fermo (ogni [KEEPALIVE_MS], per dire al telefono "il gesto è ancora
  * aperto": se i segnali smettono, il telefono lo chiude da solo e il tasto non resta premuto).
  */
-class PointerSender(context: Context) {
+class PointerSender(context: Context) : GyroTarget {
 
     /** true se il telefono è stato trovato (serve solo a mostrare lo stato a schermo). */
     var connected by mutableStateOf(false)
@@ -80,12 +81,12 @@ class PointerSender(context: Context) {
     fun move(dx: Float, dy: Float) = accumulate(MOVE, dx, dy)
     fun dragMove(dx: Float, dy: Float) = accumulate(DRAG_MOVE, dx, dy)
     fun scrollMove(dx: Float, dy: Float) = accumulate(SCROLL_MOVE, dx, dy)
-    fun gyroMove(dx: Float, dy: Float) = accumulate(GYRO_MOVE, dx, dy)
-    fun gyroDragMove(dx: Float, dy: Float) = accumulate(GYRO_DRAG_MOVE, dx, dy)
+    override fun gyroMove(dx: Float, dy: Float) = accumulate(GYRO_MOVE, dx, dy)
+    override fun gyroDragMove(dx: Float, dy: Float) = accumulate(GYRO_DRAG_MOVE, dx, dy)
 
-    fun click() = event(CLICK)
+    override fun click() = event(CLICK)
     fun playPause() = event(PLAY_PAUSE)
-    fun rightClick() = event(RIGHT_CLICK)
+    override fun rightClick() = event(RIGHT_CLICK)
     fun dragStart() = event(DRAG_START)
     fun dragEnd() = event(DRAG_END)
     fun scrollStart() = event(SCROLL_START)

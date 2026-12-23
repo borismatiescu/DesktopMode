@@ -96,6 +96,8 @@ dependencies {
     implementation(libs.shizuku.provider)
     // Data Layer: riceve i comandi del touchpad dall'orologio Wear OS
     implementation(libs.play.services.wearable)
+    // Telefono come puntatore col giroscopio: stesso codice dell'orologio
+    implementation(project(":gyro"))
     // La libreria Wear porta con sé un Fragment vecchio (1.1): il lint di release lo segnala come
     // errore fatale su registerForActivityResult. Lo alziamo noi.
     implementation(libs.androidx.fragment)
