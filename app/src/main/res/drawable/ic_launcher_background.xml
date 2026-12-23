@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Sfondo icona "Notte": quasi nero, con un'unica luce viola al centro (dietro il monitor di vetro) e un
-     riflesso ciano dietro il telefono. Poche luci di proposito: la prima versione con l'aurora a quattro
-     colori era troppo carica. -->
+<!-- Sfondo icona "Notte": quasi nero, con un'unica luce viola al centro (dietro il monitor di vetro).
+     Una sola luce di proposito: la prima versione con l'aurora a quattro colori era troppo carica. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
@@ -31,20 +30,6 @@
                 <item android:offset="0" android:color="#CC7C3AED" />
                 <item android:offset="0.5" android:color="#397C3AED" />
                 <item android:offset="1" android:color="#007C3AED" />
-            </gradient>
-        </aapt:attr>
-    </path>
-
-    <!-- Riflesso ciano dietro il telefono -->
-    <path android:pathData="M0,0h108v108h-108z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:type="radial"
-                android:centerX="74" android:centerY="70"
-                android:gradientRadius="22">
-                <item android:offset="0" android:color="#8C06B6D4" />
-                <item android:offset="0.5" android:color="#2706B6D4" />
-                <item android:offset="1" android:color="#0006B6D4" />
             </gradient>
         </aapt:attr>
     </path>
