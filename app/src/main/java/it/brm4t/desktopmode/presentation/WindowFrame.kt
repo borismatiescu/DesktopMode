@@ -1,6 +1,19 @@
 package it.brm4t.desktopmode.presentation
 
+import it.brm4t.desktopmode.ui.FdcIcons
+import it.brm4t.desktopmode.ui.hoverSurface
 import it.brm4t.desktopmode.ui.micaBackground
+import it.brm4t.desktopmode.ui.theme.Fdc
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.Dp
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -47,6 +60,9 @@ private val TitleColor = Color(0xFF2A2D35)
 private val TitleActive = Color(0xFF33373F)
 private val MicaActive = Color(0xCC121318)
 private val MicaInactive = Color(0xEB121318)
+private val BorderActive = Color(0x21FFFFFF)
+private val BorderInactive = Color(0x12FFFFFF)
+private val TitleInactiveText = Color(0xFF8B909A)
 private const val MIN_W = 360f
 private const val MIN_H = 240f
 
@@ -103,6 +119,9 @@ fun WindowFrame(
             // A tutto schermo niente ombra/ritaglio: sono livelli grafici in più sopra i video.
             .then(if (maximized) Modifier else Modifier.shadow(if (isActive) 16.dp else 6.dp, shape).clip(shape))
             .background(FrameColor)
+            // Bordo chiaro di 1 dp: stacca la finestra dallo sfondo scuro e da quelle sotto (più
+            // visibile se attiva). Solo un contorno disegnato, nessun livello in più.
+            .then(if (maximized) Modifier else Modifier.border(1.dp, if (isActive) BorderActive else BorderInactive, shape))
             // Qualsiasi click nella finestra la porta in primo piano.
             .pointerInput(window.id) {
                 awaitEachGesture {
@@ -169,12 +188,22 @@ private fun TitleBar(
             .padding(start = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // Icona dell'app: si riconosce la finestra a colpo d'occhio (spenta se inattiva).
+        val icon = remember(window.appId) { controller.appIcon(window.appId) }
+        if (icon != null) {
+            Image(
+                icon,
+                contentDescription = null,
+                modifier = Modifier.padding(end = 8.dp).size(16.dp),
+                alpha = if (isActive) 1f else 0.55f,
+            )
+        }
         if (titleContent != null) {
             Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.CenterStart) { titleContent() }
         } else {
             Text(
                 window.title.ifBlank { controller.appLabel(window.appId) },
-                color = if (isActive) Color.White else Color(0xFFB0B4BC),
+                color = if (isActive) Color.White else TitleInactiveText,
                 fontSize = 12.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -182,23 +211,49 @@ private fun TitleBar(
             )
         }
         // Due monitor: sposta la finestra sull'altro schermo (il cursore la segue).
-        if (controller.screens.size > 1) TitleButton("⇄") { controller.moveToOtherScreen(window) }
-        TitleButton("—") { controller.minimize(window) }
-        TitleButton(if (window.maximized) "❐" else "□") { controller.toggleMaximize(window) }
-        TitleButton("✕", color = Color(0xFFFF8A8E)) { controller.close(window) }
+        if (controller.screens.size > 1) TitleButton(FdcIcons.Swap, isActive) { controller.moveToOtherScreen(window) }
+        TitleButton(FdcIcons.Minimize, isActive) { controller.minimize(window) }
+        TitleButton(if (window.maximized) FdcIcons.Restore else FdcIcons.Maximize, isActive, iconSize = 13.dp) {
+            controller.toggleMaximize(window)
+        }
+        TitleButton(FdcIcons.Close, isActive, close = true) { controller.close(window) }
     }
 }
 
+/**
+ * Pulsante della barra del titolo: icona vettoriale (prima caratteri Unicode, diversi da telefono
+ * a telefono), velo chiaro al passaggio del mouse; il chiudi diventa rosso pieno come in Windows.
+ */
 @Composable
-private fun TitleButton(label: String, color: Color = Color(0xFFD5D8DE), onClick: () -> Unit) {
+private fun TitleButton(
+    icon: ImageVector,
+    isActive: Boolean,
+    close: Boolean = false,
+    iconSize: Dp = 15.dp,
+    onClick: () -> Unit,
+) {
+    val source = remember { MutableInteractionSource() }
+    val hovered by source.collectIsHoveredAsState()
+    val tint = when {
+        close && hovered -> Color.White
+        hovered -> Color.White
+        isActive -> Color(0xFFC9CCD3)
+        else -> Color(0xFF7D828C)
+    }
     Box(
         Modifier
-            .width(42.dp)
+            .width(46.dp)
             .fillMaxHeight()
-            .clickable(onClick = onClick),
+            .hoverSurface(
+                source,
+                shape = RectangleShape,
+                hover = if (close) Fdc.CloseHover else Fdc.Hover,
+                pressed = if (close) Fdc.ClosePressed else Color(0x0AFFFFFF),
+            )
+            .clickable(interactionSource = source, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, color = color, fontSize = 13.sp)
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(iconSize))
     }
 }
 

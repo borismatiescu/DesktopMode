@@ -22,6 +22,7 @@ import it.brm4t.desktopmode.desktop.InputBackend
 import it.brm4t.desktopmode.desktop.OverlayLifecycleOwner
 import it.brm4t.desktopmode.desktop.ViewInputBackend
 import it.brm4t.desktopmode.shizuku.ShizukuInputBackend
+import it.brm4t.desktopmode.ui.theme.DesktopModeTheme
 
 /**
  * Finestra di "presentazione" sullo schermo esterno (Presentation API, come PPSSPP o Slides).
@@ -74,7 +75,9 @@ class DesktopPresentation(
             setViewTreeLifecycleOwner(owner)
             setViewTreeViewModelStoreOwner(activity)
             setViewTreeSavedStateRegistryOwner(owner)
-            setContent { content() }
+            // Tema scuro dell'app anche sul monitor: senza, i pochi componenti Material (slider,
+            // campi, menu a tendina) prendevano i colori chiari di base.
+            setContent { DesktopModeTheme { content() } }
         }
         setContentView(view)
         // Una plancia per display: il cursore usa quella dello schermo su cui si trova.

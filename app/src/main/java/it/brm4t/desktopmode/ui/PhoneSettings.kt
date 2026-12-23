@@ -109,6 +109,17 @@ internal fun PhoneSettingsDialog(onOrientationChanged: () -> Unit, onDismiss: ()
                 }
             }
 
+            Section("Taskbar del desktop")
+            Grid(listOf("Icone a sinistra", "Icone al centro"), selected = if (DisplaySettings.taskbarCentered) 1 else 0) { i ->
+                DisplaySettings.chooseTaskbarCentered(i == 1)
+            }
+
+            Section("Animazioni sul desktop")
+            Grid(listOf("Sì", "No"), selected = if (DisplaySettings.animations) 0 else 1) { i ->
+                DisplaySettings.chooseAnimations(i == 0)
+            }
+            Text("Finestre e menu che si aprono e chiudono con un breve movimento.", color = Dim, fontSize = 11.sp)
+
             Section("Effetto vetro sul telefono")
             val phoneGlass = DisplaySettings.PhoneGlass.entries
             Grid(phoneGlass.map { it.label }, selected = phoneGlass.indexOf(DisplaySettings.phoneGlass), columns = 3) { i ->

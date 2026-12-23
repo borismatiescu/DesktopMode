@@ -65,6 +65,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import it.brm4t.desktopmode.data.AppInfo
+import it.brm4t.desktopmode.desktop.DisplaySettings
+import it.brm4t.desktopmode.ui.theme.Fdc
 import it.brm4t.desktopmode.desktop.OpenWindow
 import it.brm4t.desktopmode.shizuku.PhoneStatus
 import androidx.compose.foundation.layout.offset
@@ -81,7 +83,6 @@ const val TASKBAR_HEIGHT_DP = 40
 private val BarColor = Color(0xE6101116)
 private val DrawerColor = Color(0xF21B1D24)
 private val FieldColor = Color(0xFF2B2E38)
-private val Accent = Color(0xFF6EA8FE)
 
 fun filterApps(apps: List<AppInfo>, query: String): List<AppInfo> =
     if (query.isBlank()) apps else apps.filter { it.label.contains(query.trim(), ignoreCase = true) }
@@ -289,13 +290,55 @@ private fun Taskbar(
     modifier: Modifier,
     onHoverWindow: ((Pair<OpenWindow, Float>?) -> Unit)? = null,
 ) {
+    val windows: @Composable () -> Unit = {
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            openWindows.forEachIndexed { index, w ->
+                val app = apps.firstOrNull { it.packageName == w.packageName }
+                RunningAppButton(app, w, isActive = index == 0, onClick = { onSwitch(w) }, onHover = onHoverWindow)
+            }
+        }
+    }
+    val tray: @Composable () -> Unit = {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            trayExtras?.let {
+                it()
+                Spacer(Modifier.width(8.dp))
+            }
+            BatteryIndicator()
+            TemperatureIndicator()
+            Spacer(Modifier.width(6.dp))
+            Clock()
+            Spacer(Modifier.width(2.dp))
+            BellButton(count = notificationCount, active = notificationsOpen, onClick = onBell)
+        }
+    }
+    val bar = modifier
+        .fillMaxWidth()
+        .height(TASKBAR_HEIGHT_DP.dp)
+        // Vetro se la plancia l'ha acceso (LocalGlass), altrimenti la tinta di sempre.
+        .glassBar(BarColor)
+        .padding(horizontal = 8.dp)
+    if (DisplaySettings.taskbarCentered) {
+        CenteredTaskbar(
+            modifier = bar,
+            start = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    HomeButton(active = drawerOpen, onClick = onHome)
+                    Spacer(Modifier.width(4.dp))
+                    windows()
+                }
+            },
+            mini = nowPlayingMini,
+            tray = tray,
+        )
+        return
+    }
     Row(
-        modifier
-            .fillMaxWidth()
-            .height(TASKBAR_HEIGHT_DP.dp)
-            // Vetro se la plancia l'ha acceso (LocalGlass), altrimenti la tinta di sempre.
-            .glassBar(BarColor)
-            .padding(horizontal = 8.dp),
+        bar,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -303,33 +346,47 @@ private fun Taskbar(
         Spacer(Modifier.width(6.dp))
         // Parte centrale: le finestre aperte (scorrono se sono troppe) e, se avanza spazio,
         // il mini lettore musicale. Senza spazio il lettore sparisce invece di coprire la campanella.
-        TaskbarMiddle(
-            modifier = Modifier.weight(1f),
-            windows = {
-                Row(
-                    Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    openWindows.forEachIndexed { index, w ->
-                        val app = apps.firstOrNull { it.packageName == w.packageName }
-                        RunningAppButton(app, w, isActive = index == 0, onClick = { onSwitch(w) }, onHover = onHoverWindow)
-                    }
-                }
-            },
-            mini = nowPlayingMini,
-        )
+        TaskbarMiddle(modifier = Modifier.weight(1f), windows = windows, mini = nowPlayingMini)
         Spacer(Modifier.width(8.dp))
-        trayExtras?.let {
-            it()
-            Spacer(Modifier.width(8.dp))
+        tray()
+    }
+}
+
+/**
+ * Taskbar con il tasto Start e le finestre al centro (opzione nelle Impostazioni): area di sistema
+ * a destra; il mini lettore va a sinistra, dove ora c'è spazio libero, solo se ci sta. Con troppe
+ * finestre il gruppo centrale si sposta a sinistra invece di finire sotto l'area di sistema.
+ */
+@Composable
+private fun CenteredTaskbar(
+    modifier: Modifier,
+    start: @Composable () -> Unit,
+    mini: (@Composable () -> Unit)?,
+    tray: @Composable () -> Unit,
+) {
+    Layout(
+        modifier = modifier.clipToBounds(),
+        content = {
+            Box { start() }
+            Box { tray() }
+            if (mini != null) Box { mini() }
+        },
+    ) { measurables, constraints ->
+        val loose = constraints.copy(minWidth = 0)
+        val w = constraints.maxWidth
+        val gap = 10.dp.roundToPx()
+        val trayP = measurables[1].measure(loose)
+        val startP = measurables[0].measure(loose.copy(maxWidth = (w - trayP.width - gap).coerceAtLeast(0)))
+        val startX = minOf((w - startP.width) / 2, w - trayP.width - gap - startP.width).coerceAtLeast(0)
+        val miniP = measurables.getOrNull(2)
+            ?.measure(loose.copy(maxWidth = Constraints.Infinity))
+            ?.takeIf { it.width + gap <= startX }
+        val h = constraints.maxHeight
+        layout(w, h) {
+            miniP?.placeRelative(0, (h - miniP.height) / 2)
+            startP.placeRelative(startX, (h - startP.height) / 2)
+            trayP.placeRelative(w - trayP.width, (h - trayP.height) / 2)
         }
-        BatteryIndicator()
-        TemperatureIndicator()
-        Spacer(Modifier.width(10.dp))
-        Clock()
-        Spacer(Modifier.width(4.dp))
-        BellButton(count = notificationCount, active = notificationsOpen, onClick = onBell)
     }
 }
 
@@ -368,10 +425,13 @@ private fun TaskbarMiddle(
 private fun HomeButton(active: Boolean, onClick: () -> Unit) {
     Box(
         Modifier
-            .size(32.dp)
-            .clip(RoundedCornerShape(9.dp))
-            .background(if (active) Accent.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.08f))
-            .clickable(onClick = onClick),
+            .size(width = 38.dp, height = 34.dp)
+            .hoverClickable(
+                shape = RoundedCornerShape(7.dp),
+                rest = if (active) Fdc.accent.copy(alpha = 0.30f) else Color.Transparent,
+                hover = if (active) Fdc.accent.copy(alpha = 0.38f) else Fdc.Hover,
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         // Icona "griglia di app" 3x3.
@@ -394,6 +454,7 @@ private fun RunningAppButton(
     onHover: ((Pair<OpenWindow, Float>?) -> Unit)? = null,
 ) {
     var centerX by remember { mutableStateOf(0f) }
+    val source = remember { MutableInteractionSource() }
     Column(
         Modifier
             .then(
@@ -411,10 +472,14 @@ private fun RunningAppButton(
                         }
                     },
             )
-            .size(36.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (isActive) Color.White.copy(alpha = 0.12f) else Color.Transparent)
-            .clickable(onClick = onClick),
+            .size(width = 40.dp, height = 36.dp)
+            .hoverSurface(
+                source,
+                shape = RoundedCornerShape(7.dp),
+                rest = if (isActive) Color.White.copy(alpha = 0.10f) else Color.Transparent,
+                hover = if (isActive) Color.White.copy(alpha = 0.14f) else Fdc.Hover,
+            )
+            .clickable(interactionSource = source, indication = null, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -432,13 +497,14 @@ private fun RunningAppButton(
                 )
             }
         }
-        Spacer(Modifier.height(2.dp))
+        Spacer(Modifier.height(3.dp))
+        // Indicatore: puntino = finestra aperta, trattino d'accento più lungo = in primo piano.
         Box(
             Modifier
-                .width(if (isActive) 12.dp else 4.dp)
-                .height(2.dp)
+                .width(if (isActive) 16.dp else 6.dp)
+                .height(3.dp)
                 .clip(CircleShape)
-                .background(if (isActive) Accent else Color.White.copy(alpha = 0.5f))
+                .background(if (isActive) Fdc.accent else Color.White.copy(alpha = 0.45f))
         )
     }
 }
@@ -587,9 +653,9 @@ private fun Clock() {
         )
         Text(
             now.format(DateTimeFormatter.ofPattern("EEE d MMM")),
-            color = Color(0xFFB0B4BC),
-            fontSize = 9.sp,
-            lineHeight = 10.sp,
+            color = Fdc.Text2,
+            fontSize = 10.sp,
+            lineHeight = 11.sp,
         )
     }
 }
@@ -665,6 +731,7 @@ private fun BatteryIndicator() {
             )
         }
         Spacer(Modifier.width(5.dp))
-        Text(if (charging) "$pct% ⚡" else "$pct%", color = Color.White, fontSize = 11.sp)
+        // In carica la batteria è verde (prima c'era anche l'emoji ⚡, diversa da telefono a telefono).
+        Text("$pct%", color = Color.White, fontSize = 11.sp)
     }
 }

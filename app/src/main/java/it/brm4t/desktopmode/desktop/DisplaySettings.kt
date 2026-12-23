@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import it.brm4t.desktopmode.ui.theme.Accent
 import org.json.JSONObject
 import java.util.concurrent.CopyOnWriteArraySet
 
@@ -184,6 +185,36 @@ object DisplaySettings {
         prefs?.edit()?.putBoolean(KEY_MICA, value)?.apply()
     }
 
+    /** Colore d'accento di tutta l'interfaccia (indicatori, selezioni, pulsanti principali). */
+    var accentChoice by mutableStateOf(Accent.BLUE)
+        private set
+
+    fun chooseAccent(value: Accent) {
+        accentChoice = value
+        prefs?.edit()?.putString(KEY_ACCENT, value.name)?.apply()
+    }
+
+    /**
+     * Icone della taskbar al centro (come Windows 11) invece che a sinistra. Il tasto Start resta
+     * comunque il primo del gruppo.
+     */
+    var taskbarCentered by mutableStateOf(false)
+        private set
+
+    fun chooseTaskbarCentered(value: Boolean) {
+        taskbarCentered = value
+        prefs?.edit()?.putBoolean(KEY_TASKBAR_CENTERED, value)?.apply()
+    }
+
+    /** Animazioni brevi di finestre e menu; spente = tutto istantaneo come prima. */
+    var animations by mutableStateOf(true)
+        private set
+
+    fun chooseAnimations(value: Boolean) {
+        animations = value
+        prefs?.edit()?.putBoolean(KEY_ANIMATIONS, value)?.apply()
+    }
+
     /** Limiti degli slider delle sensibilità. */
     const val MIN_SPEED = 0.3f
     const val MAX_SPEED = 3f
@@ -259,6 +290,9 @@ object DisplaySettings {
         phoneGlass = runCatching { PhoneGlass.valueOf(p.getString(KEY_PHONE_GLASS, null) ?: "") }
             .getOrDefault(if (old == null || old == "ALL") PhoneGlass.FROSTED else PhoneGlass.OFF)
         micaOn = p.getBoolean(KEY_MICA, true)
+        accentChoice = runCatching { Accent.valueOf(p.getString(KEY_ACCENT, null) ?: "") }.getOrDefault(Accent.BLUE)
+        taskbarCentered = p.getBoolean(KEY_TASKBAR_CENTERED, false)
+        animations = p.getBoolean(KEY_ANIMATIONS, true)
     }
 
     // --- Monitor ---
@@ -335,5 +369,8 @@ object DisplaySettings {
     private const val KEY_DESKTOP_GLASS = "glass_desktop"
     private const val KEY_PHONE_GLASS = "glass_phone"
     private const val KEY_MICA = "glass_mica"
+    private const val KEY_ACCENT = "accent"
+    private const val KEY_TASKBAR_CENTERED = "taskbar_centered"
+    private const val KEY_ANIMATIONS = "animations"
     private const val DEFAULT_EDGE_SCROLL = 0.1f
 }

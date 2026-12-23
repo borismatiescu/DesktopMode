@@ -253,6 +253,10 @@ class PresentationController(private val context: Context) : PresentationHost, S
     fun appLabel(appId: String): String =
         taskbarApps.firstOrNull { it.packageName == INTERNAL_PREFIX + appId }?.label ?: appId
 
+    /** Icona dell'app (barra del titolo, Alt+Tab); null se non c'è. */
+    fun appIcon(appId: String): androidx.compose.ui.graphics.ImageBitmap? =
+        taskbarApps.firstOrNull { it.packageName == INTERNAL_PREFIX + appId }?.icon
+
     /** Finestra in primo piano (non ridotta) sullo schermo del cursore. */
     val topWindow: InternalWindow? get() = topWindowOn(activeScreen?.key)
 

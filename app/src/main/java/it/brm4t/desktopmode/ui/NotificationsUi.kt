@@ -45,6 +45,7 @@ import it.brm4t.desktopmode.desktop.DesktopNotification
 import it.brm4t.desktopmode.desktop.NotificationAction
 import it.brm4t.desktopmode.desktop.NotificationControl
 import it.brm4t.desktopmode.desktop.NowPlaying
+import it.brm4t.desktopmode.ui.theme.Fdc
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -52,7 +53,7 @@ import java.time.format.DateTimeFormatter
 private val PanelBg = Color(0xF21B1D24)
 private val CardBg = Color(0xFF262932)
 private val Muted = Color(0xFF8A8F99)
-private val AccentBlue = Color(0xFF6EA8FE)
+private val AccentBlue: Color get() = Fdc.accent
 
 // ---------------------------------------------------------------- Taskbar
 
@@ -61,10 +62,13 @@ private val AccentBlue = Color(0xFF6EA8FE)
 fun BellButton(count: Int, active: Boolean, onClick: () -> Unit) {
     Box(
         Modifier
-            .size(32.dp)
-            .clip(RoundedCornerShape(9.dp))
-            .background(if (active) AccentBlue.copy(alpha = 0.35f) else Color.Transparent)
-            .clickable(onClick = onClick),
+            .size(width = 36.dp, height = 34.dp)
+            .hoverClickable(
+                shape = RoundedCornerShape(7.dp),
+                rest = if (active) AccentBlue.copy(alpha = 0.30f) else Color.Transparent,
+                hover = if (active) AccentBlue.copy(alpha = 0.38f) else Fdc.Hover,
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         BellIcon(Modifier.size(16.dp))
