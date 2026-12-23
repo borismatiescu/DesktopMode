@@ -76,7 +76,7 @@ internal fun PhoneSettingsDialog(onOrientationChanged: () -> Unit, onDismiss: ()
         DialogGlass()
         Column(
             Modifier.fillMaxWidth().heightIn(max = 640.dp)
-                .phoneSurface(RoundedCornerShape(18.dp), Bg, glass = Color(0xC7101116))
+                .phoneDialogSurface(RoundedCornerShape(18.dp), Bg)
                 .verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -97,18 +97,24 @@ internal fun PhoneSettingsDialog(onOrientationChanged: () -> Unit, onDismiss: ()
                 onOrientationChanged()
             }
 
-            Section("Effetto vetro")
-            val glassModes = DisplaySettings.GlassMode.entries
-            Grid(glassModes.map { it.label }, selected = glassModes.indexOf(DisplaySettings.glassMode), columns = 3) { i ->
-                DisplaySettings.chooseGlassMode(glassModes[i])
+            Section("Effetto vetro sul desktop")
+            Grid(listOf("Vetro smerigliato", "Tinta unita"), selected = if (DisplaySettings.desktopGlass) 0 else 1) { i ->
+                DisplaySettings.chooseDesktopGlass(i == 0)
             }
-            Text("Barre e menu trasparenti e sfocati. Spegnerlo se il monitor rallenta.", color = Dim, fontSize = 11.sp)
+            Text("Taskbar e menu trasparenti e sfocati. Tinta unita se il monitor rallenta.", color = Dim, fontSize = 11.sp)
             if (DisplaySettings.glassOnDesktop) {
                 Text("Barre del titolo delle finestre", color = Dim, fontSize = 12.sp)
                 Grid(listOf("Sfondo sfocato", "Tinta unita"), selected = if (DisplaySettings.micaOn) 0 else 1) { i ->
                     DisplaySettings.chooseMicaOn(i == 0)
                 }
             }
+
+            Section("Effetto vetro sul telefono")
+            val phoneGlass = DisplaySettings.PhoneGlass.entries
+            Grid(phoneGlass.map { it.label }, selected = phoneGlass.indexOf(DisplaySettings.phoneGlass), columns = 3) { i ->
+                DisplaySettings.choosePhoneGlass(phoneGlass[i])
+            }
+            Text("Vetro su nero: fondo nero pieno, consuma meno sugli schermi OLED.", color = Dim, fontSize = 11.sp)
 
             Section("Schermo simulato")
             val presets = SimulatedDisplay.presets

@@ -270,11 +270,12 @@ private fun DrawScope.drawDarkWallpaper(area: Size, phone: Boolean = false) {
 // ---------------------------------------------------------------- Telefono
 
 /*
- * Vetro scuro sulle schermate del telefono (⚙ Effetto vetro = "App e desktop").
+ * Vetro scuro sulle schermate del telefono (⚙ Effetto vetro sul telefono = "Vetro" o "Vetro su nero";
+ * la seconda tiene il fondo nero pieno per gli OLED).
  * Sotto le superfici c'è solo lo sfondo scuro, quindi niente sfocatura (non si vedrebbe):
  * veli bianchi leggerissimi con un bordo chiaro sottile, come vetro scuro. La sfocatura vera
  * c'è dietro i dialoghi ([DialogGlass]), dove sotto c'è la schermata.
- * Le funzioni leggono [DisplaySettings.glassMode]: cambiando la scelta la schermata si ridisegna.
+ * Le funzioni leggono [DisplaySettings.phoneGlass]: cambiando la scelta la schermata si ridisegna.
  */
 
 /** Superficie di vetro (pannelli, tasti di modalità, chip). */
@@ -308,9 +309,15 @@ fun Modifier.phoneSurface(shape: Shape, normal: Color, glass: Color = PhoneGlass
 fun phoneGlassBorder(): BorderStroke? =
     if (DisplaySettings.glassOnPhone) BorderStroke(1.dp, PhoneGlassEdge) else null
 
-/** Fondo delle schermate del telefono: nero pieno, o lo sfumato quasi nero col vetro. */
+/** Fondo delle schermate del telefono: lo sfumato quasi nero col vetro, nero pieno con "Vetro su nero" o senza vetro. */
 fun Modifier.phoneBackdrop(): Modifier =
-    if (DisplaySettings.glassOnPhone) drawBehind { drawDarkWallpaper(size, phone = true) } else background(Color.Black)
+    if (DisplaySettings.phoneGlassGradient) drawBehind { drawDarkWallpaper(size, phone = true) } else background(Color.Black)
+
+/** Velo dei dialoghi di vetro sul telefono. */
+private val PhoneGlassDialog = Color(0xC7101116)
+
+/** Fondo di un dialogo: vetro scuro con bordo chiaro, o la tinta piena [normal] senza vetro. */
+fun Modifier.phoneDialogSurface(shape: Shape, normal: Color): Modifier = phoneSurface(shape, normal, PhoneGlassDialog)
 
 /**
  * Dialogo di vetro: sfoca la schermata dietro (Android 12+, se il sistema lo permette: su alcuni

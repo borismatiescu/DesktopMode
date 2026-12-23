@@ -68,11 +68,12 @@ fun CastChoiceDialog(open: Boolean, onDismiss: () -> Unit, onWireless: () -> Uni
     }
     if (!open) return
     Dialog(onDismissRequest = onDismiss) {
+        // Col vetro: la schermata dietro si sfoca (Android 12+) e il dialogo è un velo scuro.
+        DialogGlass()
         Column(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .background(DialogBg)
+                .phoneDialogSurface(RoundedCornerShape(18.dp), DialogBg)
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -99,7 +100,7 @@ private fun ChoiceRow(icon: String, title: String, subtitle: String, onClick: ()
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(RowBg)
+            .background(phoneColor(RowBg))
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -123,12 +124,12 @@ fun WebShareDialog() {
     val context = LocalContext.current
     LaunchedEffect(Unit) { WebShare.refreshAddress() }
     Dialog(onDismissRequest = { WebShare.dialogOpen = false }) {
+        DialogGlass()
         Column(
             Modifier
                 .fillMaxWidth()
                 .heightIn(max = 640.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(DialogBg)
+                .phoneDialogSurface(RoundedCornerShape(18.dp), DialogBg)
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -195,7 +196,7 @@ private fun AudioRow() {
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(RowBg)
+            .background(phoneColor(RowBg))
             .clickable { WebShare.setAudio(!WebShare.audioWanted) }
             .padding(start = 14.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -266,7 +267,7 @@ private fun BrowsersList() {
             Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
-                .background(RowBg)
+                .background(phoneColor(RowBg))
                 .padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -286,7 +287,7 @@ private fun BrowsersList() {
 @Composable
 private fun BigBox(text: String, size: androidx.compose.ui.unit.TextUnit, letterSpacing: Boolean = false) {
     Box(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(RowBg).padding(12.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(phoneColor(RowBg)).padding(12.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(

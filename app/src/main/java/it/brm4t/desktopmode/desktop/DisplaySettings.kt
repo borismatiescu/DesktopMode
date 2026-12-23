@@ -145,20 +145,34 @@ object DisplaySettings {
     }
 
     /**
-     * Effetto vetro (barre e menu semitrasparenti con la sfocatura di ciò che sta sotto).
-     * "Desktop" = la plancia (monitor e plancia sul telefono), "App" = le schermate del telefono.
-     * Acceso su tutto di default; si spegne se il monitor rallenta.
+     * Effetto vetro sul desktop (la plancia: monitor e plancia sul telefono): barre e menu
+     * semitrasparenti con la sfocatura di ciò che sta sotto. Spento = tinta unita, come prima.
      */
-    enum class GlassMode(val label: String) { OFF("Spento"), DESKTOP("Solo desktop"), ALL("App e desktop") }
-
-    var glassMode by mutableStateOf(GlassMode.ALL)
+    var desktopGlass by mutableStateOf(true)
         private set
-    val glassOnDesktop: Boolean get() = glassMode != GlassMode.OFF
-    val glassOnPhone: Boolean get() = glassMode == GlassMode.ALL
+    val glassOnDesktop: Boolean get() = desktopGlass
 
-    fun chooseGlassMode(value: GlassMode) {
-        glassMode = value
-        prefs?.edit()?.putString(KEY_GLASS_MODE, value.name)?.apply()
+    fun chooseDesktopGlass(value: Boolean) {
+        desktopGlass = value
+        prefs?.edit()?.putBoolean(KEY_DESKTOP_GLASS, value)?.apply()
+    }
+
+    /**
+     * Vetro sulle schermate del telefono: [FROSTED] con il fondo sfumato quasi nero, [OLED] con
+     * il fondo nero pieno (sugli OLED i pixel neri sono spenti: consuma meno) e le superfici di
+     * vetro uguali, [OFF] = grigi pieni come prima.
+     */
+    enum class PhoneGlass(val label: String) { FROSTED("Vetro"), OLED("Vetro su nero"), OFF("Normale") }
+
+    var phoneGlass by mutableStateOf(PhoneGlass.FROSTED)
+        private set
+    val glassOnPhone: Boolean get() = phoneGlass != PhoneGlass.OFF
+    /** Fondo sfumato sul telefono (solo col vetro normale; con "su nero" resta nero pieno). */
+    val phoneGlassGradient: Boolean get() = phoneGlass == PhoneGlass.FROSTED
+
+    fun choosePhoneGlass(value: PhoneGlass) {
+        phoneGlass = value
+        prefs?.edit()?.putString(KEY_PHONE_GLASS, value.name)?.apply()
     }
 
     /** Mica (sfondo sfocato) su barre del titolo e menu nelle finestre; spenta = tinta unita. */
@@ -239,8 +253,11 @@ object DisplaySettings {
         phonePointerEnabled = p.getBoolean(KEY_PHONE_POINTER_ENABLED, false)
         phonePointerOn = p.getBoolean(KEY_PHONE_POINTER_ON, false)
         phoneGyroSpeed = p.getFloat(KEY_PHONE_GYRO_SPEED, 1f)
-        glassMode = runCatching { GlassMode.valueOf(p.getString(KEY_GLASS_MODE, null) ?: "") }
-            .getOrDefault(GlassMode.ALL)
+        // Prima c'era una scelta sola (Spento / Solo desktop / App e desktop): la si traduce.
+        val old = p.getString(KEY_GLASS_MODE, null)
+        desktopGlass = p.getBoolean(KEY_DESKTOP_GLASS, old != "OFF")
+        phoneGlass = runCatching { PhoneGlass.valueOf(p.getString(KEY_PHONE_GLASS, null) ?: "") }
+            .getOrDefault(if (old == null || old == "ALL") PhoneGlass.FROSTED else PhoneGlass.OFF)
         micaOn = p.getBoolean(KEY_MICA, true)
     }
 
@@ -313,7 +330,10 @@ object DisplaySettings {
     private const val KEY_PHONE_POINTER_ENABLED = "phone_pointer_enabled"
     private const val KEY_PHONE_POINTER_ON = "phone_pointer_on"
     private const val KEY_PHONE_GYRO_SPEED = "phone_gyro_speed"
+    /** Vecchia scelta unica del vetro: si legge solo per tradurla nelle due nuove. */
     private const val KEY_GLASS_MODE = "glass_mode"
+    private const val KEY_DESKTOP_GLASS = "glass_desktop"
+    private const val KEY_PHONE_GLASS = "glass_phone"
     private const val KEY_MICA = "glass_mica"
     private const val DEFAULT_EDGE_SCROLL = 0.1f
 }
