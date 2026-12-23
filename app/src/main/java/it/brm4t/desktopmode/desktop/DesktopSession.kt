@@ -784,15 +784,6 @@ object DesktopSession {
 
     private const val KEY_CLOSED_BROWSER = "closed_browser"
 
-    /** Record del gioco Orbita. */
-    var orbitBest: Int
-        get() = prefs?.getInt(KEY_ORBIT_BEST, 0) ?: 0
-        set(value) {
-            prefs?.edit()?.putInt(KEY_ORBIT_BEST, value)?.apply()
-        }
-
-    private const val KEY_ORBIT_BEST = "orbit_best"
-
     // --- Curva (kart): impostazioni del gioco, comandi del telefono, record per pista ---
 
     /** Velocità scelta (indice in KartSettings.SPEEDS; predefinita "Veloce"). */

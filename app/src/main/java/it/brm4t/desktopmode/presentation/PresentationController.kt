@@ -39,7 +39,6 @@ const val APP_FILES = "files"
 const val APP_NOTES = "notes"
 const val APP_IMAGE = "image"
 const val APP_MEDIA = "media"
-const val APP_GAME = "orbit"
 const val APP_TONDINO = "tondino"
 const val APP_KART = "kart"
 const val APP_SCREENS = "screens"
@@ -235,7 +234,6 @@ class PresentationController(private val context: Context) : PresentationHost, S
         internalApp(APP_FIRE, "FireBrowser", R.drawable.ic_app_firebrowser),
         internalApp(APP_FILES, "File", R.drawable.ic_app_files),
         internalApp(APP_NOTES, "Blocco note", R.drawable.ic_app_notes),
-        internalApp(APP_GAME, "Orbita", R.drawable.ic_app_orbit),
         internalApp(APP_TONDINO, "Tondino", R.drawable.ic_app_tondino),
         internalApp(APP_KART, "Curva", R.drawable.ic_app_kart),
         internalApp(APP_SCREENS, "Impostazioni", R.drawable.ic_app_settings),
@@ -299,7 +297,7 @@ class PresentationController(private val context: Context) : PresentationHost, S
     fun open(appId: String, state: Any? = null) {
         closePanels()
         // FireBrowser già aperto: lo portiamo in primo piano invece di aprirne uno vuoto.
-        if ((appId == APP_FIRE || appId == APP_GAME || appId == APP_TONDINO || appId == APP_KART || appId == APP_SCREENS || appId == APP_TASKS) && state == null) {
+        if ((appId == APP_FIRE || appId == APP_TONDINO || appId == APP_KART || appId == APP_SCREENS || appId == APP_TASKS) && state == null) {
             windows.lastOrNull { it.appId == appId }?.let {
                 focus(it)
                 return
@@ -423,7 +421,6 @@ class PresentationController(private val context: Context) : PresentationHost, S
         }
         APP_FILES -> FilesState()
         APP_NOTES -> NotesState(file = null)
-        APP_GAME -> OrbitGame()
         APP_TONDINO -> TondinoGame()
         APP_KART -> KartGame(context)
         APP_TERMINAL -> TerminalState()
@@ -960,8 +957,8 @@ class PresentationController(private val context: Context) : PresentationHost, S
 
     /**
      * Tastiera fisica senza pannello tastiera aperto (dopo KDE e le scorciatoie delle finestre):
-     * - gioco interno (Orbita, Tondino): WASD/frecce = movimento, E/Spazio/Invio = A, Q = X
-     *   (in Tondino il menu delle azioni, in Orbita lo scatto), Shift = Y, P = pausa, Esc = indietro;
+     * - gioco interno (Tondino, Curva): WASD/frecce = movimento, E/Spazio/Invio = A, Q = X
+     *   (in Tondino il menu delle azioni), Shift = Y, P = pausa, Esc = indietro;
      * - browser: il tasto va intero alla pagina, premuto e rilasciato (W tenuta = si cammina), con
      *   lo stesso canale del pad virtuale, quindi anche senza un campo di testo selezionato.
      * true = tasto usato.
@@ -1630,8 +1627,7 @@ class PresentationController(private val context: Context) : PresentationHost, S
                             }
                         }
                     }
-                    APP_GAME -> OrbitGame()
-                    APP_KART -> KartGame(context)
+                                APP_KART -> KartGame(context)
                     APP_TONDINO -> TondinoGame().apply { o.optJSONObject("game")?.let { restore(it) } }
                     APP_SCREENS, APP_TASKS -> Unit
                     // Il terminale riparte pulito (non salviamo l'output).

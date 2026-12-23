@@ -50,7 +50,7 @@ private const val SELECT_HOLD_MS = 900L
  *
  * Gli eventi arrivano alla finestra con il focus (focus sink del trackpad o pannello tastiera).
  *
- * Con un gioco interno in primo piano (Orbita, Tondino) i comandi vanno al gioco ([InternalGame]):
+ * Con un gioco interno in primo piano (Tondino, Curva) i comandi vanno al gioco ([InternalGame]):
  * levette e croce come movimento, A/X/Y/LB/RB/LT/RT come pulsanti del gioco, Start = pausa,
  * B = Indietro (il gioco decide: pausa, chiude un menu… poi riduce), Select = desktop.
  *

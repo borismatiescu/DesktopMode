@@ -308,7 +308,6 @@ fun PresentationDesktop(
                                 APP_NOTES -> NotesApp(w, controller)
                                 APP_IMAGE -> ImageViewerApp(w)
                                 APP_MEDIA -> MediaPlayerApp(w)
-                                APP_GAME -> GameApp(w, controller)
                                 APP_TONDINO -> TondinoApp(w, controller)
                                 APP_KART -> KartApp(w, controller)
                                 APP_SCREENS -> ScreensApp(w, controller)

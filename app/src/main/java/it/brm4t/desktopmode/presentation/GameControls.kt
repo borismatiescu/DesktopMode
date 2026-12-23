@@ -39,7 +39,7 @@ import androidx.compose.ui.unit.sp
 enum class GameButton { A, X, Y, L1, R1, L2, R2 }
 
 /**
- * Gioco interno della plancia (Orbita, Tondino…): riceve i comandi dal controller (GamepadInput)
+ * Gioco interno della plancia (Tondino, Curva…): riceve i comandi dal controller (GamepadInput)
  * e mostra i propri comandi sul telefono al posto del touchpad (TrackpadScreen).
  *
  * Gli input continui (levette, croce, joystick del telefono) sono campi letti a ogni fotogramma;

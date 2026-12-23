@@ -50,7 +50,7 @@ non per displayId che cambia a ogni collegamento). Tastiera Bluetooth + mouse 2.
 - **presentation/** (Internal Apps): `PresentationController` (finestre, app interne `APP_*`, `windowKey` per
   Alt+Tab/Win+frecce/Esc/Ctrl+Esc), `PresentationDesktop` (plancia e `when(appId)` → composable), `WindowLayouts`,
   app interne: `FireBrowser*` (GeckoView), `FilesApp`, `NotesApp`, `PdfViewer`, `ArchiveApp`, `ViewerApps`,
-  `GameApp`/`Tondino*` (giochi, `InternalGame`), `BrowserGamePad`/`BrowserPadUi` (modalità gioco), `NavPad`,
+  `Tondino*` e `Kart*` = Curva (giochi, `InternalGame`), `BrowserGamePad`/`BrowserPadUi` (modalità gioco), `NavPad`,
   `ScreensApp` (impostazioni), `TerminalApp`, `MiniApps`/`MiniAppBridge` (mini-app HTML su 127.0.0.1).
 - **ui/**: `TrackpadScreen` (schermata del telefono col monitor), `DirectKeyboard` (`DirectInputView`: scrittura nei
   campi del monitor), `PcKeyboard` (tastiera PC integrata), `NotificationsUi`, `PhoneLauncherScreen`, `KdeUi`.

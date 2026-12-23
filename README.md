@@ -36,7 +36,7 @@ Le APK pronte sono nelle [Release](../../releases) (una per ogni versione su `ma
 | **Impostazioni** | Monitor, risoluzione, sensibilità, aspetto, backup del desktop, Shizuku, KDE Connect. |
 | **Attività** | App e processi in esecuzione. |
 | **Terminale** | Shell (con Shizuku, utente shell). |
-| **Orbita, Tondino** | Giochi col controller o col telefono come pad. |
+| **Tondino** | Gioco col controller o col telefono come pad. |
 | **Curva** | Gioco di kart: fino a 4 giocatori, schermo diviso, robot, oggetti, derapata con turbo, suoni, piste da file. Gli amici giocano dal **browser del loro telefono** (QR sul monitor, nessuna app da installare). |
 | **Mini-app** | Pagine HTML installate come app (vedi sotto). |
 
