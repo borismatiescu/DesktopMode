@@ -206,7 +206,9 @@ fun PresentationDesktop(
                         val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                         Column(
                             Modifier
-                                .width(88.dp)
+                                // Cella fissa (icona + due righe di nome): la griglia resta allineata
+                                // anche quando un nome va su due righe e l'altro su una.
+                                .size(width = 88.dp, height = 104.dp)
                                 .onGloballyPositioned {
                                     center = it.positionInRoot() + androidx.compose.ui.geometry.Offset(it.size.width / 2f, it.size.height / 2f)
                                 }

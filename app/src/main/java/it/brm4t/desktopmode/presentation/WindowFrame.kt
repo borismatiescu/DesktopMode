@@ -6,6 +6,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.graphicsLayer
@@ -123,7 +124,10 @@ fun WindowFrame(
             }
         }
     }
-    val hidden = window.minimized && minimizing.value >= 0.999f
+    // Letto con derivedStateOf: la cornice si ricompone solo quando la finestra esce davvero
+    // dallo schermo, non a ogni fotogramma dell'animazione (era quello a renderla scattosa:
+    // ogni fotogramma ricomponeva tutta la finestra, browser compreso).
+    val hidden by remember(window.id) { derivedStateOf { window.minimized && minimizing.value >= 0.999f } }
     // Ridotta: resta in memoria (non perde la pagina) ma fuori dallo schermo.
     val w = when {
         maximized -> area.width.toFloat()
@@ -154,9 +158,11 @@ fun WindowFrame(
         Modifier
             .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
             .size(with(density) { w.toDp() }, with(density) { h.toDp() })
-            // Livello grafico solo mentre si anima: ferma, la finestra si disegna come prima.
+            // Livello grafico fisso (con le animazioni accese): i valori si leggono solo dentro il
+            // blocco, quindi a ogni fotogramma cambia solo il livello, senza ricomporre né
+            // ridisegnare il contenuto. Prima il livello si aggiungeva e toglieva a ogni animazione.
             .then(
-                if (shown.value < 1f || minimizing.value > 0f || settle.value < 1f) {
+                if (animate) {
                     Modifier.graphicsLayer {
                         val o = shown.value
                         val m = minimizing.value

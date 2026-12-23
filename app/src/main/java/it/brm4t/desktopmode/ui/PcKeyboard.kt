@@ -502,7 +502,11 @@ fun PcKeyboard(
         Modifier
             .fillMaxWidth()
             // Col vetro: velo leggero e bordo chiaro come il resto del telefono (prima restava grigia).
-            .phoneSurface(RoundedCornerShape(14.dp), Color(0xFF101114), Color(0x08FFFFFF))
+            .phoneSurface(
+                RoundedCornerShape(14.dp),
+                Color(0xFF101114),
+                if (DisplaySettings.phoneGlass == DisplaySettings.PhoneGlass.OLED) Color.Transparent else Color(0x08FFFFFF),
+            )
             .then(if (DisplaySettings.glassOnPhone) Modifier else Modifier.border(1.dp, Color(0xFF26282E), RoundedCornerShape(14.dp)))
             .padding(4.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -744,13 +748,15 @@ private fun KeyCap(
     // Col vetro: tasti velati (le lettere un po' più chiare dei tasti speciali), come le altre
     // superfici del telefono; senza vetro i grigi pieni di prima. Premuto/bloccato = accento.
     val glass = DisplaySettings.glassOnPhone
+    // "Vetro su nero" (OLED): veli ancora più leggeri, la tastiera resta quasi nera.
+    val oled = DisplaySettings.phoneGlass == DisplaySettings.PhoneGlass.OLED
     val accent = Fdc.accentFill
     val bg = when {
         pressed -> accent
         latch == Latch.LOCK -> accent.copy(alpha = if (glass) 0.75f else 1f)
         latch == Latch.ONCE -> accent.copy(alpha = 0.45f)
-        special -> if (glass) Color(0x0BFFFFFF) else Color(0xFF1A1C21)
-        else -> if (glass) Color(0x17FFFFFF) else Color(0xFF24262D)
+        special -> if (oled) Color(0x06FFFFFF) else if (glass) Color(0x0BFFFFFF) else Color(0xFF1A1C21)
+        else -> if (oled) Color(0x0DFFFFFF) else if (glass) Color(0x17FFFFFF) else Color(0xFF24262D)
     }
     Box(
         modifier
@@ -826,7 +832,12 @@ private fun SuggestionChip(word: String, modifier: Modifier, onClick: () -> Unit
     Box(
         modifier
             .clip(RoundedCornerShape(8.dp))
-            .background(phoneColor(Color(0xFF24262D), Color(0x12FFFFFF)))
+            .background(
+                phoneColor(
+                    Color(0xFF24262D),
+                    if (DisplaySettings.phoneGlass == DisplaySettings.PhoneGlass.OLED) Color(0x0AFFFFFF) else Color(0x12FFFFFF),
+                ),
+            )
             .clickable(onClick = onClick)
             .padding(horizontal = 4.dp),
         contentAlignment = Alignment.Center,

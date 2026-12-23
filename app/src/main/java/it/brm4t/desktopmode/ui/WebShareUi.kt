@@ -78,11 +78,11 @@ fun CastChoiceDialog(open: Boolean, onDismiss: () -> Unit, onWireless: () -> Uni
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text("Trasmetti", color = Color.White, fontSize = 17.sp)
-            ChoiceRow("📺", "Schermo wireless", "TV o monitor Miracast / Chromecast") {
+            ChoiceRow(FdcIcons.Cast, "Schermo wireless", "TV o monitor Miracast / Chromecast") {
                 onDismiss()
                 onWireless()
             }
-            ChoiceRow("🌐", "Browser web", "PC, tablet o telefono sulla stessa rete Wi‑Fi") {
+            ChoiceRow(FdcIcons.Globe, "Browser web", "PC, tablet o telefono sulla stessa rete Wi‑Fi") {
                 onDismiss()
                 if (KdeConnect.needsLocalNetworkPermission(context)) {
                     launcher.launch(KdeConnect.LOCAL_NETWORK_PERMISSION)
@@ -95,22 +95,29 @@ fun CastChoiceDialog(open: Boolean, onDismiss: () -> Unit, onWireless: () -> Uni
 }
 
 @Composable
-private fun ChoiceRow(icon: String, title: String, subtitle: String, onClick: () -> Unit) {
+private fun ChoiceRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
+    // Riga di vetro (velo e bordo chiaro come le altre superfici del telefono) con l'icona in un
+    // riquadro d'accento; prima emoji 📺 🌐 su un grigio pieno.
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(phoneColor(RowBg))
+            .phoneSurface(RoundedCornerShape(12.dp), RowBg)
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 12.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(icon, fontSize = 22.sp)
+        Box(
+            Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(it.brm4t.desktopmode.ui.theme.Fdc.accentFill.copy(alpha = 0.35f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            androidx.compose.material3.Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+        }
         Box(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(title, color = Color.White, fontSize = 15.sp)
             Text(subtitle, color = Dim, fontSize = 12.sp)
         }
+        androidx.compose.material3.Icon(FdcIcons.Forward, contentDescription = null, tint = Dim, modifier = Modifier.size(16.dp))
     }
 }
 
