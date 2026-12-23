@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Icona DesktopMode "Notte": monitor di vetro smerigliato e, davanti, il telefono-trackpad con un solo
-     punto di tocco luminoso. Tutto dentro la safe zone (cerchio di raggio 33 attorno a 54,54).
+<!-- Icona DesktopMode "Notte": monitor di vetro smerigliato e, davanti, il telefono-trackpad a schermo
+     vuoto. Tutto dentro la safe zone (cerchio di raggio 33 attorno a 54,54).
      Il "smerigliato" è finto: dentro ogni lastra (clip-path) ridisegniamo la luce dello sfondo, poi un velo
      bianco semitrasparente in gradiente, un riflesso diagonale e un bordo luminoso che si spegne in basso a
      destra (luce dall'alto a sinistra). Il telefono ha una base scura densa: il vetro smerigliato vero non
@@ -118,19 +118,6 @@
         <path
             android:fillColor="#D90A0B1E"
             android:pathData="M64,47h15v27h-15z" />
-        <!-- Bagliore ciano del tocco -->
-        <path android:pathData="M64,47h15v27h-15z">
-            <aapt:attr name="android:fillColor">
-                <gradient
-                    android:type="radial"
-                    android:centerX="71.5" android:centerY="62"
-                    android:gradientRadius="8">
-                    <item android:offset="0" android:color="#B306B6D4" />
-                    <item android:offset="0.5" android:color="#3E06B6D4" />
-                    <item android:offset="1" android:color="#0006B6D4" />
-                </gradient>
-            </aapt:attr>
-        </path>
         <!-- Velo bianco -->
         <path android:pathData="M64,47h15v27h-15z">
             <aapt:attr name="android:fillColor">
@@ -170,8 +157,4 @@
         </aapt:attr>
     </path>
 
-    <!-- Punto di tocco -->
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M70.2,62 a1.3,1.3 0 1,0 2.6,0 a1.3,1.3 0 1,0 -2.6,0" />
 </vector>
