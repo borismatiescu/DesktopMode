@@ -59,7 +59,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** Colori dei kart: il primo è l'accento (il giocatore), gli altri restano distinti da lui. */
-private fun kartColors(accent: Color): List<Color> {
+internal fun kartColors(accent: Color): List<Color> {
     val others = listOf(
         Color(0xFFFB923C), Color(0xFFF472B6), Color(0xFF4ADE80), Color(0xFFFACC15), Color(0xFFA78BFA), Color(0xFF2DD4BF),
     ).filter { it.toArgb() != accent.toArgb() }
@@ -211,6 +211,7 @@ private fun KartMenu(game: KartGame, accent: Color, fs: Float) {
                 Spacer(Modifier.height((fs * 0.6f).dp))
                 KartButton("Inizia gara", Fdc.accentFill, fs, selected = game.menuRow == KartGame.START_ROW, modifier = Modifier.fillMaxWidth()) { game.start() }
                 KartButton(fullscreenLabel(game), null, fs, modifier = Modifier.fillMaxWidth()) { game.toggleFullscreen() }
+                KartFriendsPanel(remember(accent) { kartColors(accent) }, fs)
                 val rec = game.menuRecord()
                 if (rec > 0f) Text("Record con queste scelte: ${KartGame.formatTime(rec)}", color = Fdc.Text2, fontSize = (fs * 0.9f).sp)
                 // Per ora i riquadri in più seguono i robot: servono a provare lo schermo diviso.

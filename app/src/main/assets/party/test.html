@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Festa · prova del collegamento</title>
+<style>
+  html, body { margin: 0; background: #0e0f14; color: #e6e8ec; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 560px; margin: 0 auto; padding: 20px; display: flex; flex-direction: column; gap: 14px; }
+  h1 { font-size: 22px; margin: 0; display: flex; align-items: center; gap: 10px; }
+  .dot { width: 16px; height: 16px; border-radius: 50%; background: #888; flex: none; }
+  .card { background: #16181f; border: 1px solid #262932; border-radius: 14px; padding: 14px 16px; }
+  .muted { color: #9aa0aa; font-size: 14px; }
+  .big { font-size: 44px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .stats span { display: inline-block; min-width: 110px; font-variant-numeric: tabular-nums; }
+  input { font-size: 16px; padding: 8px 10px; border-radius: 10px; border: 1px solid #2e3138; background: #1b1d22; color: #fff; width: 160px; }
+  button { font-size: 15px; padding: 9px 16px; border-radius: 10px; border: 0; background: #2a2d36; color: #fff; cursor: pointer; }
+  button.main { background: #3d7be0; }
+  ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+  li { display: flex; align-items: center; gap: 10px; }
+  li .dot { width: 12px; height: 12px; }
+  .off { opacity: .45; }
+</style>
+</head>
+<body>
+<main>
+  <h1><span class="dot" id="me"></span><span id="title">Collegamento…</span></h1>
+  <div class="muted" id="state">Collegamento…</div>
+  <div class="card">
+    <div class="muted">Ping (andata e ritorno)</div>
+    <div class="big" id="rtt">—</div>
+    <div class="stats muted" id="stats"></div>
+  </div>
+  <div class="card row">
+    <span class="muted">Nome</span>
+    <input id="name" maxlength="12" autocomplete="off">
+    <button id="save">Cambia</button>
+  </div>
+  <div class="card">
+    <div class="muted" style="margin-bottom:8px">Giocatori</div>
+    <ul id="players"></ul>
+  </div>
+  <div class="row">
+    <button id="reconnect" class="main">Scollega e rientra</button>
+    <button id="leave">Esci dalla festa</button>
+  </div>
+  <div class="muted">Pagina di prova: serve solo a controllare il collegamento col telefono.</div>
+</main>
+<script src="/party.js"></script>
+<script>
+  const $ = id => document.getElementById(id);
+  const nameInput = $('name');
+  Party.onchange = p => {
+    $('state').textContent = Party.stateText();
+    $('title').textContent = p.state === 'seated' ? p.name + ' · posto ' + (p.seat + 1) : Party.stateText();
+    $('me').style.background = p.state === 'seated' ? p.color : '#888';
+    if (document.activeElement !== nameInput && p.name) nameInput.value = p.name;
+    $('rtt').textContent = p.rtt >= 0 ? p.rtt + ' ms' : '—';
+    const s = Party.stats();
+    $('stats').innerHTML = '';
+    if (s) {
+      for (const [k, v] of [['minimo', s.min], ['medio', s.avg], ['massimo', s.max], ['jitter', s.jitter]]) {
+        const span = document.createElement('span');
+        span.textContent = k + ' ' + v + ' ms';
+        $('stats').appendChild(span);
+      }
+    }
+    const ul = $('players');
+    ul.textContent = '';
+    for (const pl of p.players) {
+      const li = document.createElement('li');
+      if (pl.on === false) li.className = 'off';
+      const dot = document.createElement('span');
+      dot.className = 'dot';
+      dot.style.background = /^#[0-9a-f]{6}$/i.test(pl.color) ? pl.color : '#888';
+      const t = document.createElement('span');
+      // textContent: i nomi li scrivono gli amici, mai come HTML.
+      t.textContent = pl.name + (pl.seat === p.seat && p.state === 'seated' ? ' (tu)' : '') +
+        (pl.on === false ? ' · scollegato' : pl.rtt >= 0 ? ' · ' + pl.rtt + ' ms' : '');
+      li.append(dot, t);
+      ul.appendChild(li);
+    }
+    if (p.waiting) {
+      const li = document.createElement('li');
+      li.className = 'muted';
+      li.textContent = p.waiting + ' in attesa di un posto';
+      ul.appendChild(li);
+    }
+  };
+  $('save').onclick = () => Party.setName(nameInput.value);
+  nameInput.addEventListener('keydown', e => { if (e.key === 'Enter') Party.setName(nameInput.value); });
+  $('reconnect').onclick = () => Party.reconnect();
+  $('leave').onclick = () => Party.leave();
+  Party.start();
+</script>
+</body>
+</html>

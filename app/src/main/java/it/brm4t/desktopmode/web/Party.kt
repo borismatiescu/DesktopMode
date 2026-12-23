@@ -1,0 +1,410 @@
+package it.brm4t.desktopmode.web
+
+import android.content.Context
+import android.net.wifi.WifiManager
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
+
+/** Un giocatore per l'interfaccia (istantanea che non cambia: Compose la confronta). */
+data class PartyPlayer(val seat: Int, val name: String, val connected: Boolean, val rtt: Int)
+
+/**
+ * Il gioco che ospita la festa. I metodi "on…" senza nota arrivano dai thread del server: devono
+ * solo salvare i dati (il motore li legge al suo passo).
+ */
+interface PartyHost {
+    /** Pagina servita su `/` agli amici (in `assets/party/`). */
+    val page: String
+    /** Nome di chi gioca col telefono nella lista dei giocatori. */
+    val hostName: String get() = "Telefono"
+    /** Colore del posto (`#rrggbb`), uguale a quello del kart sul monitor. */
+    fun seatColor(seat: Int): String
+
+    /** Comandi binari di un amico (es. sterzo e pulsanti). */
+    fun onInput(seat: Int, data: ByteArray) {}
+
+    /** Messaggi di testo del gioco (quelli della festa li gestisce il server). */
+    fun onMessage(seat: Int, msg: JSONObject) {}
+
+    /** Thread principale: un posto si è liberato (l'amico non c'è più: il suo comando va azzerato). */
+    fun onSeatFreed(seat: Int) {}
+}
+
+/**
+ * Festa sulla rete locale: gli amici aprono il QR mostrato sul monitor e giocano dal loro browser.
+ *
+ * Un server separato da quello del Desktop nel browser (che funziona solo senza monitor), sulle
+ * porte 8000–8003, con un cookie suo (`fdc_party`, valido un giorno: i cookie non distinguono le
+ * porte). È acceso solo mentre il gioco è aperto. In più rispetto a WebShare: solo dispositivi della
+ * rete locale, Host solo come indirizzo IP (niente DNS rebinding), limiti sui messaggi.
+ *
+ * Messaggi (testo JSON; i comandi del gioco sono binari):
+ * - pagina → telefono: `hello {name}`, `ping {id, rtt}`, `name {name}`, `leave`;
+ * - telefono → pagina: `welcome {seat, name, color}`, `wait {pos}`, `pong {id}`, `lobby {players}`,
+ *   `replaced`, `kick`, `bye`.
+ */
+object Party {
+    private const val TAG = "FDC-Party"
+    const val COOKIE = "fdc_party"
+
+    var active by mutableStateOf(false)
+        private set
+    /** "IP:porta" del telefono nella rete locale (null = niente rete). */
+    var address by mutableStateOf<String?>(null)
+        private set
+    var code by mutableStateOf("")
+        private set
+    /** Amici seduti (posti 1..3). */
+    var players by mutableStateOf<List<PartyPlayer>>(emptyList())
+        private set
+    var waiting by mutableIntStateOf(0)
+        private set
+    var error by mutableStateOf<String?>(null)
+        private set
+
+    /** Indirizzo completo col codice (per il QR): chi lo inquadra entra senza scrivere nulla. */
+    val qrUrl: String? get() = address?.let { "http://$it/$code" }
+    val shortUrl: String? get() = address?.let { "http://$it" }
+
+    private val main = Handler(Looper.getMainLooper())
+    val auth = LanAuth(COOKIE, "party", 24L * 3600) { onMain(it) }
+
+    private var server: PartyServer? = null
+    private var host: PartyHost? = null
+    private var wifiLock: WifiManager.WifiLock? = null
+    private val tick = object : Runnable {
+        override fun run() {
+            server?.tick()
+            refreshAddress()
+            if (active) main.postDelayed(this, 5_000)
+        }
+    }
+
+    fun onMain(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) block() else main.post(block)
+    }
+
+    /** Apre la festa per [h] (se era già aperta per un altro gioco, passa a questo). */
+    fun start(context: Context, h: PartyHost) {
+        val app = context.applicationContext
+        auth.init(app)
+        host = h
+        if (active) return
+        val s = PartyServer.start(app, ::currentHost)
+        if (s == null) {
+            error = "Non riesco ad aprire il collegamento per gli amici"
+            return
+        }
+        server = s
+        code = auth.newCode()
+        error = null
+        active = true
+        refreshAddress()
+        wifiLock = LanNet.lowLatencyLock(app, "fdc:party")
+        main.postDelayed(tick, 5_000)
+        Log.i(TAG, "Festa aperta su $address")
+    }
+
+    /** Chiude la festa se è ancora di [h]: gli amici vedono "festa finita". */
+    fun stop(h: PartyHost) {
+        if (host !== h) return
+        host = null
+        if (!active) return
+        active = false
+        main.removeCallbacks(tick)
+        server?.stop()
+        server = null
+        runCatching { wifiLock?.release() }
+        wifiLock = null
+        players = emptyList()
+        waiting = 0
+    }
+
+    private fun currentHost(): PartyHost? = host
+
+    private fun refreshAddress() {
+        val p = server?.port ?: return
+        val a = LanNet.address(p)
+        if (a != address) address = a
+    }
+
+    /** Manda un messaggio di testo all'amico del posto [seat] (da qualsiasi thread). */
+    fun send(seat: Int, text: String) {
+        server?.send(seat, text)
+    }
+
+    fun broadcast(text: String) {
+        server?.broadcast(text)
+    }
+
+    /** Manda via l'amico del posto [seat]: dovrà rimettere il codice (che intanto cambia). */
+    fun kick(seat: Int) {
+        val s = server ?: return
+        s.kick(seat)?.let { hash -> auth.revoke(hash) }
+        code = auth.newCode()
+    }
+
+    internal fun publish(list: List<PartyPlayer>, waitingCount: Int, freed: List<Int>) = onMain {
+        if (!active) return@onMain
+        if (list != players) players = list
+        waiting = waitingCount
+        freed.forEach { host?.onSeatFreed(it) }
+    }
+}
+
+/** Il server della festa: posti, ping, inoltro dei comandi al gioco. */
+internal class PartyServer private constructor(
+    private val context: Context,
+    private val host: () -> PartyHost?,
+) : LanServer.Handler {
+    private lateinit var lan: LanServer
+    val port: Int get() = lan.port
+
+    private val lock = Any()
+    private val seats = PartySeats(3)
+    /** Connessione attuale di ogni browser (impronta del gettone → socket). */
+    private val byHash = ConcurrentHashMap<String, LanSocket>()
+
+    private class Conn(val hash: String) {
+        @Volatile var seat = 0
+        @Volatile var hello = false
+    }
+
+    // ------------------------------------------------------------------ HTTP
+
+    override fun onHttp(req: LanRequest): LanResponse {
+        val authorized = Party.auth.isAuthorized(req.cookie)
+        val h = host() ?: return page(req, loginPage("La festa è finita"))
+        return when {
+            req.path == "/" -> page(req, if (authorized) asset(h.page) else loginPage(null))
+            req.path == "/test" -> page(req, if (authorized) asset("test.html") else loginPage(null))
+            // Script comune delle pagine (nessun segreto dentro: lo si serve anche senza cookie).
+            req.path == "/party.js" -> LanResponse(200, "text/javascript; charset=utf-8", asset("party.js"))
+            CODE_PATH.matches(req.path) -> {
+                if (Party.auth.isBlocked(req.ip)) {
+                    return page(req, loginPage("Troppi tentativi: riprova tra un minuto"), 429)
+                }
+                val token = Party.auth.tryCode(req.ip, req.path.substring(1), req.userAgent)
+                if (token == null) page(req, loginPage("Codice sbagliato"))
+                else LanResponse(303, "text/plain", ByteArray(0), listOf("Location: /", Party.auth.setCookie(token)))
+            }
+            else -> LanResponse.text(404, "Non trovato")
+        }
+    }
+
+    /**
+     * Pagine del telefono e basta: script solo da qui (party.js o dentro la pagina), niente altri
+     * siti, il WebSocket può andare solo al telefono. L'Host è già controllato (solo IP privato).
+     */
+    private fun page(req: LanRequest, body: ByteArray, code: Int = 200): LanResponse {
+        val csp = "Content-Security-Policy: default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; " +
+            "img-src data:; connect-src ws://${req.headers["host"]}; base-uri 'none'; form-action 'none'"
+        return LanResponse(code, "text/html; charset=utf-8", body, listOf(csp))
+    }
+
+    private fun loginPage(error: String?): ByteArray {
+        val html = String(asset("login.html"), Charsets.UTF_8)
+        val msg = error?.let { "<p class=\"err\">$it</p>" }.orEmpty()
+        return html.replace("<!--ERROR-->", msg).toByteArray(Charsets.UTF_8)
+    }
+
+    private fun asset(name: String): ByteArray = context.assets.open("party/$name").use { it.readBytes() }
+
+    // ------------------------------------------------------------------ WebSocket
+
+    override fun allowSocket(req: LanRequest): Boolean = host() != null && Party.auth.isAuthorized(req.cookie)
+
+    override fun onSocketOpen(ws: LanSocket) {
+        ws.tag = Conn(Party.auth.hashOfCookie(ws.request.cookie).orEmpty())
+    }
+
+    override fun onText(ws: LanSocket, text: String) {
+        val c = ws.tag as? Conn ?: return
+        val o = runCatching { JSONObject(text) }.getOrNull() ?: return
+        when (o.optString("t")) {
+            "hello" -> hello(ws, c, PartySeats.cleanName(o.optString("name")))
+            "ping" -> {
+                ws.sendText("""{"t":"pong","id":${o.optInt("id")}}""")
+                val rtt = o.optInt("rtt", -1).coerceIn(-1, 9999)
+                if (c.seat > 0 && rtt >= 0) {
+                    var changed = false
+                    synchronized(lock) {
+                        val s = seats.get(c.seat)
+                        if (s != null && s.hash == c.hash && kotlin.math.abs(s.rtt - rtt) >= 3) {
+                            s.rtt = rtt
+                            changed = true
+                        }
+                    }
+                    if (changed) publish()
+                }
+            }
+            "name" -> {
+                val name = PartySeats.cleanName(o.optString("name"))
+                if (name.isEmpty() || c.seat == 0) return
+                synchronized(lock) { seats.get(c.seat)?.takeIf { it.hash == c.hash }?.name = name }
+                publish()
+            }
+            "leave" -> {
+                val freed = synchronized(lock) { seats.free(c.hash) }
+                c.seat = 0
+                ws.sendText("""{"t":"bye"}""")
+                lan.later(200) { ws.close() }
+                promote()
+                publish(listOfNotNull(freed?.seat))
+            }
+            else -> if (c.seat > 0) host()?.onMessage(c.seat, o)
+        }
+    }
+
+    override fun onBinary(ws: LanSocket, data: ByteArray) {
+        val c = ws.tag as? Conn ?: return
+        if (c.seat > 0) host()?.onInput(c.seat, data)
+    }
+
+    private fun hello(ws: LanSocket, c: Conn, name: String) {
+        if (c.hello) return
+        c.hello = true
+        // Lo stesso browser aperto in un'altra scheda: vince l'ultima.
+        val old = byHash.put(c.hash, ws)
+        if (old != null && old !== ws) {
+            (old.tag as? Conn)?.seat = 0
+            old.sendText("""{"t":"replaced"}""")
+            lan.later(200) { old.close() }
+        }
+        val seat = synchronized(lock) { seats.join(c.hash, name) }
+        greet(ws, c, seat)
+        publish()
+    }
+
+    private fun greet(ws: LanSocket, c: Conn, seat: PartySeat?) {
+        val h = host()
+        if (seat != null) {
+            c.seat = seat.seat
+            ws.sendText(
+                JSONObject().put("t", "welcome").put("seat", seat.seat).put("name", seat.name)
+                    .put("color", h?.seatColor(seat.seat) ?: "#888888").toString(),
+            )
+        } else {
+            c.seat = 0
+            val pos = synchronized(lock) { seats.waitingPosition(c.hash) }
+            ws.sendText("""{"t":"wait","pos":$pos}""")
+        }
+    }
+
+    override fun onSocketClosed(ws: LanSocket) {
+        val c = ws.tag as? Conn ?: return
+        // Chiusa perché sostituita da un'altra scheda: il posto resta alla nuova.
+        if (!byHash.remove(c.hash, ws)) return
+        synchronized(lock) { seats.lost(c.hash, System.currentTimeMillis()) }
+        // Se aspettava in fila, chi era dietro avanza di un numero.
+        promote()
+        publish()
+    }
+
+    /** Ogni 5 secondi: libera i posti di chi è sparito da un minuto e fa avanzare la fila. */
+    fun tick() {
+        val freed = synchronized(lock) { seats.expire(System.currentTimeMillis()) }
+        if (freed.isEmpty()) return
+        promote()
+        publish(freed.map { it.seat })
+    }
+
+    /** Posti liberi: entra chi aspetta (in ordine); agli altri in fila si aggiorna il numero. */
+    private fun promote() {
+        while (true) {
+            val (hash, seat) = synchronized(lock) {
+                val next = seats.nextWaiting() ?: return@synchronized null
+                next to seats.join(next, "")
+            } ?: break
+            val ws = byHash[hash]
+            if (ws == null || seat == null) {
+                // In fila ma non più collegato: niente posto.
+                synchronized(lock) { seats.free(hash) }
+                continue
+            }
+            greet(ws, ws.tag as Conn, seat)
+        }
+        byHash.values.forEach { ws ->
+            val c = ws.tag as? Conn ?: return@forEach
+            if (c.hello && c.seat == 0) greet(ws, c, null)
+        }
+    }
+
+    fun kick(seat: Int): String? {
+        val s = synchronized(lock) { seats.get(seat)?.also { seats.free(it.hash) } } ?: return null
+        byHash.remove(s.hash)?.let { ws ->
+            (ws.tag as? Conn)?.seat = 0
+            ws.sendText("""{"t":"kick"}""")
+            lan.later(200) { ws.close() }
+        }
+        promote()
+        publish(listOf(seat))
+        return s.hash
+    }
+
+    fun send(seat: Int, text: String) {
+        byHash.values.firstOrNull { (it.tag as? Conn)?.seat == seat }?.sendText(text)
+    }
+
+    fun broadcast(text: String) {
+        byHash.values.forEach { if ((it.tag as? Conn)?.hello == true) it.sendText(text) }
+    }
+
+    /** Lista aggiornata: al telefono (Compose) e a tutte le pagine (sala d'attesa). */
+    private fun publish(freed: List<Int> = emptyList()) {
+        val h = host()
+        val (list, waitingCount) = synchronized(lock) {
+            seats.all().sortedBy { it.seat }.map { PartyPlayer(it.seat, it.name, it.connected, it.rtt) } to
+                byHash.values.count { (it.tag as? Conn)?.let { c -> c.hello && c.seat == 0 } == true }
+        }
+        Party.publish(list, waitingCount, freed)
+        val arr = JSONArray()
+        arr.put(JSONObject().put("seat", 0).put("name", h?.hostName ?: "Telefono").put("color", h?.seatColor(0) ?: "#888888").put("on", true))
+        list.forEach { p ->
+            arr.put(
+                JSONObject().put("seat", p.seat).put("name", p.name).put("color", h?.seatColor(p.seat) ?: "#888888")
+                    .put("on", p.connected).put("rtt", p.rtt),
+            )
+        }
+        broadcast(JSONObject().put("t", "lobby").put("players", arr).put("waiting", waitingCount).toString())
+    }
+
+    fun stop() {
+        broadcast("""{"t":"bye"}""")
+        lan.stop(300)
+        synchronized(lock) { seats.clear() }
+        byHash.clear()
+    }
+
+    companion object {
+        private val CODE_PATH = Regex("^/[A-Za-z]{4}$")
+        private val PORTS = listOf(8000, 8001, 8002, 8003)
+
+        fun start(context: Context, host: () -> PartyHost?): PartyServer? {
+            val s = PartyServer(context, host)
+            s.lan = LanServer.start(
+                PORTS,
+                s,
+                LanServer.Options(
+                    maxMessage = 4096,
+                    socketTimeoutMs = 20_000,
+                    // Comandi ogni 50 ms + cambi + ping: 120 al secondo è già molto più del normale.
+                    maxMessagesPerSecond = 120,
+                    maxSockets = 8,
+                    requireIpHost = true,
+                    privateClientsOnly = true,
+                ),
+                "FDC-Party",
+            ) ?: return null
+            return s
+        }
+    }
+}

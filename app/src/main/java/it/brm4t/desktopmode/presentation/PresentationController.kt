@@ -1089,6 +1089,8 @@ class PresentationController(private val context: Context) : PresentationHost, S
             if (fs.tabs.isNotEmpty() && !fs.private && fs.webApp == null) DesktopSession.closedBrowser = fs.toJson().toString()
             fs.closeAll()
         }
+        // Curva: chiusa la finestra si chiude anche la festa (gli amici vedono "finita").
+        (w.state as? KartGame)?.close()
         stateChanged()
     }
 

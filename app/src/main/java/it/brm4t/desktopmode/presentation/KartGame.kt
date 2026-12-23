@@ -10,7 +10,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.toArgb
 import it.brm4t.desktopmode.desktop.DesktopSession
+import it.brm4t.desktopmode.ui.theme.Fdc
+import it.brm4t.desktopmode.web.Party
+import it.brm4t.desktopmode.web.PartyHost
 import kotlin.math.abs
 import kotlin.math.exp
 
@@ -25,7 +29,7 @@ class KartResult(val pos: Int, val name: String, val kartIndex: Int, val time: F
  * Fasi: MENU (dietro gira una gara dimostrativa di soli robot), PLAYING, PAUSED, RESULTS.
  * Il motore gira a ogni fotogramma solo con la finestra visibile e non in pausa (KartApp).
  */
-class KartGame(context: Context) : InternalGame {
+class KartGame(context: Context) : InternalGame, PartyHost {
     enum class Phase { MENU, PLAYING, PAUSED, RESULTS }
 
     /** Pista caricata dagli asset (null = file rovinato: lo dice [loadError]). */
@@ -135,6 +139,22 @@ class KartGame(context: Context) : InternalGame {
 
     init {
         startDemo()
+        // Con Curva aperta gli amici possono entrare dal QR mostrato nel menu.
+        Party.start(context, this)
+    }
+
+    /** Finestra chiusa: si chiude la festa. */
+    fun close() {
+        Party.stop(this)
+    }
+
+    // ------------------------------------------------------------------ Festa (amici dal browser)
+
+    override val page: String get() = "test.html"
+
+    override fun seatColor(seat: Int): String {
+        val c = kartColors(Fdc.accent).getOrNull(seat) ?: return "#888888"
+        return "#%06x".format(c.toArgb() and 0xFFFFFF)
     }
 
     // ------------------------------------------------------------------ Fasi
