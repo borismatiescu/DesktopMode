@@ -139,6 +139,11 @@ fun DesktopShell(
     startRecents: List<StartRecent> = emptyList(),
     /** Riga in basso del menu Start. */
     startFooter: List<StartAction> = emptyList(),
+    /**
+     * Finestra in primo piano, evidenziata nella taskbar. null = la prima di [openWindows] (App
+     * esterne); le App interne passano la loro, così i pulsanti restano in ordine di apertura.
+     */
+    activeWindow: OpenWindow? = null,
 ) {
     // Finestra sotto il cursore nella taskbar (con il centro del pulsante, in px) e anteprima dopo un attimo.
     var hovered by remember { mutableStateOf<Pair<OpenWindow, Float>?>(null) }
@@ -267,6 +272,7 @@ fun DesktopShell(
             Taskbar(
                 apps = apps,
                 openWindows = openWindows,
+                activeWindow = activeWindow ?: openWindows.firstOrNull(),
                 drawerOpen = drawerOpen,
                 onHome = onHome,
                 onSwitch = { w ->
@@ -334,6 +340,7 @@ internal fun panelExit(): ExitTransition =
 private fun Taskbar(
     apps: List<AppInfo>,
     openWindows: List<OpenWindow>,
+    activeWindow: OpenWindow?,
     drawerOpen: Boolean,
     onHome: () -> Unit,
     onSwitch: (OpenWindow) -> Unit,
@@ -351,9 +358,9 @@ private fun Taskbar(
             horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            openWindows.forEachIndexed { index, w ->
+            openWindows.forEach { w ->
                 val app = apps.firstOrNull { it.packageName == w.packageName }
-                RunningAppButton(app, w, isActive = index == 0, onClick = { onSwitch(w) }, onHover = onHoverWindow)
+                RunningAppButton(app, w, isActive = w == activeWindow, onClick = { onSwitch(w) }, onHover = onHoverWindow)
             }
         }
     }

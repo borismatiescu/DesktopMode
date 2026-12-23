@@ -101,7 +101,9 @@ fun WindowFrame(
     // niente nuova disposizione né ridimensionamento della pagina di GeckoView.
     val animate = DisplaySettings.animations
     // Apertura (0 → 1) e chiusura (1 → 0, poi il controller la toglie).
-    val shown = remember(window.id) { Animatable(if (animate) 0f else 1f) }
+    val shown = remember(window.id) {
+        Animatable(if (animate && !window.appeared) 0f else 1f).also { window.appeared = true }
+    }
     LaunchedEffect(window.id, window.closing) {
         if (window.closing) shown.animateTo(0f, tween(110)) else shown.animateTo(1f, tween(170, easing = FastOutSlowInEasing))
     }

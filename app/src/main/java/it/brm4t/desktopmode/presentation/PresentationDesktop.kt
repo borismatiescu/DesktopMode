@@ -284,8 +284,11 @@ fun PresentationDesktop(
                 }
 
                 // Finestre: l'ordine della lista è l'ordine di sovrapposizione (ultima = in alto).
+                // key FUORI dall'if: solo così Compose riconosce la stessa finestra quando l'ordine
+                // cambia (porta in primo piano, Alt+Tab) e la sposta invece di ricrearla. Con la key
+                // dentro l'if la finestra veniva ricreata: per un attimo si vedeva il desktop.
                 controller.windows.forEach { w ->
-                    if (controller.isOn(w, screenKey)) key(w.id) {
+                    key(w.id) { if (controller.isOn(w, screenKey)) {
                         // Trascinando sul bordo: dove andrà la finestra, sotto la finestra stessa.
                         if (w === controller.draggingWindow) controller.snapPreview?.let { SnapPreview(it, area) }
                         WindowFrame(
@@ -319,7 +322,7 @@ fun PresentationDesktop(
                                 else -> if (w.state is FireState) FireBrowserApp(w, controller)
                             }
                         }
-                    }
+                    } }
                 }
             }
 
@@ -419,6 +422,8 @@ fun PresentationDesktop(
             DesktopShell(
                 apps = controller.apps,
                 openWindows = controller.taskbarEntries(screenKey),
+                // Nessuna finestra in primo piano (tutte ridotte): un pulsante che non corrisponde a niente.
+                activeWindow = controller.taskbarActive(screenKey) ?: it.brm4t.desktopmode.desktop.OpenWindow("", ""),
                 drawerOpen = drawerHere,
                 taskbarVisible = taskbarVisible && taskbarHere,
                 query = controller.searchQuery,

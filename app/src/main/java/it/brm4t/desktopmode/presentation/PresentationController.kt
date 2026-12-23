@@ -64,6 +64,9 @@ class InternalWindow(val id: Int, val appId: String, val state: Any?) {
     /** Si sta chiudendo: la cornice la fa sparire in dissolvenza, poi esce dall'elenco. */
     var closing by mutableStateOf(false)
 
+    /** Già mostrata una volta: la dissolvenza d'apertura solo la prima (non spostandola di monitor). */
+    var appeared = false
+
     /**
      * Schermo (uniqueId del monitor) su cui sta la finestra; null = lo schermo 1.
      * Se quel monitor è scollegato la finestra appare sull'1 e ci torna quando lo si ricollega.
@@ -272,15 +275,20 @@ class PresentationController(private val context: Context) : PresentationHost, S
             return s as? InternalGame ?: (s as? FireState)?.active?.takeIf { it.gameMode && it.editingUrl == null }?.gamePad
         }
 
-    /** Finestre per la taskbar di uno schermo: la prima è quella attiva. */
-    fun taskbarEntries(screenKey: String? = null): List<OpenWindow> {
-        val top = topWindowOn(screenKey)
-        return buildList {
-            top?.let { add(it) }
-            windows.asReversed().filter { it !== top && (screenKey == null || screenOf(it) == screenKey) }
-                .forEach { add(it) }
-        }.map { OpenWindow(title = it.id.toString(), packageName = INTERNAL_PREFIX + it.appId) }
-    }
+    /**
+     * Finestre per la taskbar di uno schermo, in ordine di apertura (gli id crescono a ogni
+     * apertura): i pulsanti non si spostano passando da una finestra all'altra. Quella attiva la
+     * dice [taskbarActive].
+     */
+    fun taskbarEntries(screenKey: String? = null): List<OpenWindow> =
+        windows.filter { screenKey == null || screenOf(it) == screenKey }
+            .sortedBy { it.id }
+            .map { taskbarEntry(it) }
+
+    /** Pulsante della finestra in primo piano sullo schermo (null = nessuna). */
+    fun taskbarActive(screenKey: String? = null): OpenWindow? = topWindowOn(screenKey)?.let { taskbarEntry(it) }
+
+    private fun taskbarEntry(w: InternalWindow) = OpenWindow(title = w.id.toString(), packageName = INTERNAL_PREFIX + w.appId)
 
     /** Qualcosa è cambiato (pagina, schede, finestre): salvataggio automatico fra poco. */
     fun stateChanged() = DesktopSession.scheduleSavePresentation()
