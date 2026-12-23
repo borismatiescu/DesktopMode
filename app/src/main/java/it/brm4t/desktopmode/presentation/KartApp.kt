@@ -172,6 +172,7 @@ private fun KartMenu(game: KartGame, accent: Color, fs: Float) {
             "Velocità" to KartSettings.SPEEDS[game.speedIdx].first,
             "Derapata" to KartSettings.DRIFTS[game.driftIdx].first,
             "Giri" to "${game.laps}",
+            "Robot" to KartSettings.BOTS[game.botsIdx].label,
         )
         rows.forEachIndexed { i, (label, value) ->
             val sel = game.menuRow == i
@@ -189,12 +190,13 @@ private fun KartMenu(game: KartGame, accent: Color, fs: Float) {
                 Text("▶", color = Fdc.Text2, fontSize = (fs * 1.1f).sp, modifier = Modifier.clip(Fdc.R6).clickable { game.changeSetting(i, 1) }.padding((fs * 0.4f).dp))
             }
         }
-        KartButton("Inizia gara", Fdc.accentFill, fs, selected = game.menuRow == 3, modifier = Modifier.fillMaxWidth()) { game.start() }
+        KartButton("Inizia gara", Fdc.accentFill, fs, selected = game.menuRow == KartGame.START_ROW, modifier = Modifier.fillMaxWidth()) { game.start() }
         val rec = game.menuRecord()
         if (rec > 0f) Text("Record con queste scelte: ${KartGame.formatTime(rec)}", color = Fdc.Text2, fontSize = (fs * 0.9f).sp)
         Text(
             "Sterzo: levetta, frecce/A-D o telefono · Derapata: A, RB, Spazio (tenuta in curva) · " +
-                "Freno: LT, ↓ · Retro: X, Q · Pausa: Start, P. L'acceleratore è sempre acceso.",
+                "Usa l'oggetto: Y, Shift · Freno: LT, ↓ · Retro: X, Q · Pausa: Start, P. L'acceleratore è sempre acceso.\n" +
+                "Sulla pista si raccolgono Turbo (più veloce per 2 secondi) e Palla (ferma per mezzo secondo il kart che colpisce).",
             color = Fdc.Text3, fontSize = (fs * 0.8f).sp,
         )
     }
@@ -239,7 +241,7 @@ private fun KartResults(game: KartGame, colors: List<Color>, accent: Color, fs: 
 
 /**
  * Al posto del touchpad, a tutto schermo e in orizzontale: a sinistra lo sterzo (zona da trascinare
- * o due frecce, con la sensibilità scelta in ⚙), a destra Derapata, Freno e Retro.
+ * o due frecce, con la sensibilità scelta in ⚙), a destra Usa (oggetto), Derapata, Freno e Retro.
  * L'acceleratore è sempre acceso. Ogni zona segue il proprio dito (si usano insieme).
  */
 @Composable
@@ -286,7 +288,17 @@ internal fun KartPhoneControls(game: KartGame, onTouchpad: () -> Unit) {
                 } else {
                     SteerZone(game, accent, Modifier.weight(1.25f).fillMaxHeight())
                 }
-                GamePadButton("Derapata", accent, Modifier.weight(0.6f).fillMaxHeight(), 17f, onRelease = { game.phoneDrift = false }) { game.phoneDrift = true }
+                Column(Modifier.weight(0.6f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    // Usa: mostra l'oggetto in mano (spento se non c'è niente).
+                    val item = game.heldItem
+                    GamePadButton(
+                        if (item == KartItem.NONE) "Usa" else "Usa\n${item.label}",
+                        if (item == KartItem.NONE) Fdc.Text3 else Color(0xFFFFCF5A),
+                        Modifier.weight(1f).fillMaxWidth(),
+                        16f,
+                    ) { game.phoneUse() }
+                    GamePadButton("Derapata", accent, Modifier.weight(1.3f).fillMaxWidth(), 17f, onRelease = { game.phoneDrift = false }) { game.phoneDrift = true }
+                }
                 Column(Modifier.weight(0.5f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     GamePadButton("Freno", Fdc.Danger, Modifier.weight(1f).fillMaxWidth(), 16f, onRelease = { game.phoneBrake = false }) { game.phoneBrake = true }
                     GamePadButton("Retro", Fdc.Warning, Modifier.weight(1f).fillMaxWidth(), 16f, onRelease = { game.phoneReverse = false }) { game.phoneReverse = true }

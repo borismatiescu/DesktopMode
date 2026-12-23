@@ -9,12 +9,27 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sign
 import kotlin.math.sin
+import kotlin.random.Random
 
-/** Scelte del gioco (menu di Curva): velocità massima e sensibilità della derapata. */
+/** Scelte del gioco (menu di Curva): velocità massima, sensibilità della derapata, livello dei robot. */
 object KartSettings {
     val SPEEDS = listOf("Tranquilla" to 450f, "Normale" to 600f, "Veloce" to 760f, "Pazza" to 920f)
     val DRIFTS = listOf("Morbida" to 0.7f, "Media" to 1f, "Decisa" to 1.35f)
+    val BOTS = listOf(
+        BotLevel("Facili", speed = 0.8f, mistakeEvery = 5f, mistakeLength = 1.4f),
+        BotLevel("Normali", speed = 0.92f, mistakeEvery = 14f, mistakeLength = 0.9f),
+        BotLevel("Bravi", speed = 1f, mistakeEvery = 0f, mistakeLength = 0f),
+    )
 }
+
+/**
+ * Livello dei robot: [speed] = frazione della velocità massima; ogni [mistakeEvery] secondi circa
+ * (0 = mai) si "distraggono" per [mistakeLength] secondi puntando fuori dall'asfalto.
+ */
+class BotLevel(val label: String, val speed: Float, val mistakeEvery: Float, val mistakeLength: Float)
+
+/** Oggetti che si raccolgono sulla pista: uno alla volta, si usano col tasto apposito. */
+enum class KartItem(val label: String) { NONE("—"), BOOST("Turbo"), BALL("Palla") }
 
 /** Comandi di un kart per un passo di fisica. L'acceleratore è sempre acceso ([gas] lo usano solo i robot). */
 class KartInput {
@@ -26,6 +41,8 @@ class KartInput {
     var reverse = false
     var drift = false
     var gas = true
+    /** Usa l'oggetto (si consuma alla pressione: il gioco lo rimette a false). */
+    var use = false
 
     fun clear() {
         steer = 0f
@@ -33,6 +50,7 @@ class KartInput {
         reverse = false
         drift = false
         gas = true
+        use = false
     }
 }
 
@@ -58,15 +76,36 @@ class Kart(val name: String, val bot: Boolean, val skill: Float, val lane: Float
     var driftT = 0f
     var drifting = false
     var off = false
+    var item = KartItem.NONE
+    /** Colpito da una palla: fermo finché non torna a 0. */
+    var stun = 0f
+    // Robot: distrazione in corso (lato verso cui esce) e prossimo errore; tempo con l'oggetto in mano.
+    internal var mistakeT = 0f
+    internal var mistakeSide = 0f
+    internal var nextMistake = 0f
+    internal var itemT = 0f
     val done get() = finish >= 0f
     val speed get() = hypot(vx, vy)
     /** Velocità lungo la direzione del kart (negativa in retromarcia). */
     val forward get() = vx * cos(a) + vy * sin(a)
 }
 
+/** Oggetto da raccogliere: sparisce quando lo si prende e torna dopo [KartRace.PICKUP_RESPAWN] secondi. */
+class KartPickup(val x: Float, val y: Float) {
+    var respawn = 0f
+    val active get() = respawn <= 0f
+}
+
+/** Palla lanciata: va avanti, punta il kart più vicino davanti a sé e lo ferma per mezzo secondo. */
+class KartBall(var x: Float, var y: Float, var a: Float, val owner: Int, val speed: Float) {
+    var life = KartRace.BALL_LIFE
+    var idx = 0
+}
+
 /**
  * Una gara di Curva: fisica arcade a passo fisso ([STEP]), robot che seguono la linea centrale,
- * giri contati passando sul traguardo (anche all'indietro: si toglie il giro), classifica.
+ * oggetti da raccogliere, giri contati passando sul traguardo (anche all'indietro: si toglie il giro),
+ * classifica.
  *
  * Kotlin puro (niente Android): si prova con i test unitari.
  */
@@ -78,8 +117,12 @@ class KartRace(
     names: List<String>,
     /** Quanti kart guidano persone (i primi); gli altri sono robot. */
     humans: Int,
+    val bots: BotLevel = KartSettings.BOTS[1],
+    seed: Long = System.nanoTime(),
 ) {
     enum class Phase { COUNTDOWN, RACE, FINISHED }
+
+    private val rnd = Random(seed)
 
     var phase = Phase.COUNTDOWN
         private set
@@ -87,12 +130,14 @@ class KartRace(
     var time = -COUNTDOWN
         private set
     val karts: List<Kart> = names.mapIndexed { i, n ->
-        Kart(n, bot = i >= humans, skill = BOT_SKILL[i % BOT_SKILL.size], lane = (i - (names.size - 1) / 2f) * 18f)
+        Kart(n, bot = i >= humans, skill = BOT_SKILL[i % BOT_SKILL.size], lane = (i - (names.size - 1) / 2f) * track.width * 0.13f)
     }
     /** Comandi delle persone (indice = kart). */
     val inputs = List(karts.size) { KartInput() }
     private val botInputs = List(karts.size) { KartInput() }
     val finishOrder = ArrayList<Kart>()
+    val pickups = ArrayList<KartPickup>()
+    val balls = ArrayList<KartBall>()
     private var acc = 0f
 
     init {
@@ -100,13 +145,24 @@ class KartRace(
         karts.forEachIndexed { i, k ->
             // Griglia a due file dietro al traguardo.
             val s = track.wrap(n - 6 - (i / 2) * 6)
-            val side = (if (i % 2 == 1) 1f else -1f) * 28f
+            val side = (if (i % 2 == 1) 1f else -1f) * track.width * 0.2f
             k.x = track.x[s] + track.nx[s] * side
             k.y = track.y[s] + track.ny[s] * side
             k.a = atan2(track.ty[s], track.tx[s])
             k.idx = s
+            k.nextMistake = nextMistakeDelay()
+        }
+        // File di tre oggetti di traverso alla pista.
+        for (f in track.def.items) {
+            val i = (f * n).toInt().coerceIn(0, n - 1)
+            for (o in floatArrayOf(-0.28f, 0f, 0.28f)) {
+                pickups += KartPickup(track.x[i] + track.nx[i] * o * track.width, track.y[i] + track.ny[i] * o * track.width)
+            }
         }
     }
+
+    private fun nextMistakeDelay(): Float =
+        if (bots.mistakeEvery <= 0f) Float.MAX_VALUE else bots.mistakeEvery * (0.6f + rnd.nextFloat() * 0.8f)
 
     /** Avanza di [dt] secondi reali (in passi fissi: la fisica non dipende dai fotogrammi). */
     fun update(dt: Float) {
@@ -121,10 +177,16 @@ class KartRace(
         time += h
         if (phase == Phase.COUNTDOWN && time >= 0f) phase = Phase.RACE
         karts.forEachIndexed { i, k ->
-            val inp = if (k.bot) botInput(k, botInputs[i]) else inputs[i]
+            val inp = if (k.bot) botInput(i, k, botInputs[i], h) else inputs[i]
+            if (inp.use) {
+                useItem(i)
+                inp.use = false
+            }
             physics(k, inp, h)
         }
         collide()
+        updatePickups(h)
+        updateBalls(h)
         if (phase == Phase.RACE && karts.filter { !it.bot }.let { it.isNotEmpty() && it.all { k -> k.done } }) {
             phase = Phase.FINISHED
         }
@@ -136,20 +198,132 @@ class KartRace(
     private fun progress(k: Kart): Float =
         if (k.done) 1e9f - k.finish else (k.lap * track.size + k.idx).toFloat()
 
+    // ------------------------------------------------------------------ Oggetti
+
+    private fun updatePickups(h: Float) {
+        for (p in pickups) {
+            if (!p.active) {
+                p.respawn -= h
+                continue
+            }
+            for (k in karts) {
+                if (k.item != KartItem.NONE || k.done) continue
+                if (hypot(k.x - p.x, k.y - p.y) < PICKUP_R) {
+                    k.item = if (rnd.nextFloat() < 0.55f) KartItem.BOOST else KartItem.BALL
+                    k.itemT = 0f
+                    p.respawn = PICKUP_RESPAWN
+                    break
+                }
+            }
+        }
+    }
+
+    /** Usa l'oggetto del kart [i]: Turbo = più veloce per un po'; Palla = lanciata in avanti. */
+    fun useItem(i: Int) {
+        val k = karts[i]
+        if (phase == Phase.COUNTDOWN || k.stun > 0f) return
+        when (k.item) {
+            KartItem.NONE -> return
+            KartItem.BOOST -> k.boost = max(k.boost, BOOST_ITEM)
+            KartItem.BALL -> {
+                val b = KartBall(k.x + cos(k.a) * 24f, k.y + sin(k.a) * 24f, k.a, i, maxSpeed * 1.7f + max(0f, k.forward) * 0.3f)
+                b.idx = k.idx
+                balls += b
+            }
+        }
+        k.item = KartItem.NONE
+    }
+
+    private fun updateBalls(h: Float) {
+        val it = balls.iterator()
+        while (it.hasNext()) {
+            val b = it.next()
+            b.life -= h
+            if (b.life <= 0f) {
+                it.remove()
+                continue
+            }
+            // Bersaglio: il kart più vicino davanti alla palla (cono di ±70°), altrimenti segue la pista.
+            var target: Kart? = null
+            var best = BALL_SEEK
+            karts.forEachIndexed { j, k ->
+                if (j == b.owner || k.done) return@forEachIndexed
+                val dx = k.x - b.x
+                val dy = k.y - b.y
+                val d = hypot(dx, dy)
+                if (d < best && cos(atan2(dy, dx) - b.a) > 0.34f) {
+                    best = d
+                    target = k
+                }
+            }
+            b.idx = track.nearest(b.x, b.y, b.idx)
+            val goal = target?.let { atan2(it.y - b.y, it.x - b.x) } ?: run {
+                val t = track.wrap(b.idx + 10)
+                atan2(track.y[t] - b.y, track.x[t] - b.x)
+            }
+            var d = goal - b.a
+            d = atan2(sin(d), cos(d))
+            b.a += d.coerceIn(-BALL_TURN * h, BALL_TURN * h)
+            b.x += cos(b.a) * b.speed * h
+            b.y += sin(b.a) * b.speed * h
+            if (abs(track.offset(b.idx, b.x, b.y)) > track.width / 2 + 200f) {
+                it.remove()
+                continue
+            }
+            val hit = karts.withIndex().firstOrNull { (j, k) -> j != b.owner && hypot(k.x - b.x, k.y - b.y) < KART_R + BALL_R }
+            if (hit != null) {
+                val k = hit.value
+                k.stun = STUN
+                k.vx = 0f
+                k.vy = 0f
+                k.boost = 0f
+                k.drifting = false
+                k.driftT = 0f
+                it.remove()
+            }
+        }
+    }
+
     // ------------------------------------------------------------------ Robot
 
-    private fun botInput(k: Kart, inp: KartInput): KartInput {
+    private fun botInput(i: Int, k: Kart, inp: KartInput, h: Float): KartInput {
+        // Distrazioni (robot facili e normali): per un po' puntano oltre il bordo e finiscono sull'erba.
+        if (phase == Phase.RACE) {
+            if (k.mistakeT > 0f) {
+                k.mistakeT -= h
+            } else {
+                k.nextMistake -= h
+                if (k.nextMistake <= 0f) {
+                    k.mistakeT = bots.mistakeLength * (0.7f + rnd.nextFloat() * 0.6f)
+                    k.mistakeSide = if (rnd.nextBoolean()) 1f else -1f
+                    k.nextMistake = nextMistakeDelay()
+                }
+            }
+        }
+        val lane = if (k.mistakeT > 0f) k.mistakeSide * (track.width / 2 + 90f) else k.lane
         val t = track.wrap(k.idx + 16)
-        val gx = track.x[t] + track.nx[t] * k.lane
-        val gy = track.y[t] + track.ny[t] * k.lane
+        val gx = track.x[t] + track.nx[t] * lane
+        val gy = track.y[t] + track.ny[t] * lane
         var d = atan2(gy - k.y, gx - k.x) - k.a
         d = atan2(sin(d), cos(d))
         val v = k.speed
         inp.steer = (d * 2.6f).coerceIn(-1f, 1f)
-        inp.gas = v < maxSpeed * k.skill
+        inp.gas = v < maxSpeed * k.skill * bots.speed
         inp.brake = abs(d) > 0.7f && v > 380f * maxSpeed / 600f
         inp.reverse = false
         inp.drift = false
+        // Oggetti: il Turbo dopo un attimo in rettilineo; la Palla quando c'è qualcuno davanti (o dopo 8 s).
+        if (k.item != KartItem.NONE && phase == Phase.RACE) {
+            k.itemT += h
+            inp.use = when (k.item) {
+                KartItem.BOOST -> k.itemT > 1f && abs(d) < 0.15f && !k.off
+                KartItem.BALL -> k.itemT > 8f || karts.withIndex().any { (j, o) ->
+                    j != i && !o.done && hypot(o.x - k.x, o.y - k.y) < 700f &&
+                        cos(atan2(o.y - k.y, o.x - k.x) - k.a) > 0.9f
+                } && k.itemT > 0.5f
+                KartItem.NONE -> false
+            }
+        }
         return inp
     }
 
@@ -167,6 +341,17 @@ class KartRace(
         val offset = track.offset(k.idx, k.x, k.y)
         k.off = abs(offset) > track.width / 2 + 6f
         val vmax = (if (k.off) maxSpeed * 0.5f else maxSpeed) * (if (k.boost > 0f) 1.3f else 1f)
+
+        if (k.stun > 0f) {
+            // Colpito: fermo del tutto per mezzo secondo.
+            k.stun -= dt
+            k.vx = 0f
+            k.vy = 0f
+            k.drifting = false
+            k.driftT = 0f
+            countLap(k)
+            return
+        }
 
         // Acceleratore sempre acceso; Freno = ci si ferma e si resta fermi; Retro = frena e poi indietro.
         val racing = phase != Phase.COUNTDOWN && (!k.done || k.bot)
@@ -186,7 +371,7 @@ class KartRace(
             k.drifting = true
             k.driftT += dt
         } else {
-            if (k.drifting && k.driftT > DRIFT_CHARGE) k.boost = min(1.2f, 0.3f + k.driftT * 0.4f)
+            if (k.drifting && k.driftT > DRIFT_CHARGE) k.boost = max(k.boost, min(1.2f, 0.3f + k.driftT * 0.4f))
             k.drifting = false
             k.driftT = 0f
         }
@@ -197,7 +382,7 @@ class KartRace(
 
         // Frecce turbo sull'asfalto.
         for (ti in track.turboIdx) {
-            if (abs(track.along(ti, k.idx)) < 4 && abs(offset) < 34f) k.boost = max(k.boost, 0.9f)
+            if (abs(track.along(ti, k.idx)) < 4 && abs(offset) < track.width * 0.25f) k.boost = max(k.boost, 0.9f)
         }
         if (k.boost > 0f) k.boost -= dt
 
@@ -240,6 +425,7 @@ class KartRace(
         k.prevIdx = k.idx
         if (!k.done && k.lap > laps && phase != Phase.COUNTDOWN) {
             k.finish = time
+            k.item = KartItem.NONE
             finishOrder += k
         }
     }
@@ -279,7 +465,17 @@ class KartRace(
         const val REVERSE_MAX = 220f
         const val DRIFT_CHARGE = 0.6f
         const val KART_R = 13f
-        /** Velocità dei robot rispetto al massimo: il giocatore può vincere senza essere perfetto. */
-        private val BOT_SKILL = floatArrayOf(1f, 0.93f, 0.9f, 0.96f)
+        const val PICKUP_R = 26f
+        const val PICKUP_RESPAWN = 3f
+        /** Durata del Turbo raccolto (secondi). */
+        const val BOOST_ITEM = 2.2f
+        const val BALL_LIFE = 4f
+        const val BALL_R = 9f
+        const val BALL_SEEK = 900f
+        const val BALL_TURN = 2.6f
+        /** Colpito dalla palla: fermo del tutto per tanti secondi. */
+        const val STUN = 0.5f
+        /** Velocità dei singoli robot rispetto al loro livello: non vanno tutti uguali. */
+        private val BOT_SKILL = floatArrayOf(1f, 0.97f, 0.95f, 0.99f)
     }
 }

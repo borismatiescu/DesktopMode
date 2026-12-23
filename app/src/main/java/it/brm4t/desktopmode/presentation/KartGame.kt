@@ -60,8 +60,10 @@ class KartGame(context: Context) : InternalGame {
         private set
     var laps by mutableIntStateOf(DesktopSession.kartLaps.coerceIn(1, 9))
         private set
-    /** Riga scelta col controller: 0 velocità, 1 derapata, 2 giri, 3 Inizia. */
-    var menuRow by mutableIntStateOf(3)
+    var botsIdx by mutableIntStateOf(DesktopSession.kartBots.coerceIn(0, KartSettings.BOTS.lastIndex))
+        private set
+    /** Riga scelta col controller: 0 velocità, 1 derapata, 2 giri, 3 robot, 4 Inizia. */
+    var menuRow by mutableIntStateOf(START_ROW)
         private set
 
     // --- Comandi sul telefono (solo su questo telefono) ---
@@ -72,6 +74,9 @@ class KartGame(context: Context) : InternalGame {
 
     /** Testo per il telefono (posizione e giro): cambia solo quando cambia, non a ogni fotogramma. */
     var phoneInfo by mutableStateOf("")
+        private set
+    /** Oggetto in mano al giocatore (per il pulsante Usa del telefono). */
+    var heldItem by mutableStateOf(KartItem.NONE)
         private set
 
     // --- Fine gara ---
@@ -112,6 +117,8 @@ class KartGame(context: Context) : InternalGame {
     var phoneDrift = false
     private var keySteer = 0f
     private var arrowSteer = 0f
+    /** Usa l'oggetto al prossimo passo (pulsante premuto: telefono, Y del controller, Shift). */
+    private var useQueued = false
     private var lastNav = 0
 
     init {
@@ -129,6 +136,7 @@ class KartGame(context: Context) : InternalGame {
             laps = lapCount,
             names = NAMES,
             humans = humans,
+            bots = KartSettings.BOTS[botsIdx],
         )
     }
 
@@ -182,7 +190,7 @@ class KartGame(context: Context) : InternalGame {
     }
 
     /**
-     * Controller e tastiera: A / RB / RT / Y (Spazio, Shift) = derapata, LT = freno,
+     * Controller e tastiera: A / RB / RT (Spazio) = derapata, Y (Shift) = usa l'oggetto, LT = freno,
      * X / LB (Q) = retro. Nel menu A = inizia; in pausa A riprende, X ricomincia, Y torna al menu.
      */
     override fun onButton(button: GameButton, pressed: Boolean): Boolean {
@@ -197,9 +205,14 @@ class KartGame(context: Context) : InternalGame {
                 GameButton.Y -> toMenu()
                 else -> Unit
             }
-            Phase.PLAYING -> Unit
+            Phase.PLAYING -> if (button == GameButton.Y) useQueued = true
         }
         return true
+    }
+
+    /** Pulsante Usa del telefono. */
+    fun phoneUse() {
+        if (phase == Phase.PLAYING) useQueued = true
     }
 
     override val fullScreenControls: Boolean get() = true
@@ -226,6 +239,7 @@ class KartGame(context: Context) : InternalGame {
         phoneDrift = false
         keySteer = 0f
         arrowSteer = 0f
+        useQueued = false
     }
 
     // ------------------------------------------------------------------ Menu
@@ -243,6 +257,10 @@ class KartGame(context: Context) : InternalGame {
             2 -> {
                 laps = (laps + delta).coerceIn(1, 9)
                 DesktopSession.kartLaps = laps
+            }
+            3 -> {
+                botsIdx = (botsIdx + delta).coerceIn(0, KartSettings.BOTS.lastIndex)
+                DesktopSession.kartBots = botsIdx
             }
         }
         menuRow = row
@@ -270,8 +288,8 @@ class KartGame(context: Context) : InternalGame {
         val pressed = nav and lastNav.inv()
         lastNav = nav
         if (pressed and 1 != 0) menuRow = (menuRow - 1).coerceAtLeast(0)
-        if (pressed and 2 != 0) menuRow = (menuRow + 1).coerceAtMost(3)
-        if (menuRow < 3) {
+        if (pressed and 2 != 0) menuRow = (menuRow + 1).coerceAtMost(START_ROW)
+        if (menuRow < START_ROW) {
             if (pressed and 4 != 0) changeSetting(menuRow, -1)
             if (pressed and 8 != 0) changeSetting(menuRow, 1)
         }
@@ -326,8 +344,12 @@ class KartGame(context: Context) : InternalGame {
         inp.steer = steer.coerceIn(-1f, 1f)
         inp.brake = keyDown || GameButton.L2 in held || phoneBrake
         inp.reverse = GameButton.X in held || GameButton.L1 in held || phoneReverse
-        inp.drift = GameButton.A in held || GameButton.R1 in held || GameButton.R2 in held || GameButton.Y in held || phoneDrift
+        inp.drift = GameButton.A in held || GameButton.R1 in held || GameButton.R2 in held || phoneDrift
         inp.gas = true
+        if (useQueued) {
+            inp.use = true
+            useQueued = false
+        }
     }
 
     private fun updatePhoneInfo(r: KartRace) {
@@ -335,9 +357,10 @@ class KartGame(context: Context) : InternalGame {
         val pos = r.ranks().indexOf(me) + 1
         val s = if (r.phase == KartRace.Phase.COUNTDOWN) "Pronti…" else "$pos° · giro ${me.lap.coerceIn(1, r.laps)}/${r.laps}"
         if (s != phoneInfo) phoneInfo = s
+        if (me.item != heldItem) heldItem = me.item
     }
 
-    private fun recordKey() = "${trackId}_${speedIdx}_$laps"
+    private fun recordKey() = "${trackId}_${speedIdx}_${laps}_$botsIdx"
 
     private fun saveRecord(me: Kart) {
         val key = recordKey()
@@ -360,6 +383,7 @@ class KartGame(context: Context) : InternalGame {
 
     companion object {
         val NAMES = listOf("Tu", "Giulia", "Marco", "Sara")
+        const val START_ROW = 4
         private const val DEAD = 0.12f
 
         fun formatTime(t: Float): String {

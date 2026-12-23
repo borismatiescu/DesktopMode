@@ -96,6 +96,68 @@ class KartTest {
         assertTrue("indietro: ${me.forward}", me.forward < -100f)
     }
 
+    /** Gara di soli robot fino all'arrivo: media dei tempi e quante volte sono finiti sull'erba (in passi). */
+    private fun botRace(level: BotLevel): Pair<Float, Int> {
+        val race = KartRace(anello(), 600f, 1f, 2, listOf("A", "B", "C", "D"), humans = 0, bots = level, seed = 42)
+        var s = 0f
+        var offSteps = 0
+        while (s < 180f && race.finishOrder.size < 4) {
+            race.step(KartRace.STEP)
+            s += KartRace.STEP
+            offSteps += race.karts.count { it.off && !it.done }
+        }
+        assertEquals("tutti all'arrivo (${level.label})", 4, race.finishOrder.size)
+        return race.karts.map { it.finish }.average().toFloat() to offSteps
+    }
+
+    @Test
+    fun robotFacili_piuLenti_eFuoriPista() {
+        val (easy, easyOff) = botRace(KartSettings.BOTS[0])
+        val (hard, hardOff) = botRace(KartSettings.BOTS[2])
+        assertTrue("facili $easy s, bravi $hard s", easy > hard + 5f)
+        assertTrue("i facili escono di pista ($easyOff passi) più dei bravi ($hardOff)", easyOff > hardOff + 100)
+    }
+
+    @Test
+    fun siRaccoglieUnOggetto() {
+        val race = KartRace(anello(), 600f, 1f, 3, listOf("Tu"), humans = 1, seed = 1)
+        val p = race.pickups.first()
+        val k = race.karts[0]
+        k.x = p.x
+        k.y = p.y
+        k.idx = race.track.nearestGlobal(p.x, p.y)
+        k.prevIdx = k.idx
+        race.step(KartRace.STEP)
+        assertTrue("oggetto in mano: ${k.item}", k.item != KartItem.NONE)
+        assertTrue("l'oggetto sparisce dalla pista", !p.active)
+    }
+
+    @Test
+    fun laPallaFermaIlKartDavanti() {
+        val race = KartRace(anello(), 600f, 1f, 3, listOf("Tu", "Amico"), humans = 2, seed = 1)
+        repeat((3.1f / KartRace.STEP).toInt()) {
+            race.inputs.forEach { it.brake = true }
+            race.step(KartRace.STEP)
+        }
+        val me = race.karts[0]
+        val other = race.karts[1]
+        other.x = me.x + kotlin.math.cos(me.a) * 200f
+        other.y = me.y + kotlin.math.sin(me.a) * 200f
+        other.idx = me.idx
+        other.prevIdx = me.idx
+        me.item = KartItem.BALL
+        race.useItem(0)
+        assertEquals(KartItem.NONE, me.item)
+        var s = 0f
+        while (race.balls.isNotEmpty() && s < 3f) {
+            race.step(KartRace.STEP)
+            s += KartRace.STEP
+        }
+        assertTrue("colpito: fermo per mezzo secondo (${other.stun})", other.stun > 0.3f)
+        assertEquals(0f, other.speed, 0.01f)
+        assertEquals("chi lancia non si colpisce", 0f, me.stun, 0f)
+    }
+
     @Test
     fun all_indietro_sul_traguardo_si_perde_il_giro() {
         val t = anello()

@@ -17,7 +17,8 @@ import kotlin.random.Random
  *   moltiplicate per `scala` (facoltativa, 1 se manca); il traguardo è sul primo punto e si corre
  *   verso il secondo;
  * - `mondo`: lato del quadrato del mondo; `larghezza`: larghezza dell'asfalto;
- * - `turbo`: frecce di spinta, come frazione della pista (0..1).
+ * - `turbo`: frecce di spinta, come frazione della pista (0..1);
+ * - `oggetti`: file di oggetti da raccogliere (Turbo o Palla), frazione della pista (facoltativo).
  *
  * Il file arriva anche da fuori (passo delle piste da file): [parse] controlla misure e limiti.
  */
@@ -28,9 +29,12 @@ class KartTrackDef(
     val laps: Int,
     val points: List<FloatArray>,
     val turbo: List<Float>,
+    /** File di oggetti da raccogliere (frazione della pista, 0..1). */
+    val items: List<Float> = DEFAULT_ITEMS,
 ) {
     companion object {
         const val MAX_BYTES = 64 * 1024
+        val DEFAULT_ITEMS = listOf(0.12f, 0.45f, 0.8f)
 
         /** Legge il JSON di una pista; IllegalArgumentException con un messaggio da mostrare se non va. */
         fun parse(text: String): KartTrackDef {
@@ -56,6 +60,9 @@ class KartTrackDef(
             val turbo = o.optJSONArray("turbo")?.let { t ->
                 (0 until minOf(t.length(), 20)).map { t.optDouble(it, -1.0).toFloat() }.filter { it in 0f..1f }
             }.orEmpty()
+            val items = o.optJSONArray("oggetti")?.let { t ->
+                (0 until minOf(t.length(), 20)).map { t.optDouble(it, -1.0).toFloat() }.filter { it in 0f..1f }
+            } ?: DEFAULT_ITEMS
             return KartTrackDef(
                 name = o.optString("nome").trim().take(40).ifEmpty { "Pista" },
                 world = world,
@@ -63,6 +70,7 @@ class KartTrackDef(
                 laps = o.optInt("giri", 3).coerceIn(1, 9),
                 points = pts,
                 turbo = turbo,
+                items = items,
             )
         }
     }

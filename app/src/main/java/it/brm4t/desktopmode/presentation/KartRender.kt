@@ -222,6 +222,11 @@ internal class KartCam {
     }
 }
 
+private const val KIND_TREE = 0
+private const val KIND_KART = 1
+private const val KIND_PICKUP = 2
+private const val KIND_BALL = 3
+
 /** Disegna i riquadri di gioco. Uno shader per riquadro: le uniform di un riquadro non disturbano gli altri. */
 internal class KartRenderer(private val art: KartArt) {
     private val shaders = ArrayList<Any>()
@@ -233,7 +238,8 @@ internal class KartRenderer(private val art: KartArt) {
     /** Lo shader si compila solo sul telefono: se non va, vista dall'alto invece di chiudere il gioco. */
     private var agslFailed = false
 
-    private class Spr(var dz: Float = 0f, var sx: Float = 0f, var sy: Float = 0f, var s: Float = 0f, var kart: Int = -1, var tree: Int = -1)
+    /** Sagoma da disegnare: [kind] dice cosa è (albero, kart, oggetto, palla), [ref] quale. */
+    private class Spr(var dz: Float = 0f, var sx: Float = 0f, var sy: Float = 0f, var s: Float = 0f, var kind: Int = 0, var ref: Int = 0)
 
     init {
         val t = art.track
@@ -342,25 +348,54 @@ internal class KartRenderer(private val art: KartArt) {
 
     private fun DrawScope.drawSprites(race: KartRace, me: Int, colors: List<Color>, accent: Color) {
         val trees = art.trees
-        val need = trees.size / 3 + race.karts.size
-        if (sprites.size < need) sprites = Array(need) { sprites.getOrNull(it) ?: Spr() }
+        val need = trees.size / 3 + race.karts.size + race.pickups.size + race.balls.size
+        if (sprites.size < need) sprites = Array(need + 8) { sprites.getOrNull(it) ?: Spr() }
         var n = 0
-        for (t in 0 until trees.size / 3) {
-            if (!cam.project(trees[t * 3], trees[t * 3 + 1], p)) continue
-            if (p[3] > 2600f || p[0] < -300f || p[0] > cam.vw + 300f || p[1] < -300f || p[1] > cam.vh + 400f) continue
-            sprites[n++]!!.apply { dz = p[3]; sx = p[0]; sy = p[1]; s = p[2]; tree = t; kart = -1 }
+        fun add(wx: Float, wy: Float, kind: Int, ref: Int, maxDz: Float) {
+            if (!cam.project(wx, wy, p)) return
+            if (p[3] > maxDz || p[0] < -400f || p[0] > cam.vw + 400f || p[1] < -300f || p[1] > cam.vh + 400f) return
+            sprites[n++]!!.apply { dz = p[3]; sx = p[0]; sy = p[1]; s = p[2]; this.kind = kind; this.ref = ref }
         }
-        race.karts.forEachIndexed { i, k ->
-            if (!cam.project(k.x, k.y, p)) return@forEachIndexed
-            if (p[0] < -400f || p[0] > cam.vw + 400f) return@forEachIndexed
-            sprites[n++]!!.apply { dz = p[3]; sx = p[0]; sy = p[1]; s = p[2]; tree = -1; kart = i }
-        }
+        for (t in 0 until trees.size / 3) add(trees[t * 3], trees[t * 3 + 1], KIND_TREE, t, 2600f)
+        race.pickups.forEachIndexed { i, pk -> if (pk.active) add(pk.x, pk.y, KIND_PICKUP, i, 2200f) }
+        race.balls.forEachIndexed { i, b -> add(b.x, b.y, KIND_BALL, i, 2600f) }
+        race.karts.forEachIndexed { i, k -> add(k.x, k.y, KIND_KART, i, 1e9f) }
         // Dal più lontano al più vicino.
         java.util.Arrays.sort(sprites, 0, n) { a, b -> b!!.dz.compareTo(a!!.dz) }
         for (j in 0 until n) {
             val sp = sprites[j]!!
-            if (sp.tree >= 0) drawTree(sp, trees[sp.tree * 3 + 2]) else drawKart(sp, race.karts[sp.kart], colors[sp.kart], accent)
+            when (sp.kind) {
+                KIND_TREE -> drawTree(sp, trees[sp.ref * 3 + 2])
+                KIND_PICKUP -> drawPickup(sp, race.time + sp.ref * 0.4f, accent)
+                KIND_BALL -> race.balls.getOrNull(sp.ref)?.let { drawBall(sp, colors[it.owner]) }
+                else -> drawKart(sp, race.karts[sp.ref], colors[sp.ref], accent)
+            }
         }
+    }
+
+    /** Oggetto da raccogliere: rombo che gira su se stesso e galleggia, col colore d'accento. */
+    private fun DrawScope.drawPickup(sp: Spr, t: Float, accent: Color) {
+        val s = sp.s
+        val hw = 13f * s * max(0.25f, kotlin.math.abs(cos(t * 3f)))
+        val hh = 15f * s
+        val cy = if (cam.top) sp.sy else sp.sy - (24f + sin(t * 4f) * 4f) * s
+        if (!cam.top) drawOval(Color.Black.copy(alpha = 0.35f), Offset(sp.sx - 12f * s, sp.sy - 3f * s), Size(24f * s, 6f * s))
+        val d = Path().apply {
+            moveTo(sp.sx, cy - hh); lineTo(sp.sx + hw, cy); lineTo(sp.sx, cy + hh); lineTo(sp.sx - hw, cy); close()
+        }
+        drawPath(d, accent.copy(alpha = 0.85f))
+        drawPath(d, Color.White, style = Stroke(max(1f, 2f * s)))
+        drawCircle(Color.White, 3.5f * s, Offset(sp.sx, cy))
+    }
+
+    /** Palla lanciata: sfera col colore di chi l'ha lanciata, con ombra e riflesso. */
+    private fun DrawScope.drawBall(sp: Spr, color: Color) {
+        val s = sp.s
+        val r = KartRace.BALL_R * s
+        val cy = if (cam.top) sp.sy else sp.sy - r
+        if (!cam.top) drawOval(Color.Black.copy(alpha = 0.4f), Offset(sp.sx - r, sp.sy - r * 0.25f), Size(r * 2, r * 0.5f))
+        drawCircle(color, r, Offset(sp.sx, cy))
+        drawCircle(Color.White.copy(alpha = 0.7f), r * 0.35f, Offset(sp.sx - r * 0.35f, cy - r * 0.35f))
     }
 
     private fun DrawScope.drawTree(sp: Spr, size: Float) {
@@ -399,6 +434,14 @@ internal class KartRenderer(private val art: KartArt) {
         val w = 24f * s
         val h = 15f * s
         val lean = k.steer * 3f * s
+        if (k.stun > 0f) {
+            // Colpito: stelline che girano sopra il casco.
+            val t = k.stun * 14f
+            for (i in 0 until 3) {
+                val an = t + i * 2.1f
+                drawCircle(Color(0xFFFFE08A), 2.5f * s, Offset(x + cos(an) * 9f * s, y - h * 1.7f + sin(an) * 3f * s))
+            }
+        }
         drawOval(Color.Black.copy(alpha = 0.4f), Offset(x - w * 0.62f, y - h * 0.22f), Size(w * 1.24f, h * 0.44f))
         val wheel = Color(0xFF0C0D10)
         drawRoundRect(wheel, Offset(x - w * 0.58f, y - h * 0.62f), Size(w * 0.28f, h * 0.62f), CornerRadius(3f * s))
@@ -464,6 +507,26 @@ internal class KartRenderer(private val art: KartArt) {
         }
         race.karts.forEachIndexed { i, o ->
             drawCircle(colors[i], (if (i == me) 5f else 4f) * u, Offset(ox + o.x / art.track.world * inner, oy + o.y / art.track.world * inner))
+        }
+        // Oggetto in mano: casella in alto al centro.
+        val box = 64f * u
+        val bx = cam.vw / 2 - box / 2
+        val by = 14f * u
+        drawRoundRect(glass, Offset(bx, by), Size(box, box), CornerRadius(14f * u))
+        drawRoundRect(if (k.item == KartItem.NONE) line else accent, Offset(bx, by), Size(box, box), CornerRadius(14f * u), style = Stroke(2f * u))
+        val c = Offset(bx + box / 2, by + box / 2)
+        when (k.item) {
+            KartItem.BOOST -> for (o in floatArrayOf(-8f, 6f)) {
+                val ch = Path().apply {
+                    moveTo(c.x - 10f * u, c.y + (o + 8f) * u); lineTo(c.x, c.y + (o - 2f) * u); lineTo(c.x + 10f * u, c.y + (o + 8f) * u)
+                }
+                drawPath(ch, Color(0xFFFFCF5A), style = Stroke(5f * u, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+            }
+            KartItem.BALL -> {
+                drawCircle(colors[me], 16f * u, c)
+                drawCircle(Color.White.copy(alpha = 0.7f), 5f * u, c + Offset(-5f * u, -5f * u))
+            }
+            KartItem.NONE -> Unit
         }
         // Carica della derapata.
         if (k.drifting) {

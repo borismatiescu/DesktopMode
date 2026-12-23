@@ -805,6 +805,13 @@ object DesktopSession {
         get() = prefs?.getInt(KEY_KART_DRIFT, 1) ?: 1
         set(value) { prefs?.edit()?.putInt(KEY_KART_DRIFT, value)?.apply() }
 
+    /** Livello dei robot (indice in KartSettings.BOTS). */
+    var kartBots: Int
+        get() = prefs?.getInt(KEY_KART_BOTS, 1) ?: 1
+        set(value) { prefs?.edit()?.putInt(KEY_KART_BOTS, value)?.apply() }
+
+    private const val KEY_KART_BOTS = "kart_bots"
+
     var kartLaps: Int
         get() = prefs?.getInt(KEY_KART_LAPS, 3) ?: 3
         set(value) { prefs?.edit()?.putInt(KEY_KART_LAPS, value)?.apply() }
