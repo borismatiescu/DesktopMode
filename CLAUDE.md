@@ -13,8 +13,7 @@ Shizuku opzionale, KDE Connect integrato. ~30k righe.
   1. **commit prima** (il `versionCode` = 106 + `git rev-list --count HEAD`, uguale in locale e nella CI;
      106 e non 100 perché sei commit sono stati riuniti in uno: il numero non deve mai scendere);
   2. `.\gradlew.bat :app:assembleRelease --console=plain` (in background, ~1 min);
-  3. `adb install -r app\build\outputs\apk\release\app-release.apk`;
-  4. `adb push app\build\outputs\apk\release\app-release.apk /sdcard/Download/ForcedDesktopCaster.apk`.
+  3. `adb install -r app\build\outputs\apk\release\app-release.apk` (niente copia dell'APK in Download).
   Debug e release hanno la stessa firma (`keystore/`). Push su `main` solo quando l'utente conferma che va:
   la CI (`.github/workflows/build-apk.yml`) pubblica una Release con l'APK numerata col versionCode.
 - **Commit con accenti da PowerShell:** usare `git commit -F file.txt` (file UTF-8); `-m` rovina le lettere accentate.
