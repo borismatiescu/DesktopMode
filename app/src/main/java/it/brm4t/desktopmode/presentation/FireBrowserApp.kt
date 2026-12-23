@@ -304,8 +304,8 @@ fun FireBrowserApp(window: InternalWindow, controller: PresentationController) {
                 }
                 if (DesktopSession.bookmarksBarVisible && tab != null && state.webApp == null) BookmarksBar(tab)
                 state.blockedNotice?.let { FireNotice(it, state) }
-                // Motore partito con la densità del telefono e ora siamo sul monitor: layout telefono
-                // (YouTube su una colonna) finché non si riavvia. Un tocco e l'app riparte da sola.
+                // Schermo così piccolo (per la densità con cui è partito il motore) che i siti andrebbero
+                // a layout telefono: si sistema solo riavviando. Un tocco e l'app riparte da sola.
                 if (!controller.touchMode) {
                     val ctx = androidx.compose.ui.platform.LocalContext.current
                     var mismatch by remember { mutableStateOf(FireEngine.densityMismatch(ctx)) }
@@ -321,7 +321,12 @@ fun FireBrowserApp(window: InternalWindow, controller: PresentationController) {
                         dm?.registerDisplayListener(listener, android.os.Handler(android.os.Looper.getMainLooper()))
                         onDispose { dm?.unregisterDisplayListener(listener) }
                     }
-                    if (mismatch) DensityNotice(ctx)
+                    if (mismatch) {
+                        DensityNotice(ctx) {
+                            FireEngine.densityNoticeDismissed = true
+                            mismatch = false
+                        }
+                    }
                 }
                 if (state.findOpen && tab != null) FindBar(state, tab, controller)
             }
@@ -892,13 +897,13 @@ private fun FireMenuItem(label: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun DensityNotice(context: android.content.Context) {
+private fun DensityNotice(context: android.content.Context, onIgnore: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().height(32.dp).background(Color(0xFF12303A)).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            "Browser avviato sul telefono: i siti usano il layout da telefono",
+            "Schermo stretto: i siti potrebbero usare il layout da telefono",
             color = Color(0xFFBFE6F3),
             fontSize = 12.sp,
             maxLines = 1,
@@ -912,6 +917,15 @@ private fun DensityNotice(context: android.content.Context) {
             modifier = Modifier
                 .clip(RoundedCornerShape(6.dp))
                 .clickable { it.brm4t.desktopmode.RestartActivity.restart(context) }
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+        )
+        Text(
+            "Ignora",
+            color = Color(0xFF8A8F99),
+            fontSize = 12.sp,
+            modifier = Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .clickable(onClick = onIgnore)
                 .padding(horizontal = 8.dp, vertical = 4.dp),
         )
     }

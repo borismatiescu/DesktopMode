@@ -103,8 +103,9 @@ object FireEngine {
         GeckoRuntimeSettings.Builder()
             .consoleOutput(false)
             .apply {
-                runtimeDensity = monitorDensity(context)
-                runtimeDensity?.let { displayDensityOverride(it) }
+                val density = desktopDensity(context)
+                runtimeDensity = density
+                displayDensityOverride(density)
             }
             .build(),
     ).also {
@@ -116,44 +117,68 @@ object FireEngine {
         ensureZoom(it)
     }
 
+    /** Monitor (e schermi virtuali: Cast, Desktop nel browser, Android Auto) collegati ora. */
+    private fun externalDisplays(context: Context): List<android.view.Display> = runCatching {
+        val dm = context.getSystemService(android.hardware.display.DisplayManager::class.java)
+        dm.getDisplays(android.hardware.display.DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
+            .filter { it.displayId != android.view.Display.DEFAULT_DISPLAY }
+    }.getOrDefault(emptyList())
+
+    /** Lato lungo della zona visibile (col Cast di Google è più piccola del display, vedi CastViewport). */
+    private fun visibleLongSide(display: android.view.Display): Float {
+        val size = it.brm4t.desktopmode.desktop.CastViewport.visibleSize(display)
+        return maxOf(size.width, size.height).toFloat()
+    }
+
     /**
-     * Densità (devicePixelRatio) delle pagine sul monitor.
+     * Densità (devicePixelRatio) delle pagine, sempre "da PC".
      *
      * Gecko non guarda la densità della vista: prende quella del TELEFONO (contesto dell'app),
      * di solito 2,6–3. Su un monitor Full HD la pagina vedeva così ~650–700 px CSS di larghezza,
      * cioè un telefono: YouTube metteva il video su una colonna sola, largo quanto tutta la
      * finestra, con i suggerimenti sotto. Qui la ricaviamo dal monitor, in modo che a schermo
      * intero la pagina veda almeno [DESKTOP_CSS_WIDTH] px CSS (layout PC a più colonne).
-     * Senza monitor (browser sul telefono) resta quella del telefono.
+     * Con più schermi si prende la più bassa, così il layout PC c'è su tutti.
+     * Senza monitor NON si usa più quella del telefono (il motore restava a layout telefono fino
+     * al riavvio, anche dopo aver collegato il monitor): si fa come un monitor 1080p. Sul telefono
+     * i siti si vedono quindi in versione PC; se serve si usa lo zoom.
      */
-    private fun monitorDensity(context: Context): Float? = runCatching {
-        val dm = context.getSystemService(android.hardware.display.DisplayManager::class.java)
-        val display = dm.getDisplays(android.hardware.display.DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
-            .firstOrNull { it.displayId != android.view.Display.DEFAULT_DISPLAY } ?: return@runCatching null
-        // Zona visibile (col Cast di Google è più piccola del display, vedi CastViewport).
-        val size = it.brm4t.desktopmode.desktop.CastViewport.visibleSize(display)
-        val longSide = maxOf(size.width, size.height).toFloat()
-        val ui = DisplayScale.densityDpiFor(display) / 160f
-        minOf(ui, longSide / DESKTOP_CSS_WIDTH).coerceAtLeast(1f)
-            .also { d -> Log.i(FIRE_TAG, "Densità pagine sul monitor ${size.width}x${size.height}: $d") }
-    }.getOrNull()
+    private fun desktopDensity(context: Context): Float {
+        val fromMonitors = externalDisplays(context).mapNotNull { display ->
+            runCatching {
+                val ui = DisplayScale.densityDpiFor(display) / 160f
+                minOf(ui, visibleLongSide(display) / DESKTOP_CSS_WIDTH).coerceAtLeast(1f)
+            }.getOrNull()
+        }.minOrNull()
+        return (fromMonitors ?: DEFAULT_DESKTOP_DENSITY)
+            .also { Log.i(FIRE_TAG, "Densità pagine: $it (${if (fromMonitors != null) "monitor" else "come 1080p"})") }
+    }
 
     private const val DESKTOP_CSS_WIDTH = 1320f
+    /** Densità di un monitor 1920x1080: quella usata quando il motore parte senza monitor. */
+    private const val DEFAULT_DESKTOP_DENSITY = 1920f / DESKTOP_CSS_WIDTH
+    /**
+     * Sotto questa larghezza CSS (a schermo intero) i siti passano davvero al layout da
+     * tablet/telefono. Prima l'avviso scattava per qualunque differenza di densità (anche
+     * 1080p ↔ 1440p o la finestra del Desktop nel browser ridimensionata), con pagine già in layout PC.
+     */
+    private const val MIN_DESKTOP_CSS_WIDTH = 800f
 
-    /** Densità con cui è partito il motore (null = quella del telefono). Gecko non la cambia più fino al riavvio. */
+    /** Densità con cui è partito il motore. Gecko non la cambia più fino al riavvio. */
     private var runtimeDensity: Float? = null
 
+    /** "Ignora" sull'avviso del layout: non si mostra più fino al riavvio dell'app. */
+    var densityNoticeDismissed by mutableStateOf(false)
+
     /**
-     * Il motore è partito con una densità diversa da quella che servirebbe ora sul monitor
-     * (tipico: browser aperto sulla plancia del telefono, poi collegato il monitor). Le pagine
-     * restano a layout telefono (YouTube su una colonna) finché l'app non si riavvia.
+     * Uno schermo collegato è così piccolo, con la densità con cui è partito il motore, che le
+     * pagine a schermo intero andrebbero a layout da telefono (caso raro: schermo che si presenta
+     * come mobile). Si sistema solo riavviando l'app.
      */
     fun densityMismatch(context: Context): Boolean {
-        if (runtime == null) return false
-        val phone = context.applicationContext.resources.displayMetrics.density
-        val now = runtimeDensity ?: phone
-        val wanted = monitorDensity(context) ?: phone
-        return kotlin.math.abs(now - wanted) > 0.05f
+        if (runtime == null || densityNoticeDismissed) return false
+        val density = runtimeDensity ?: return false
+        return externalDisplays(context).any { visibleLongSide(it) / density < MIN_DESKTOP_CSS_WIDTH }
     }
 
     /** Tema chiesto ai siti (prefers-color-scheme), dal menu ⚙. */
