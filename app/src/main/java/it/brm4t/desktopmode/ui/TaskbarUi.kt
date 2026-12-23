@@ -294,7 +294,8 @@ private fun Taskbar(
         modifier
             .fillMaxWidth()
             .height(TASKBAR_HEIGHT_DP.dp)
-            .background(BarColor)
+            // Vetro se la plancia l'ha acceso (LocalGlass), altrimenti la tinta di sempre.
+            .glassBar(BarColor)
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),

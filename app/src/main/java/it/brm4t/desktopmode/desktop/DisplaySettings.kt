@@ -144,6 +144,23 @@ object DisplaySettings {
         prefs?.edit()?.putFloat(KEY_PHONE_GYRO_SPEED, phoneGyroSpeed)?.apply()
     }
 
+    /**
+     * Effetto vetro (barre e menu semitrasparenti con la sfocatura di ciò che sta sotto).
+     * "Desktop" = la plancia (monitor e plancia sul telefono), "App" = le schermate del telefono.
+     * Acceso su tutto di default; si spegne se il monitor rallenta.
+     */
+    enum class GlassMode(val label: String) { OFF("Spento"), DESKTOP("Solo desktop"), ALL("App e desktop") }
+
+    var glassMode by mutableStateOf(GlassMode.ALL)
+        private set
+    val glassOnDesktop: Boolean get() = glassMode != GlassMode.OFF
+    val glassOnPhone: Boolean get() = glassMode == GlassMode.ALL
+
+    fun chooseGlassMode(value: GlassMode) {
+        glassMode = value
+        prefs?.edit()?.putString(KEY_GLASS_MODE, value.name)?.apply()
+    }
+
     /** Limiti degli slider delle sensibilità. */
     const val MIN_SPEED = 0.3f
     const val MAX_SPEED = 3f
@@ -213,6 +230,8 @@ object DisplaySettings {
         phonePointerEnabled = p.getBoolean(KEY_PHONE_POINTER_ENABLED, false)
         phonePointerOn = p.getBoolean(KEY_PHONE_POINTER_ON, false)
         phoneGyroSpeed = p.getFloat(KEY_PHONE_GYRO_SPEED, 1f)
+        glassMode = runCatching { GlassMode.valueOf(p.getString(KEY_GLASS_MODE, null) ?: "") }
+            .getOrDefault(GlassMode.ALL)
     }
 
     // --- Monitor ---
@@ -284,5 +303,6 @@ object DisplaySettings {
     private const val KEY_PHONE_POINTER_ENABLED = "phone_pointer_enabled"
     private const val KEY_PHONE_POINTER_ON = "phone_pointer_on"
     private const val KEY_PHONE_GYRO_SPEED = "phone_gyro_speed"
+    private const val KEY_GLASS_MODE = "glass_mode"
     private const val DEFAULT_EDGE_SCROLL = 0.1f
 }

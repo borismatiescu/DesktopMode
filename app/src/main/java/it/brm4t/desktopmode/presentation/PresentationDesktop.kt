@@ -49,6 +49,7 @@ import it.brm4t.desktopmode.desktop.CursorController
 import it.brm4t.desktopmode.desktop.DesktopNotification
 import it.brm4t.desktopmode.desktop.NotificationControl
 import it.brm4t.desktopmode.desktop.DesktopSession
+import it.brm4t.desktopmode.desktop.DisplaySettings
 import it.brm4t.desktopmode.desktop.ScreenChoice
 import it.brm4t.desktopmode.desktop.ScreenLayout
 import it.brm4t.desktopmode.desktop.WidgetController
@@ -58,7 +59,12 @@ import it.brm4t.desktopmode.ui.MenuAction
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import it.brm4t.desktopmode.ui.DarkGlassWallpaper
 import it.brm4t.desktopmode.ui.DesktopShell
+import it.brm4t.desktopmode.ui.LocalGlass
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
+import androidx.compose.runtime.CompositionLocalProvider
 import it.brm4t.desktopmode.ui.NotificationPanel
 import it.brm4t.desktopmode.ui.NotificationPopupCard
 import it.brm4t.desktopmode.ui.NotificationReply
@@ -133,132 +139,143 @@ fun PresentationDesktop(
             }
         }
 
-        // Sfondo personalizzato (scelto in Foto con "Usa come sfondo"), sotto a tutto.
-        LaunchedEffect(Unit) { DesktopWallpaper.ensureLoaded(context) }
-        val wallpaper = DesktopWallpaper.image
-        if (wallpaper != null && shows(ScreenLayout.wallpaperOn)) {
-            Image(
-                wallpaper,
-                contentDescription = null,
-                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-
         // Menu tasto destro (pressione lunga) su un'icona del desktop.
         var iconMenu by remember { mutableStateOf<Pair<it.brm4t.desktopmode.data.AppInfo, androidx.compose.ui.geometry.Offset>?>(null) }
         val desktopIcons = ScreenLayout.sortedIcons(controller.apps) { it.packageName }
+        // Finestra in primo piano su questa plancia.
+        val top = controller.topWindowOn(screenKey)
+        // Schermo stretto (telefono in verticale): i widget partono nascosti.
+        val narrow = maxWidth < 600.dp
 
-        // Icone delle app interne sul desktop, in alto a sinistra come su un PC.
-        // Finito lo spazio in basso (sopra la taskbar) si continua in una nuova colonna.
-        if (shows(ScreenLayout.iconsOn)) FlowColumn(
-            Modifier
-                .align(Alignment.TopStart)
-                .fillMaxHeight()
-                .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = (TASKBAR_HEIGHT_DP + 8).dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            desktopIcons.forEach { app ->
-                var center by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
-                Column(
-                    Modifier
-                        .width(88.dp)
-                        .onGloballyPositioned {
-                            center = it.positionInRoot() + androidx.compose.ui.geometry.Offset(it.size.width / 2f, it.size.height / 2f)
-                        }
-                        .clip(RoundedCornerShape(12.dp))
-                        .combinedClickable(
-                            onClick = { controller.launch(app) },
-                            onLongClick = { iconMenu = app to center },
+        // Effetto vetro: sfondo, icone, widget e finestre sono la "sorgente" che taskbar e pannelli
+        // mostrano sfocata. Ogni plancia (monitor) ha la sua. Vetro spento = nessuna sorgente.
+        val hazeState = rememberHazeState()
+        val glass = hazeState.takeIf { DisplaySettings.glassOnDesktop }
+        Box(Modifier.fillMaxSize().then(if (glass != null) Modifier.hazeSource(glass) else Modifier)) {
+            // Sfondo personalizzato (scelto in Foto con "Usa come sfondo"), sotto a tutto.
+            // Senza immagine, col vetro acceso: sfumato quasi nero (sul nero pieno il vetro non si vede).
+            LaunchedEffect(Unit) { DesktopWallpaper.ensureLoaded(context) }
+            val wallpaper = DesktopWallpaper.image
+            if (wallpaper != null && shows(ScreenLayout.wallpaperOn)) {
+                Image(
+                    wallpaper,
+                    contentDescription = null,
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else if (glass != null) {
+                DarkGlassWallpaper()
+            }
+
+            // Icone delle app interne sul desktop, in alto a sinistra come su un PC.
+            // Finito lo spazio in basso (sopra la taskbar) si continua in una nuova colonna.
+            if (shows(ScreenLayout.iconsOn)) FlowColumn(
+                Modifier
+                    .align(Alignment.TopStart)
+                    .fillMaxHeight()
+                    .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = (TASKBAR_HEIGHT_DP + 8).dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                desktopIcons.forEach { app ->
+                    var center by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+                    Column(
+                        Modifier
+                            .width(88.dp)
+                            .onGloballyPositioned {
+                                center = it.positionInRoot() + androidx.compose.ui.geometry.Offset(it.size.width / 2f, it.size.height / 2f)
+                            }
+                            .clip(RoundedCornerShape(12.dp))
+                            .combinedClickable(
+                                onClick = { controller.launch(app) },
+                                onLongClick = { iconMenu = app to center },
+                            )
+                            .padding(8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Image(app.icon, contentDescription = null, modifier = Modifier.size(52.dp))
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            app.label,
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            textAlign = TextAlign.Center,
+                            // Ombra: il nome si legge anche su uno sfondo chiaro.
+                            style = androidx.compose.ui.text.TextStyle(
+                                shadow = androidx.compose.ui.graphics.Shadow(Color.Black, blurRadius = 6f),
+                            ),
                         )
-                        .padding(8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Image(app.icon, contentDescription = null, modifier = Modifier.size(52.dp))
-                    Spacer(Modifier.height(6.dp))
+                    }
+                }
+            }
+
+            // Widget a destra: su uno schermo stretto (telefono in verticale) coprono le icone,
+            // quindi partono nascosti; un tasto li mostra e li nasconde.
+            var widgetsShown by remember(narrow) { mutableStateOf(!narrow) }
+            if (shows(ScreenLayout.widgetsOn)) {
+                if (widgetsShown) {
+                    WidgetColumn(
+                        widgetIds = DesktopSession.widgetIds,
+                        host = widgets.host,
+                        manager = widgets.manager,
+                        onAddClick = widgets::openPicker,
+                        onRemove = widgets::remove,
+                        onMove = DesktopSession::moveWidget,
+                        onHide = { widgetsShown = false },
+                        modifier = Modifier.align(Alignment.TopEnd),
+                    )
+                } else {
+                    val count = DesktopSession.widgetIds.size
                     Text(
-                        app.label,
-                        color = Color.White,
+                        if (count > 0) "◂ Widget ($count)" else "◂ Widget",
+                        color = Color(0xFFB0B4BC),
                         fontSize = 12.sp,
-                        textAlign = TextAlign.Center,
-                        // Ombra: il nome si legge anche su uno sfondo chiaro.
-                        style = androidx.compose.ui.text.TextStyle(
-                            shadow = androidx.compose.ui.graphics.Shadow(Color.Black, blurRadius = 6f),
-                        ),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 16.dp, end = 16.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color.White.copy(alpha = 0.07f))
+                            .clickable { widgetsShown = true }
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
                     )
                 }
             }
-        }
 
-        // Widget a destra: su uno schermo stretto (telefono in verticale) coprono le icone,
-        // quindi partono nascosti; un tasto li mostra e li nasconde.
-        val narrow = maxWidth < 600.dp
-        var widgetsShown by remember(narrow) { mutableStateOf(!narrow) }
-        if (shows(ScreenLayout.widgetsOn)) {
-            if (widgetsShown) {
-                WidgetColumn(
-                    widgetIds = DesktopSession.widgetIds,
-                    host = widgets.host,
-                    manager = widgets.manager,
-                    onAddClick = widgets::openPicker,
-                    onRemove = widgets::remove,
-                    onMove = DesktopSession::moveWidget,
-                    onHide = { widgetsShown = false },
-                    modifier = Modifier.align(Alignment.TopEnd),
-                )
-            } else {
-                val count = DesktopSession.widgetIds.size
-                Text(
-                    if (count > 0) "◂ Widget ($count)" else "◂ Widget",
-                    color = Color(0xFFB0B4BC),
-                    fontSize = 12.sp,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = 16.dp, end = 16.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color.White.copy(alpha = 0.07f))
-                        .clickable { widgetsShown = true }
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                )
-            }
-        }
-
-        // Finestre: l'ordine della lista è l'ordine di sovrapposizione (ultima = in alto).
-        val top = controller.topWindowOn(screenKey)
-        controller.windows.forEach { w ->
-            if (controller.isOn(w, screenKey)) key(w.id) {
-                // Trascinando sul bordo: dove andrà la finestra, sotto la finestra stessa.
-                if (w === controller.draggingWindow) controller.snapPreview?.let { SnapPreview(it, area) }
-                WindowFrame(
-                    window = w,
-                    isActive = w === top,
-                    area = area,
-                    controller = controller,
-                    // FireBrowser: le schede stanno nella barra del titolo, come in Chrome.
-                    titleContent = when (val s = w.state) {
-                        is FireState -> if (s.webApp == null) { { FireTabs(s) } } else null
-                        else -> null
-                    },
-                ) {
-                    when (w.appId) {
-                        APP_FIRE -> FireBrowserApp(w, controller)
-                        APP_FILES -> FilesApp(w, controller)
-                        APP_NOTES -> NotesApp(w, controller)
-                        APP_IMAGE -> ImageViewerApp(w)
-                        APP_MEDIA -> MediaPlayerApp(w)
-                        APP_GAME -> GameApp(w, controller)
-                        APP_TONDINO -> TondinoApp(w, controller)
-                        APP_SCREENS -> ScreensApp(w, controller)
-                        APP_INSTALLER -> InstallerApp(w)
-                        APP_TASKS -> TasksApp(w, controller)
-                        APP_TERMINAL -> TerminalApp(w, controller)
-                        APP_WEBAPP_EDIT -> WebAppEditorApp(w, controller)
-                        APP_MINIAPP -> MiniAppInstallerApp(w, controller)
-                        APP_PDF -> PdfViewerApp(w)
-                        APP_ARCHIVE -> ArchiveApp(w, controller)
-                        // Web app: FireBrowser senza schede né barra degli indirizzi.
-                        else -> if (w.state is FireState) FireBrowserApp(w, controller)
+            // Finestre: l'ordine della lista è l'ordine di sovrapposizione (ultima = in alto).
+            controller.windows.forEach { w ->
+                if (controller.isOn(w, screenKey)) key(w.id) {
+                    // Trascinando sul bordo: dove andrà la finestra, sotto la finestra stessa.
+                    if (w === controller.draggingWindow) controller.snapPreview?.let { SnapPreview(it, area) }
+                    WindowFrame(
+                        window = w,
+                        isActive = w === top,
+                        area = area,
+                        controller = controller,
+                        // FireBrowser: le schede stanno nella barra del titolo, come in Chrome.
+                        titleContent = when (val s = w.state) {
+                            is FireState -> if (s.webApp == null) { { FireTabs(s) } } else null
+                            else -> null
+                        },
+                    ) {
+                        when (w.appId) {
+                            APP_FIRE -> FireBrowserApp(w, controller)
+                            APP_FILES -> FilesApp(w, controller)
+                            APP_NOTES -> NotesApp(w, controller)
+                            APP_IMAGE -> ImageViewerApp(w)
+                            APP_MEDIA -> MediaPlayerApp(w)
+                            APP_GAME -> GameApp(w, controller)
+                            APP_TONDINO -> TondinoApp(w, controller)
+                            APP_SCREENS -> ScreensApp(w, controller)
+                            APP_INSTALLER -> InstallerApp(w)
+                            APP_TASKS -> TasksApp(w, controller)
+                            APP_TERMINAL -> TerminalApp(w, controller)
+                            APP_WEBAPP_EDIT -> WebAppEditorApp(w, controller)
+                            APP_MINIAPP -> MiniAppInstallerApp(w, controller)
+                            APP_PDF -> PdfViewerApp(w)
+                            APP_ARCHIVE -> ArchiveApp(w, controller)
+                            // Web app: FireBrowser senza schede né barra degli indirizzi.
+                            else -> if (w.state is FireState) FireBrowserApp(w, controller)
+                        }
                     }
                 }
             }
@@ -355,65 +372,68 @@ fun PresentationDesktop(
             }
         }
 
-        DesktopShell(
-            apps = controller.apps,
-            openWindows = controller.taskbarEntries(screenKey),
-            drawerOpen = drawerHere,
-            taskbarVisible = taskbarVisible && taskbarHere,
-            query = controller.searchQuery,
-            searchSelection = controller.searchSelection,
-            onHome = { controller.toggleWindows(screenKey) },
-            onDismissDrawer = controller::closePanels,
-            onSearchClick = { controller.requestKeyboard(controller.searchTarget) },
-            onLaunch = { app ->
-                controller.launch(app)
-            },
-            onSwitch = controller::switchTo,
-            isPinned = { false },
-            onTogglePin = {},
-            onAppInfo = {},
-            notificationsOpen = notificationsHere,
-            notificationCount = DesktopSession.notifications.size + FireWebNotifications.items.size,
-            onBell = { controller.toggleNotifications(screenKey) },
-            nowPlayingMini = DesktopSession.nowPlaying?.let { np ->
-                { NowPlayingMini(np, DesktopSession.notificationControl) }
-            },
-            notificationPanel = { modifier ->
-                // Notifiche dei siti di FireBrowser in cima, insieme a quelle del telefono.
-                val web = FireWebNotifications.items
-                val phoneControl = DesktopSession.notificationControl
-                NotificationPanel(
-                    hasAccess = phoneControl != null || web.isNotEmpty(),
-                    notifications = web + DesktopSession.notifications,
-                    nowPlaying = DesktopSession.nowPlaying,
-                    control = webAwareControl(phoneControl),
-                    apps = DesktopSession.apps + controller.apps,
-                    onOpen = { n ->
-                        if (FireWebNotifications.isWebKey(n.key)) FireWebNotifications.click(n.key) else openOnPhone(n, controller)
-                    },
-                    onGrantAccess = {
-                        controller.closePanels()
-                        openNotificationAccessOnPhone(context)
-                    },
-                    modifier = modifier,
-                    // Pulsanti delle notifiche e risposta rapida scritta dal telefono.
-                    reply = NotificationReply(
-                        replyingKey = controller.replyingTo?.first?.key,
-                        text = controller.replyText,
-                        onAction = controller::notificationAction,
-                        onEdit = controller::editReply,
-                        onSend = { controller.sendReply() },
-                        onCancel = controller::cancelReply,
-                    ),
-                )
-            },
-            showAppMenu = false,
-            trayExtras = trayExtras,
-            // Anteprime solo col cursore (sul telefono touch non c'è "passaggio del mouse").
-            windowPreview = if (touchMode) null else { entry, closePreview ->
-                WindowPreviewCard(controller, entry, onClosed = closePreview)
-            },
-        )
+        // Taskbar di vetro (per ora solo lei: menu e pannelli dopo la prova sul monitor).
+        CompositionLocalProvider(LocalGlass provides glass) {
+            DesktopShell(
+                apps = controller.apps,
+                openWindows = controller.taskbarEntries(screenKey),
+                drawerOpen = drawerHere,
+                taskbarVisible = taskbarVisible && taskbarHere,
+                query = controller.searchQuery,
+                searchSelection = controller.searchSelection,
+                onHome = { controller.toggleWindows(screenKey) },
+                onDismissDrawer = controller::closePanels,
+                onSearchClick = { controller.requestKeyboard(controller.searchTarget) },
+                onLaunch = { app ->
+                    controller.launch(app)
+                },
+                onSwitch = controller::switchTo,
+                isPinned = { false },
+                onTogglePin = {},
+                onAppInfo = {},
+                notificationsOpen = notificationsHere,
+                notificationCount = DesktopSession.notifications.size + FireWebNotifications.items.size,
+                onBell = { controller.toggleNotifications(screenKey) },
+                nowPlayingMini = DesktopSession.nowPlaying?.let { np ->
+                    { NowPlayingMini(np, DesktopSession.notificationControl) }
+                },
+                notificationPanel = { modifier ->
+                    // Notifiche dei siti di FireBrowser in cima, insieme a quelle del telefono.
+                    val web = FireWebNotifications.items
+                    val phoneControl = DesktopSession.notificationControl
+                    NotificationPanel(
+                        hasAccess = phoneControl != null || web.isNotEmpty(),
+                        notifications = web + DesktopSession.notifications,
+                        nowPlaying = DesktopSession.nowPlaying,
+                        control = webAwareControl(phoneControl),
+                        apps = DesktopSession.apps + controller.apps,
+                        onOpen = { n ->
+                            if (FireWebNotifications.isWebKey(n.key)) FireWebNotifications.click(n.key) else openOnPhone(n, controller)
+                        },
+                        onGrantAccess = {
+                            controller.closePanels()
+                            openNotificationAccessOnPhone(context)
+                        },
+                        modifier = modifier,
+                        // Pulsanti delle notifiche e risposta rapida scritta dal telefono.
+                        reply = NotificationReply(
+                            replyingKey = controller.replyingTo?.first?.key,
+                            text = controller.replyText,
+                            onAction = controller::notificationAction,
+                            onEdit = controller::editReply,
+                            onSend = { controller.sendReply() },
+                            onCancel = controller::cancelReply,
+                        ),
+                    )
+                },
+                showAppMenu = false,
+                trayExtras = trayExtras,
+                // Anteprime solo col cursore (sul telefono touch non c'è "passaggio del mouse").
+                windowPreview = if (touchMode) null else { entry, closePreview ->
+                    WindowPreviewCard(controller, entry, onClosed = closePreview)
+                },
+            )
+        }
 
         // In "Lancia su telefono" durante un video a schermo intero: tacca discreta in basso per far riapparire la barra.
         if (touchMode && immersive && !taskbarVisible && !panelsOpen) {

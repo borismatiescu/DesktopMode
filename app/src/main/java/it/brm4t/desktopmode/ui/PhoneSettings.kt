@@ -94,6 +94,13 @@ internal fun PhoneSettingsDialog(onOrientationChanged: () -> Unit, onDismiss: ()
                 onOrientationChanged()
             }
 
+            Section("Effetto vetro")
+            val glassModes = DisplaySettings.GlassMode.entries
+            Grid(glassModes.map { it.label }, selected = glassModes.indexOf(DisplaySettings.glassMode), columns = 3) { i ->
+                DisplaySettings.chooseGlassMode(glassModes[i])
+            }
+            Text("Barre e menu trasparenti e sfocati. Spegnerlo se il monitor rallenta.", color = Dim, fontSize = 11.sp)
+
             Section("Schermo simulato")
             val presets = SimulatedDisplay.presets
             val labels = presets.map { it.label } + "Spento"
