@@ -239,12 +239,16 @@ class PhoneDesktopActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        DesktopSession.phoneDesktopVisible = true
         widgets.start()
     }
 
     override fun onStop() {
         widgets.stop()
         DesktopSession.savePresentation()
+        // Plancia non più a schermo (Home, altra app, schermo spento, uscita): se non ce n'è
+        // un'altra visibile i player si fermano.
+        DesktopSession.phoneDesktopVisible = false
         super.onStop()
     }
 

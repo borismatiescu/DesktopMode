@@ -319,6 +319,8 @@ class FireTab(val id: Int, val session: GeckoSession) {
     internal var paused = false
     /** La pagina sta suonando (musica, video): non la scarichiamo. */
     var mediaPlaying = false
+    /** Media session di Gecko della pagina (dall'ultimo onPlay): serve a fermarla da fuori. */
+    internal var geckoMedia: org.mozilla.geckoview.MediaSession? = null
     /** Video/audio della pagina (lo manda lo script): barra di avanzamento del telefono e notifica. */
     var pageMedia by mutableStateOf<PageMedia?>(null)
     /** true mentre nella pagina c'è un campo di testo selezionato. */
@@ -433,6 +435,17 @@ class FireTab(val id: Int, val session: GeckoSession) {
 
     /** Play/pausa del video della pagina (controller, tasto X). */
     fun playPause() = sendMediaCommand(JSONObject().put("playPause", true))
+
+    /**
+     * Ferma tutto quello che suona nella pagina. Due strade: la media session di Gecko (vale anche
+     * senza lo script) e lo script in ogni riquadro (prende anche i video senza media session).
+     * setActive(false) da solo non basta: Gecko lascia suonare l'audio delle schede inattive.
+     */
+    fun pauseMedia() {
+        runCatching { geckoMedia?.pause() }
+        val msg = JSONObject().put("pauseAll", true)
+        zoomPorts.toList().forEach { runCatching { it.postMessage(msg) } }
+    }
 
     /** Salto a [seconds] secondi dall'inizio del video della pagina (barra di avanzamento). */
     fun seekTo(seconds: Double) {
@@ -1247,6 +1260,7 @@ a{display:inline-block;margin:16px 12px 0 0;padding:12px 20px;border-radius:10px
         session.mediaSessionDelegate = object : org.mozilla.geckoview.MediaSession.Delegate {
             override fun onPlay(session: GeckoSession, mediaSession: org.mozilla.geckoview.MediaSession) {
                 tab.mediaPlaying = true
+                tab.geckoMedia = mediaSession
             }
 
             override fun onPause(session: GeckoSession, mediaSession: org.mozilla.geckoview.MediaSession) {

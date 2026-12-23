@@ -260,6 +260,13 @@
           else m.pause();
         }
       }
+      // Nessuna plancia su cui vedere la pagina (monitor, auto, browser web, telefono): si ferma
+      // tutto quello che suona nel riquadro, non solo il video principale.
+      if (msg && msg.pauseAll) {
+        document.querySelectorAll("video, audio").forEach((m) => {
+          if (!m.paused) m.pause();
+        });
+      }
       // Tasti multimediali del telefono: indietro/avanti di qualche secondo.
       if (msg && typeof msg.seek === "number") {
         const m = pickMedia();

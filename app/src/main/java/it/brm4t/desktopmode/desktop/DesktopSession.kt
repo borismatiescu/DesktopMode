@@ -272,6 +272,31 @@ object DesktopSession {
         return true
     }
 
+    /** Plancia del telefono a schermo (tra onStart e onStop di PhoneDesktopActivity). */
+    var phoneDesktopVisible = false
+        set(value) {
+            field = value
+            if (!value) scheduleMediaStopCheck()
+        }
+
+    private val mediaStopHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val mediaStopCheck = Runnable {
+        if (presentationHost == null && !phoneDesktopVisible) savedPresentation?.stopAllMedia()
+    }
+
+    /**
+     * Una plancia si è chiusa o è sparita: se fra poco non ce n'è nessun'altra visibile (monitor,
+     * auto, browser web, telefono) si ferma ogni player. L'attesa serve ai passaggi da una
+     * modalità all'altra (telefono → monitor, cambio di misura del browser web), in cui per un
+     * attimo nessuna plancia è aperta.
+     */
+    fun scheduleMediaStopCheck() {
+        mediaStopHandler.removeCallbacks(mediaStopCheck)
+        mediaStopHandler.postDelayed(mediaStopCheck, MEDIA_STOP_DELAY_MS)
+    }
+
+    private const val MEDIA_STOP_DELAY_MS = 3_000L
+
     private const val KEY_PHONE_DESKTOP = "phone_desktop"
 
     /**
@@ -665,6 +690,7 @@ object DesktopSession {
     fun pausePresentation() {
         savedPresentation?.pauseAll()
         savePresentation()
+        scheduleMediaStopCheck()
     }
 
     /** Tutte le plance chiuse: nessun monitor registrato (le finestre ricordano il loro schermo). */

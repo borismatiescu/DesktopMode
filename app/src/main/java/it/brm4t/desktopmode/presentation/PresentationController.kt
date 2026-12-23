@@ -1491,6 +1491,19 @@ class PresentationController(private val context: Context) : PresentationHost, S
         }
     }
 
+    /**
+     * Nessuna plancia visibile (monitor, auto, browser web, telefono): si ferma ogni player.
+     * Video e musica nelle pagine del browser; il Lettore si ferma da solo (la sua vista sparisce)
+     * ma non deve ripartire da solo quando la plancia torna.
+     */
+    fun stopAllMedia() {
+        windows.forEach { w ->
+            (w.state as? InternalGame)?.pause()
+            (w.state as? FireState)?.tabs?.forEach { t -> if (!t.unloaded) t.pauseMedia() }
+            (w.state as? MediaState)?.resumePlaying = false
+        }
+    }
+
     /** Salva in JSON le finestre aperte (posizione, schede browser, note, cartella/file). */
     fun saveState(): String {
         val arr = JSONArray()
