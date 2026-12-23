@@ -8,7 +8,6 @@ import android.os.Build
 import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -27,7 +26,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,9 +40,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.EncodeHintType
-import com.google.zxing.qrcode.QRCodeWriter
 import it.brm4t.desktopmode.kde.KdeConnect
 import it.brm4t.desktopmode.web.WebShare
 import it.brm4t.desktopmode.web.WebShareAuth
@@ -306,25 +301,6 @@ private fun BigBox(text: String, size: androidx.compose.ui.unit.TextUnit, letter
             letterSpacing = if (letterSpacing) 8.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
             textAlign = TextAlign.Center,
         )
-    }
-}
-
-/** Codice QR disegnato a quadratini (zxing calcola solo la matrice). */
-@Composable
-private fun QrCode(text: String, modifier: Modifier) {
-    val matrix = remember(text) {
-        runCatching {
-            QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 0, 0, mapOf(EncodeHintType.MARGIN to 2))
-        }.getOrNull()
-    } ?: return
-    Canvas(modifier.clip(RoundedCornerShape(8.dp)).background(Color.White)) {
-        val n = matrix.width
-        val cell = size.minDimension / n
-        for (y in 0 until n) {
-            for (x in 0 until n) {
-                if (matrix[x, y]) drawRect(Color.Black, Offset(x * cell, y * cell), Size(cell + 0.5f, cell + 0.5f))
-            }
-        }
     }
 }
 

@@ -18,8 +18,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import it.brm4t.desktopmode.desktop.DesktopKeepAliveService
-import java.net.Inet4Address
-import java.net.NetworkInterface
 
 /**
  * Trasmetti → "Browser web": il desktop si vede nel browser di un altro dispositivo della stessa rete.
@@ -139,14 +137,7 @@ object WebShare {
         code = WebShareAuth.newCode()
         refreshAddress()
         // Wi‑Fi senza risparmio energetico mentre si trasmette: altrimenti il video va a scatti.
-        wifiLock = runCatching {
-            app.getSystemService(WifiManager::class.java)
-                ?.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "fdc:webshare")
-                ?.apply {
-                    setReferenceCounted(false)
-                    acquire()
-                }
-        }.getOrNull()
+        wifiLock = LanNet.lowLatencyLock(app, "fdc:webshare")
         message = null
         active = true
         dialogOpen = true
@@ -282,7 +273,7 @@ object WebShare {
 
     fun refreshAddress() {
         val port = server?.port ?: return
-        address = localIp()?.let { if (port == 80) it else "$it:$port" }
+        address = LanNet.address(port)
     }
 
     fun requestKeyFrame() {
@@ -417,27 +408,6 @@ object WebShare {
         val dpWidth = maxOf(cssW, 900)
         val dpi = (160f * w / dpWidth).toInt().coerceIn(100, 320)
         return Triple(w, h, dpi)
-    }
-
-    /** IPv4 del telefono nella rete locale: prima il Wi‑Fi, poi l'hotspot. */
-    private fun localIp(): String? {
-        val all = runCatching { NetworkInterface.getNetworkInterfaces()?.toList().orEmpty() }.getOrDefault(emptyList())
-        val candidates = all.filter { runCatching { it.isUp && !it.isLoopback }.getOrDefault(false) }
-            .flatMap { nif ->
-                nif.inetAddresses.toList()
-                    .filterIsInstance<Inet4Address>()
-                    .filter { it.isSiteLocalAddress }
-                    .map { nif.name to it.hostAddress }
-            }
-        fun rank(name: String): Int = when {
-            name.startsWith("wlan") -> 0
-            name.startsWith("ap") || name.startsWith("swlan") -> 1
-            name.startsWith("eth") -> 2
-            // Rete mobile e VPN: non raggiungibili dagli altri dispositivi.
-            name.startsWith("rmnet") || name.startsWith("ccmni") || name.startsWith("tun") -> 9
-            else -> 5
-        }
-        return candidates.filter { rank(it.first) < 9 }.minByOrNull { rank(it.first) }?.second
     }
 }
 
