@@ -155,6 +155,10 @@ class KartGame(context: Context) : InternalGame, PartyHost {
     private var sFinalLap = false
 
     /** Riga scelta col controller: 0 pista, 1 velocità, 2 derapata, 3 giri, 4 robot, 5 schermi, 6 suoni, 7 Inizia. */
+    /** Pulsante scelto nel menu pausa con frecce o croce: 0 Riprendi, 1 Ricomincia, 2 Menu, 3 schermo intero. */
+    var pauseRow by mutableIntStateOf(0)
+        private set
+
     var menuRow by mutableIntStateOf(START_ROW)
         private set
 
@@ -346,8 +350,12 @@ class KartGame(context: Context) : InternalGame, PartyHost {
     }
 
     override fun pause() {
-        if (phase == Phase.PLAYING) phase = Phase.PAUSED
+        if (phase == Phase.PLAYING) {
+            phase = Phase.PAUSED
+            pauseRow = 0
+        }
         clearInput()
+        lastNav = 0
         audio?.stopLoops()
         // In pausa il motore si ferma (e con lui gli aggiornamenti): gli amici lo sanno subito.
         race?.let { sendHud(it) }
@@ -396,7 +404,8 @@ class KartGame(context: Context) : InternalGame, PartyHost {
             } else if (button == GameButton.A) start()
             Phase.RESULTS -> if (button == GameButton.A) start()
             Phase.PAUSED -> when (button) {
-                GameButton.A -> resume()
+                // A (Invio, Spazio): il pulsante scelto con le frecce.
+                GameButton.A -> pressPause(pauseRow)
                 GameButton.X -> start()
                 GameButton.Y -> toMenu()
                 else -> Unit
@@ -517,10 +526,36 @@ class KartGame(context: Context) : InternalGame, PartyHost {
         }
     }
 
+    /** Pulsante [row] del menu pausa (anche dal tocco: così la scelta resta evidenziata). */
+    fun pressPause(row: Int) {
+        pauseRow = row
+        when (row) {
+            0 -> resume()
+            1 -> start()
+            2 -> toMenu()
+            else -> toggleFullscreen()
+        }
+    }
+
+    /** Menu pausa: frecce della tastiera e croce/levetta del controller scorrono i pulsanti. */
+    private fun pauseNav() {
+        val nav = (if (keyUp || keyLeft || padMove.y < -0.6f || padMove.x < -0.6f) 1 else 0) or
+            (if (keyDown || keyRight || padMove.y > 0.6f || padMove.x > 0.6f) 2 else 0)
+        val pressed = nav and lastNav.inv()
+        lastNav = nav
+        if (pressed and 1 != 0) pauseRow = (pauseRow - 1 + PAUSE_ROWS) % PAUSE_ROWS
+        if (pressed and 2 != 0) pauseRow = (pauseRow + 1) % PAUSE_ROWS
+    }
+
     // ------------------------------------------------------------------ Ciclo
 
     fun update(dt: Float) {
         val r = race ?: return
+        // In pausa si leggono solo le frecce del menu (niente fotogramma nuovo: la scena resta ferma).
+        if (phase == Phase.PAUSED) {
+            pauseNav()
+            return
+        }
         when (phase) {
             Phase.MENU -> {
                 menuNav()
@@ -786,6 +821,7 @@ class KartGame(context: Context) : InternalGame, PartyHost {
 
     companion object {
         val NAMES = listOf("Tu", "Giulia", "Marco", "Sara")
+        const val PAUSE_ROWS = 4
         const val STEER_DRAG = 0
         const val STEER_ARROWS = 1
         const val STEER_JOY = 2

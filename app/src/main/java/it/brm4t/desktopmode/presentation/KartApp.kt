@@ -113,8 +113,9 @@ fun KartApp(window: InternalWindow, controller: PresentationController) {
     // tutti a ogni fotogramma (fotogrammi al 99° percentile a 31 ms nella prova).
     val measurer = rememberTextMeasurer(cacheSize = 64)
 
-    // Ciclo: a ogni fotogramma finché la finestra è visibile e non si è in pausa.
-    val running = game.phase != KartGame.Phase.PAUSED && art != null
+    // Ciclo: a ogni fotogramma finché la finestra è visibile. In pausa gira solo per le frecce del
+    // menu pausa (update non avanza la gara e non chiede un fotogramma nuovo: niente ridisegno).
+    val running = art != null
     LaunchedEffect(running, visible) {
         if (!running || !visible) return@LaunchedEffect
         var last = withFrameNanos { it }
@@ -355,12 +356,14 @@ private fun KartGfxPanel(game: KartGame, accent: Color, fs: Float) {
 private fun KartPause(game: KartGame, accent: Color, fs: Float) {
     KartCard(fs) {
         Text("Pausa", color = Fdc.Text, fontSize = (fs * 2.2f).sp, fontWeight = FontWeight.Bold)
+        // Frecce (tastiera) o croce/levetta (controller) scelgono il pulsante, A/Invio lo preme.
         Row(horizontalArrangement = Arrangement.spacedBy((fs * 0.6f).dp)) {
-            KartButton("Riprendi (A)", Fdc.accentFill, fs) { game.resume() }
-            KartButton("Ricomincia (X)", null, fs) { game.start() }
-            KartButton("Menu (Y)", null, fs) { game.toMenu() }
+            KartButton("Riprendi", Fdc.accentFill, fs, selected = game.pauseRow == 0) { game.pressPause(0) }
+            KartButton("Ricomincia (X)", null, fs, selected = game.pauseRow == 1) { game.pressPause(1) }
+            KartButton("Menu (Y)", null, fs, selected = game.pauseRow == 2) { game.pressPause(2) }
         }
-        KartButton(fullscreenLabel(game), null, fs) { game.toggleFullscreen() }
+        KartButton(fullscreenLabel(game), null, fs, selected = game.pauseRow == 3) { game.pressPause(3) }
+        Text("Frecce o croce per scegliere, A o Invio per confermare", color = Fdc.Text3, fontSize = (fs * 0.8f).sp)
     }
 }
 
