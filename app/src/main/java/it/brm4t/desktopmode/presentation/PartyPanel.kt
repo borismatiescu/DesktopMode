@@ -17,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -79,6 +80,20 @@ internal fun PartyFriendsPanel(
                     Text(
                         Party.code, color = Fdc.Text, fontSize = (fs * 2f).sp, fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace, letterSpacing = (fs * 0.3f).sp,
+                    )
+                    // Link completo (col codice) negli appunti del telefono: si incolla in una chat e
+                    // chi lo apre entra senza scrivere niente (stessa rete Wi‑Fi).
+                    val context = LocalContext.current
+                    Text(
+                        "📋 Copia link",
+                        color = Fdc.Text, fontSize = (fs * 0.85f).sp,
+                        modifier = Modifier.clip(Fdc.R6).background(Color.White.copy(alpha = 0.08f))
+                            .clickable {
+                                val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                cm.setPrimaryClip(android.content.ClipData.newPlainText("Festa", url))
+                                android.widget.Toast.makeText(context, "Link copiato: incollalo in una chat", android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                            .padding(horizontal = (fs * 0.6f).dp, vertical = (fs * 0.25f).dp),
                     )
                 }
             }
