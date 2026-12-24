@@ -23,6 +23,11 @@ data class AppInfo(
     val packageName: String,
     val activityName: String,
     val icon: ImageBitmap,
+    /**
+     * Simbolo delle app interne per le icone di vetro (ui/GlassIcon.kt, chiave di GlassGlyphs);
+     * null = si usa sempre [icon] (app del telefono, web app).
+     */
+    val glyph: String? = null,
 ) {
     val component: ComponentName get() = ComponentName(packageName, activityName)
     /** Chiave stabile per salvare/riconoscere l'app. */

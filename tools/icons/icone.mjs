@@ -2,6 +2,9 @@
 // Una sola definizione dei simboli (griglia 24x24, a livelli) e più "stili" che la vestono:
 //   node tools/icons/icone.mjs anteprima      -> build/icone-anteprima.html (tutti gli stili a confronto)
 //   node tools/icons/icone.mjs xml            -> i VectorDrawable ic_app_*.xml nello stile in uso (Vetro)
+//   node tools/icons/icone.mjs kotlin         -> ui/GlassGlyphs.kt, i simboli per le icone di vetro vero
+//   node tools/icons/icone.mjs liquido        -> build/icone-liquido.html (le tre varianti di vetro)
+// Cambiando un simbolo rilanciare sia "xml" sia "kotlin".
 // Perché un generatore: le icone sono 14 e ogni stile cambia colori, piastra e ombre di tutte;
 // a mano i VectorDrawable divergerebbero subito.
 import { writeFileSync, mkdirSync } from 'node:fs'
@@ -264,8 +267,107 @@ function preview() {
   ${sections}`
 }
 
+// ---------- anteprima "vetro liquido" ----------
+// La piastra qui NON è nel disegno: è un riquadro con backdrop-filter (sfoca ciò che c'è dietro),
+// come farebbe l'app disegnandola in Compose sopra lo sfondo. Il disegno dà solo il simbolo.
+const LIQUID = [
+  {
+    key: 'limpido', name: 'Limpido',
+    desc: 'Vetro quasi trasparente: lo sfondo si vede bene, appena sfocato. Simbolo sfumato nel colore dell\'app, bordo di luce in alto a sinistra.',
+    plate: 'backdrop-filter:blur(5px) saturate(1.6);background:linear-gradient(135deg,#ffffff2e,#ffffff08 55%,#ffffff14)',
+    glyph: (c1, c2) => ({ s: { c: c1, a: 0.55 }, m: { grad: [mix(c1, '#FFFFFF', 0.25), mix(c1, c2, 0.4)] }, t: mix(c1, '#FFFFFF', 0.5), d: '#FFFFFF' }),
+  },
+  {
+    key: 'smerigliato', name: 'Smerigliato colorato',
+    desc: 'Vetro più sfocato e tinto del colore dell\'app (lo sfondo traspare come colore), simbolo bianco. Si riconoscono le app dal colore anche da lontano.',
+    plate: (c1) => `backdrop-filter:blur(14px) saturate(1.8);background:linear-gradient(135deg,${c1}88,${c1}33 60%,${c1}55)`,
+    glyph: (c1, c2) => ({ s: { c: '#FFFFFF', a: 0.6 }, m: '#FFFFFF', t: { c: '#FFFFFF', a: 0.75 }, d: mix(c2, '#000000', 0.1) }),
+  },
+  {
+    key: 'scuro', name: 'Vetro scuro',
+    desc: 'Come il Vetro scelto, ma la piastra è vetro vero: scura e sfocata, con lo sfondo che traspare. La più leggibile sugli sfondi chiari o pieni di dettagli.',
+    plate: 'backdrop-filter:blur(12px) saturate(1.4);background:linear-gradient(160deg,#2a2d3699,#0d0e1299)',
+    glyph: (c1, c2) => ({ s: { c: c1, a: 0.5 }, m: { grad: [mix(c1, '#FFFFFF', 0.15), mix(c1, c2, 0.55)] }, t: mix(c1, '#FFFFFF', 0.45), d: '#FFFFFF' }),
+  },
+]
+function glyphSvg(app, cols, size) {
+  const defs = []
+  const body = tf('translate(4.2 4.2) scale(1.65)', glyph(app, cols, defs))
+  return `<svg width="${size}" height="${size}" viewBox="0 0 48 48"><defs>${defs.join('')}</defs>${body}</svg>`
+}
+function liquidPreview() {
+  const tile = (app, v, size) => {
+    const [c1, c2] = app.c
+    const plate = typeof v.plate === 'function' ? v.plate(c1) : v.plate
+    return `<div class="lq" style="width:${size}px;height:${size}px;border-radius:${size * 0.27}px;${plate}">${glyphSvg(app, v.glyph(c1, c2), size * 0.62)}</div>`
+  }
+  const walls = ['w1', 'w2', 'w3']
+  const sections = LIQUID.map((v, i) => {
+    const desks = walls.map((w) => `<div class="desk ${w}"><div class="grid">${APPS.map((a) =>
+      `<div class="ic">${tile(a, v, 56)}<span>${a.label}</span></div>`).join('')}</div></div>`).join('')
+    const big = `<div class="desk w2 bigrow">${['firebrowser', 'files', 'photos', 'installer', 'terminal'].map((id) => tile(APPS.find((a) => a.id === id), v, 120)).join('')}</div>`
+    return `<section><h2>${String.fromCharCode(65 + i)}. ${v.name}</h2><p>${v.desc}</p><div class="row">${desks}</div>${big}</section>`
+  }).join('\n')
+  return `<!doctype html><meta charset="utf-8"><title>Icone vetro liquido</title><style>
+  body{margin:0;background:#0d0e12;color:#E8EAEE;font:15px system-ui,Segoe UI,sans-serif;padding:24px 40px}
+  h2{margin:32px 0 4px;font-weight:600} p{color:#A3A8B3;margin:0 0 12px;max-width:900px}
+  .row{display:flex;gap:12px}
+  .desk{position:relative;border-radius:12px;overflow:hidden;padding:18px}
+  .grid{display:grid;grid-template-columns:repeat(5,80px);gap:14px 4px}
+  .ic{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:11.5px;text-shadow:0 1px 3px #000}
+  .lq{display:flex;align-items:center;justify-content:center;position:relative;
+    box-shadow:0 6px 16px #0006, inset 1.2px 1.2px 0 #ffffffa0, inset -1px -1px 0 #ffffff30, inset 0 0 0 1px #ffffff1c}
+  .lq::before{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+    background:radial-gradient(120% 60% at 25% 0%,#ffffff40,transparent 55%)}
+  .lq svg{position:relative;filter:drop-shadow(0 1px 1.5px #0005)}
+  .bigrow{display:flex;gap:30px;margin-top:12px;width:max-content;padding:24px 30px}
+  /* Sfondi "impegnativi": il vetro si giudica sopra colori e dettagli, non sul nero. */
+  .w1{background:radial-gradient(circle at 15% 20%,#ff7a3d 0,transparent 30%),radial-gradient(circle at 80% 30%,#e8386e 0,transparent 35%),radial-gradient(circle at 50% 90%,#8b3dff 0,transparent 40%),#1a0b12}
+  .w2{background:repeating-linear-gradient(115deg,#1e788c 0 22px,#14c8a0 22px 30px,#0b1226 30px 60px,#3a6bff 60px 70px)}
+  .w3{background:linear-gradient(180deg,#8ec5ff 0,#e0f0ff 45%,#6b8f4e 46%,#3d5a2a 100%)}
+  </style><h1>Icone in vetro liquido – 3 varianti</h1>
+  <p>Ogni variante su tre sfondi: scuro colorato, a righe (per vedere la sfocatura) e chiaro tipo foto. La piastra sfoca davvero lo sfondo dietro.</p>
+  ${sections}`
+}
+
+// ---------- simboli per Compose (icone di vetro vero) ----------
+// Le piastre di vetro le disegna l'app (devono sfocare lo sfondo che c'è dietro): le servono solo
+// forme e colori dei simboli, che i tre stili colorano a modo loro (vedi ui/GlassIcon.kt).
+function kotlinGlyphs() {
+  const roles = [['s', 'S', false], ['m', 'M', false], ['t', 'T', false], ['d', 'D', false], ['dl', 'D', true]]
+  const argb = (h) => `0xFF${h.slice(1)}`
+  const entries = APPS.map((a) => {
+    const layers = roles.flatMap(([k, role, stroke]) => (a[k] ?? []).map((d) =>
+      `            GlyphLayer(GlyphRole.${role}, ${stroke}, "${d}"),`))
+    return `        "${a.id}" to Glyph(\n            Color(${argb(a.c[0])}), Color(${argb(a.c[1])}),\n            listOf(\n    ${layers.join('\n    ')}\n            ),\n        ),`
+  }).join('\n')
+  return `package it.brm4t.desktopmode.ui
+
+// GENERATO da tools/icons/icone.mjs ("node tools/icons/icone.mjs kotlin"): non modificare a mano.
+// Gli stessi simboli dei drawable ic_app_*.xml, su griglia 24x24.
+
+import androidx.compose.ui.graphics.Color
+
+internal object GlassGlyphs {
+    /** Chiave = nome del drawable senza "ic_app_" (AppInfo.glyph). */
+    val byId: Map<String, Glyph> = mapOf(
+${entries}
+    )
+}
+`
+}
+
 const mode = process.argv[2] ?? 'anteprima'
-if (mode === 'anteprima') {
+if (mode === 'kotlin') {
+  const out = resolve(ROOT, 'app', 'src', 'main', 'java', 'it', 'brm4t', 'desktopmode', 'ui', 'GlassGlyphs.kt')
+  writeFileSync(out, kotlinGlyphs())
+  console.log(out)
+} else if (mode === 'liquido') {
+  const out = resolve(ROOT, 'build', 'icone-liquido.html')
+  mkdirSync(dirname(out), { recursive: true })
+  writeFileSync(out, liquidPreview())
+  console.log(out)
+} else if (mode === 'anteprima') {
   const out = resolve(ROOT, 'build', 'icone-anteprima.html')
   mkdirSync(dirname(out), { recursive: true })
   writeFileSync(out, preview())

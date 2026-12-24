@@ -216,6 +216,23 @@ object DisplaySettings {
         prefs?.edit()?.putString(KEY_WALLPAPER_PRESET, value.name)?.apply()
     }
 
+    /**
+     * Stile delle icone delle app interne. I tre di vetro hanno la piastra disegnata dall'app
+     * (sul desktop sfoca lo sfondo che c'è dietro, vedi ui/GlassIcon.kt); [PLAIN] = le immagini
+     * fisse ic_app_*, che costano meno (niente sfocature da ridisegnare).
+     */
+    enum class IconStyle(val label: String) {
+        CLEAR("Limpido"), FROSTED("Smerigliato"), DARK("Vetro scuro"), PLAIN("Semplice"),
+    }
+
+    var iconStyle by mutableStateOf(IconStyle.CLEAR)
+        private set
+
+    fun chooseIconStyle(value: IconStyle) {
+        iconStyle = value
+        prefs?.edit()?.putString(KEY_ICON_STYLE, value.name)?.apply()
+    }
+
     /** Animazioni brevi di finestre e menu; spente = tutto istantaneo come prima. */
     var animations by mutableStateOf(true)
         private set
@@ -305,6 +322,8 @@ object DisplaySettings {
         animations = p.getBoolean(KEY_ANIMATIONS, true)
         wallpaperPreset = runCatching { WallpaperPreset.valueOf(p.getString(KEY_WALLPAPER_PRESET, null) ?: "") }
             .getOrDefault(WallpaperPreset.DARK)
+        iconStyle = runCatching { IconStyle.valueOf(p.getString(KEY_ICON_STYLE, null) ?: "") }
+            .getOrDefault(IconStyle.CLEAR)
     }
 
     // --- Monitor ---
@@ -385,5 +404,6 @@ object DisplaySettings {
     private const val KEY_TASKBAR_CENTERED = "taskbar_centered"
     private const val KEY_ANIMATIONS = "animations"
     private const val KEY_WALLPAPER_PRESET = "wallpaper_preset"
+    private const val KEY_ICON_STYLE = "icon_style"
     private const val DEFAULT_EDGE_SCROLL = 0.1f
 }

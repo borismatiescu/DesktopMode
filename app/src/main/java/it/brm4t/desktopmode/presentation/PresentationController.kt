@@ -222,23 +222,28 @@ class PresentationController(private val context: Context) : PresentationHost, S
     private var cascade = 0
     private var pendingText: TextTarget? = null
 
-    private fun internalApp(id: String, label: String, iconRes: Int) = AppInfo(
+    /**
+     * [glyph] = simbolo per le icone di vetro (ui/GlassGlyphs), lo stesso del drawable ic_app_[glyph].
+     * Scritto a mano e non ricavato dal nome della risorsa: nella release R8 può accorciare i nomi.
+     */
+    private fun internalApp(id: String, label: String, iconRes: Int, glyph: String) = AppInfo(
         label = label,
         packageName = INTERNAL_PREFIX + id,
         activityName = "",
         icon = ContextCompat.getDrawable(context, iconRes)!!.toBitmap(144, 144).asImageBitmap(),
+        glyph = glyph,
     )
 
     /** App interne fisse. */
     private val builtInApps: List<AppInfo> = listOf(
-        internalApp(APP_FIRE, "FireBrowser", R.drawable.ic_app_firebrowser),
-        internalApp(APP_FILES, "File", R.drawable.ic_app_files),
-        internalApp(APP_NOTES, "Blocco note", R.drawable.ic_app_notes),
-        internalApp(APP_TONDINO, "Tondino", R.drawable.ic_app_tondino),
-        internalApp(APP_KART, "Curva", R.drawable.ic_app_kart),
-        internalApp(APP_SCREENS, "Impostazioni", R.drawable.ic_app_settings),
-        internalApp(APP_TASKS, "Attività", R.drawable.ic_app_tasks),
-        internalApp(APP_TERMINAL, "Terminale", R.drawable.ic_app_terminal),
+        internalApp(APP_FIRE, "FireBrowser", R.drawable.ic_app_firebrowser, "firebrowser"),
+        internalApp(APP_FILES, "File", R.drawable.ic_app_files, "files"),
+        internalApp(APP_NOTES, "Blocco note", R.drawable.ic_app_notes, "notes"),
+        internalApp(APP_TONDINO, "Tondino", R.drawable.ic_app_tondino, "tondino"),
+        internalApp(APP_KART, "Curva", R.drawable.ic_app_kart, "kart"),
+        internalApp(APP_SCREENS, "Impostazioni", R.drawable.ic_app_settings, "settings"),
+        internalApp(APP_TASKS, "Attività", R.drawable.ic_app_tasks, "tasks"),
+        internalApp(APP_TERMINAL, "Terminale", R.drawable.ic_app_terminal, "terminal"),
     )
 
     /** App interne mostrate nel menu e sul desktop: quelle fisse e le web app create da FireBrowser. */
@@ -248,13 +253,13 @@ class PresentationController(private val context: Context) : PresentationHost, S
     val taskbarApps: List<AppInfo> get() = apps + viewerApps
 
     private val viewerApps: List<AppInfo> = listOf(
-        internalApp(APP_IMAGE, "Foto", R.drawable.ic_app_photos),
-        internalApp(APP_MEDIA, "Lettore", R.drawable.ic_app_player),
-        internalApp(APP_INSTALLER, "Installa app", R.drawable.ic_app_installer),
-        internalApp(APP_WEBAPP_EDIT, "Web app", R.drawable.ic_app_firebrowser),
-        internalApp(APP_MINIAPP, "Mini-app", R.drawable.ic_app_miniapp),
-        internalApp(APP_PDF, "PDF", R.drawable.ic_app_pdf),
-        internalApp(APP_ARCHIVE, "Archivio", R.drawable.ic_app_archive),
+        internalApp(APP_IMAGE, "Foto", R.drawable.ic_app_photos, "photos"),
+        internalApp(APP_MEDIA, "Lettore", R.drawable.ic_app_player, "player"),
+        internalApp(APP_INSTALLER, "Installa app", R.drawable.ic_app_installer, "installer"),
+        internalApp(APP_WEBAPP_EDIT, "Web app", R.drawable.ic_app_firebrowser, "firebrowser"),
+        internalApp(APP_MINIAPP, "Mini-app", R.drawable.ic_app_miniapp, "miniapp"),
+        internalApp(APP_PDF, "PDF", R.drawable.ic_app_pdf, "pdf"),
+        internalApp(APP_ARCHIVE, "Archivio", R.drawable.ic_app_archive, "archive"),
     )
 
     fun appLabel(appId: String): String =

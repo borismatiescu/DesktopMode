@@ -196,6 +196,14 @@ fun Modifier.micaBackground(fallback: Color, veil: Color): Modifier {
 /** Disegna lo sfondo della Mica su tutto lo schermo ([screen]), come lo disegna la plancia (Crop). */
 private fun DrawScope.drawMica(mica: MicaBackdrop, screen: Size) {
     val img = mica.image ?: return drawDarkWallpaper(screen)
+    drawWallpaperImage(img, screen)
+}
+
+/**
+ * Un'immagine di sfondo su tutto lo schermo ([screen]) come la disegna la plancia (Crop: riempie
+ * tutto, tagliando i bordi in eccesso). Usata dalla Mica e dalle icone di vetro.
+ */
+fun DrawScope.drawWallpaperImage(img: ImageBitmap, screen: Size) {
     val scale = max(screen.width / img.width, screen.height / img.height)
     val w = img.width * scale
     val h = img.height * scale
@@ -203,7 +211,7 @@ private fun DrawScope.drawMica(mica: MicaBackdrop, screen: Size) {
         img,
         dstOffset = IntOffset(((screen.width - w) / 2).roundToInt(), ((screen.height - h) / 2).roundToInt()),
         dstSize = IntSize(w.roundToInt(), h.roundToInt()),
-        // Ingrandita con il filtro lineare: da 64 pixel a tutto schermo diventa una sfumatura morbida.
+        // Filtro lineare: la Mica (320 pixel) ingrandita a tutto schermo diventa una sfumatura morbida.
         filterQuality = FilterQuality.Low,
     )
 }

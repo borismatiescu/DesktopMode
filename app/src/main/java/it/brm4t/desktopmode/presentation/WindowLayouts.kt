@@ -4,7 +4,6 @@ import it.brm4t.desktopmode.ui.LocalGlass
 import it.brm4t.desktopmode.ui.glassColor
 import it.brm4t.desktopmode.ui.glassPanel
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -171,7 +170,7 @@ fun WindowSwitcher(controller: PresentationController) {
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (app != null) {
-                        Image(app.icon, contentDescription = null, modifier = Modifier.size(48.dp))
+                        it.brm4t.desktopmode.ui.AppIcon(app, 48.dp)
                     } else {
                         Box(Modifier.size(48.dp))
                     }

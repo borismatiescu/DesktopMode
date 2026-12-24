@@ -71,6 +71,8 @@ import it.brm4t.desktopmode.ui.GlassSource
 import it.brm4t.desktopmode.ui.LocalMica
 import it.brm4t.desktopmode.ui.MicaBackdrop
 import it.brm4t.desktopmode.ui.micaOf
+import it.brm4t.desktopmode.ui.drawWallpaperImage
+import it.brm4t.desktopmode.ui.drawWallpaperPreset
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.graphics.ImageBitmap
 import kotlinx.coroutines.Dispatchers
@@ -191,9 +193,19 @@ fun PresentationDesktop(
                     DarkGlassWallpaper()
                 }
 
+                // Sfondo che le icone di vetro mostrano sfocato dietro di sé: lo stesso disegnato qui sopra.
+                val preset = DisplaySettings.wallpaperPreset
+                val iconBackdrop = remember(wallpaper, preset) {
+                    it.brm4t.desktopmode.ui.IconBackdrop { screen ->
+                        if (wallpaper != null) drawWallpaperImage(wallpaper, screen) else drawWallpaperPreset(preset, screen)
+                    }
+                }
+
                 // Icone delle app interne sul desktop, in alto a sinistra come su un PC.
                 // Finito lo spazio in basso (sopra la taskbar) si continua in una nuova colonna.
-                if (shows(ScreenLayout.iconsOn)) FlowColumn(
+                if (shows(ScreenLayout.iconsOn)) CompositionLocalProvider(
+                    it.brm4t.desktopmode.ui.LocalIconBackdrop provides iconBackdrop,
+                ) { FlowColumn(
                     Modifier
                         .align(Alignment.TopStart)
                         .fillMaxHeight()
@@ -227,7 +239,7 @@ fun PresentationDesktop(
                                 .padding(8.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            Image(app.icon, contentDescription = null, modifier = Modifier.size(52.dp))
+                            it.brm4t.desktopmode.ui.AppIcon(app, 52.dp)
                             Spacer(Modifier.height(6.dp))
                             Text(
                                 app.label,
@@ -249,7 +261,7 @@ fun PresentationDesktop(
                             )
                         }
                     }
-                }
+                } }
 
                 // Widget a destra: su uno schermo stretto (telefono in verticale) coprono le icone,
                 // quindi partono nascosti; un tasto li mostra e li nasconde.

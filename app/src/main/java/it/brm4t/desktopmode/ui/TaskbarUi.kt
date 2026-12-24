@@ -15,7 +15,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -551,7 +550,7 @@ private fun RunningAppButton(
         verticalArrangement = Arrangement.Center,
     ) {
         if (app != null) {
-            Image(app.icon, contentDescription = app.label, modifier = Modifier.size(24.dp))
+            AppIcon(app, 24.dp, contentDescription = app.label)
         } else {
             Box(
                 Modifier.size(24.dp).clip(CircleShape).background(FieldColor),
@@ -750,7 +749,7 @@ private fun StartTile(app: AppInfo, modifier: Modifier, onLaunch: (AppInfo) -> U
             .padding(top = 10.dp, bottom = 8.dp, start = 2.dp, end = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Image(app.icon, contentDescription = null, modifier = Modifier.size(40.dp))
+        AppIcon(app, 40.dp)
         Spacer(Modifier.height(7.dp))
         Text(app.label, color = Fdc.Text, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
     }
@@ -775,7 +774,7 @@ private fun AppListRow(app: AppInfo, onLaunch: (AppInfo) -> Unit, onSecondaryCli
             .padding(horizontal = 10.dp, vertical = if (big) 12.dp else 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Image(app.icon, contentDescription = null, modifier = Modifier.size(if (big) 44.dp else 28.dp))
+        AppIcon(app, if (big) 44.dp else 28.dp)
         Spacer(Modifier.width(12.dp))
         Column {
             Text(app.label, color = Fdc.Text, fontSize = if (big) 16.sp else 13.sp, fontWeight = if (big) FontWeight.SemiBold else null, maxLines = 1)

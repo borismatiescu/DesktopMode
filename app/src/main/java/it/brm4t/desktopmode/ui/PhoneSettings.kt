@@ -128,6 +128,17 @@ internal fun PhoneSettingsDialog(onOrientationChanged: () -> Unit, onDismiss: ()
                 fontSize = 11.sp,
             )
 
+            Section("Icone del desktop")
+            val iconStyles = DisplaySettings.IconStyle.entries
+            Grid(iconStyles.map { it.label }, selected = iconStyles.indexOf(DisplaySettings.iconStyle)) { i ->
+                DisplaySettings.chooseIconStyle(iconStyles[i])
+            }
+            Text(
+                "Le prime tre sono di vetro: lasciano vedere lo sfondo sfocato. Semplice consuma meno se il monitor rallenta.",
+                color = Dim,
+                fontSize = 11.sp,
+            )
+
             Section("Taskbar del desktop")
             Grid(listOf("Icone a sinistra", "Icone al centro"), selected = if (DisplaySettings.taskbarCentered) 1 else 0) { i ->
                 DisplaySettings.chooseTaskbarCentered(i == 1)
