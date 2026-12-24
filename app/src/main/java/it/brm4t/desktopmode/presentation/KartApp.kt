@@ -465,13 +465,15 @@ internal fun KartPhoneControls(game: KartGame, onTouchpad: () -> Unit) {
             if (game.phase != KartGame.Phase.PLAYING) {
                 KartPhoneMenu(game, accent, Modifier.weight(1f).fillMaxWidth())
             } else Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (game.arrows) {
-                    Row(Modifier.weight(1.25f).fillMaxHeight(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        GamePadButton("◀", accent, Modifier.weight(1f).fillMaxHeight(), 34f, onRelease = { game.phoneLeft = false }) { game.phoneLeft = true }
-                        GamePadButton("▶", accent, Modifier.weight(1f).fillMaxHeight(), 34f, onRelease = { game.phoneRight = false }) { game.phoneRight = true }
+                when (game.steerMode) {
+                    // Frecce strette e attaccate al bordo: il pollice sinistro arriva a tutte e due senza
+                    // andare a metà schermo (prima riempivano tutta la metà sinistra).
+                    KartGame.STEER_ARROWS -> Row(Modifier.weight(1.25f).fillMaxHeight(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        GamePadButton("◀", accent, Modifier.width(96.dp).fillMaxHeight(), 34f, onRelease = { game.phoneLeft = false }) { game.phoneLeft = true }
+                        GamePadButton("▶", accent, Modifier.width(96.dp).fillMaxHeight(), 34f, onRelease = { game.phoneRight = false }) { game.phoneRight = true }
                     }
-                } else {
-                    SteerZone(game, accent, Modifier.weight(1.25f).fillMaxHeight())
+                    KartGame.STEER_JOY -> SteerJoystick(game, accent, Modifier.weight(1.25f).fillMaxHeight())
+                    else -> SteerZone(game, accent, Modifier.weight(1.25f).fillMaxHeight())
                 }
                 Column(Modifier.weight(0.6f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     // Usa: mostra l'oggetto in mano (spento se non c'è niente).
@@ -637,6 +639,67 @@ private fun SteerZone(game: KartGame, accent: Color, modifier: Modifier) {
     }
 }
 
+/**
+ * Joystick: base fissa in centro alla zona e un po' in basso (dove cade il pollice); la manopola
+ * segue il dito ovunque si tocchi e lo sterzo è quanto è spostata a destra o a sinistra dal centro
+ * (tutto al bordo della base; con più sensibilità prima).
+ */
+@Composable
+private fun SteerJoystick(game: KartGame, accent: Color, modifier: Modifier) {
+    var knob by remember { mutableStateOf<Offset?>(null) }
+    var steer by remember { mutableFloatStateOf(0f) }
+    val radius = with(LocalDensity.current) { JOY_RADIUS.dp.toPx() }
+    Box(
+        modifier
+            .clip(Fdc.R20)
+            .background(Color(0xFF12141B))
+            .border(1.dp, Color.White.copy(alpha = 0.08f), Fdc.R20)
+            .pointerInput(game) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val id = down.id
+                    val center = Offset(size.width / 2f, size.height * JOY_Y)
+                    fun move(p: Offset) {
+                        val d = p - center
+                        val len = d.getDistance()
+                        // La manopola resta dentro la base; lo sterzo conta solo la parte orizzontale.
+                        knob = if (len > radius) center + d * (radius / len) else p
+                        steer = steerFromDrag(d.x, radius / game.steerSens)
+                        game.phoneSteer = steer
+                    }
+                    move(down.position)
+                    down.consume()
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        val ch = ev.changes.firstOrNull { it.id == id } ?: break
+                        if (!ch.pressed) break
+                        move(ch.position)
+                        ch.consume()
+                    }
+                    game.phoneSteer = 0f
+                    steer = 0f
+                    knob = null
+                }
+            },
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val center = Offset(size.width / 2f, size.height * JOY_Y)
+            drawCircle(Color.White.copy(alpha = 0.06f), radius, center)
+            drawCircle(accent.copy(alpha = 0.35f + 0.5f * kotlin.math.abs(steer)), radius, center, style = Stroke(3.dp.toPx()))
+            // Segni di destra e sinistra.
+            for (sgn in floatArrayOf(-1f, 1f)) {
+                drawLine(Color.White.copy(alpha = 0.25f), center + Offset(sgn * radius * 0.7f, 0f), center + Offset(sgn * radius * 0.9f, 0f), strokeWidth = 3.dp.toPx())
+            }
+            drawCircle(Color.White, radius * 0.42f, knob ?: center)
+        }
+        Text("joystick", color = Fdc.Text3, fontSize = 12.sp, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp))
+    }
+}
+
+/** Raggio della base del joystick (dp) e sua altezza nella zona (frazione: un po' sotto il centro). */
+private const val JOY_RADIUS = 62f
+private const val JOY_Y = 0.62f
+
 /** Parte della larghezza della zona da trascinare per sterzare tutto (sensibilità 1). */
 private const val STEER_FULL = 0.38f
 
@@ -651,8 +714,9 @@ private fun KartPadSettings(game: KartGame, accent: Color, onClose: () -> Unit) 
             Text("Comandi (solo su questo telefono)", style = Fdc.Heading)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Sterzo", color = Fdc.Text2, fontSize = 14.sp, modifier = Modifier.width(110.dp))
-                AppChip("Trascina", selected = !game.arrows) { game.setPhoneArrows(false) }
-                AppChip("Due frecce", selected = game.arrows) { game.setPhoneArrows(true) }
+                AppChip("Touchpad", selected = game.steerMode == KartGame.STEER_DRAG) { game.setPhoneSteerMode(KartGame.STEER_DRAG) }
+                AppChip("Due frecce", selected = game.steerMode == KartGame.STEER_ARROWS) { game.setPhoneSteerMode(KartGame.STEER_ARROWS) }
+                AppChip("Joystick", selected = game.steerMode == KartGame.STEER_JOY) { game.setPhoneSteerMode(KartGame.STEER_JOY) }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Sensibilità", color = Fdc.Text2, fontSize = 14.sp, modifier = Modifier.width(110.dp))

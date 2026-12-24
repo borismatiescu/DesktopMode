@@ -96,26 +96,52 @@ class KartTest {
         assertTrue("indietro: ${me.forward}", me.forward < -100f)
     }
 
-    /** Gara di soli robot fino all'arrivo: media dei tempi e quante volte sono finiti sull'erba (in passi). */
-    private fun botRace(level: BotLevel): Pair<Float, Int> {
+    /** Gara di soli robot fino all'arrivo: tempo medio, passi fuori pista sui rettilinei, scarto medio dalla corsia in curva. */
+    private class BotStats(val time: Float, val offStraight: Int, val straightSteps: Int, val curveError: Float)
+
+    private fun botRace(level: BotLevel): BotStats {
         val race = KartRace(anello(), 600f, 1f, 2, listOf("A", "B", "C", "D"), humans = 0, bots = level, seed = 42)
         var s = 0f
-        var offSteps = 0
+        var offStraight = 0
+        var straight = 0
+        var err = 0.0
+        var curveSteps = 0
         while (s < 180f && race.finishOrder.size < 4) {
             race.step(KartRace.STEP)
             s += KartRace.STEP
-            offSteps += race.karts.count { it.off && !it.done }
+            if (race.phase != KartRace.Phase.RACE) continue
+            for (k in race.karts) {
+                if (k.done) continue
+                val bend = abs(race.bendAhead(k.idx))
+                if (bend < 0.03f && !k.inCurve && k.mistakeT < 0.05f) {
+                    straight++
+                    if (k.off) offStraight++
+                }
+                if (k.inCurve) {
+                    err += abs(race.track.offset(k.idx, k.x, k.y) - k.lane)
+                    curveSteps++
+                }
+            }
         }
         assertEquals("tutti all'arrivo (${level.label})", 4, race.finishOrder.size)
-        return race.karts.map { it.finish }.average().toFloat() to offSteps
+        return BotStats(race.karts.map { it.finish }.average().toFloat(), offStraight, straight, (err / curveSteps.coerceAtLeast(1)).toFloat())
     }
 
     @Test
-    fun robotFacili_piuLenti_eFuoriPista() {
-        val (easy, easyOff) = botRace(KartSettings.BOTS[0])
-        val (hard, hardOff) = botRace(KartSettings.BOTS[2])
-        assertTrue("facili $easy s, bravi $hard s", easy > hard + 5f)
-        assertTrue("i facili escono di pista ($easyOff passi) più dei bravi ($hardOff)", easyOff > hardOff + 100)
+    fun robot_sbaglianoLeCurve_nonEsconoACaso() {
+        val easy = botRace(KartSettings.BOTS[0])
+        val normal = botRace(KartSettings.BOTS[1])
+        val hard = botRace(KartSettings.BOTS[2])
+        assertTrue("facili ${easy.time} s, bravi ${hard.time} s", easy.time > hard.time + 3f)
+        // Sui rettilinei guidano puliti (anche i facili).
+        for (b in listOf(easy, normal, hard)) {
+            assertTrue("fuori pista sui rettilinei: ${b.offStraight} su ${b.straightSteps}", b.offStraight <= b.straightSteps / 100)
+        }
+        // In curva sbagliano tanto di più quanto più il livello è basso.
+        assertTrue(
+            "scarto in curva: facili ${easy.curveError}, normali ${normal.curveError}, bravi ${hard.curveError}",
+            easy.curveError > normal.curveError && normal.curveError > hard.curveError,
+        )
     }
 
     @Test

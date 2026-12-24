@@ -159,7 +159,8 @@ class KartGame(context: Context) : InternalGame, PartyHost {
         private set
 
     // --- Comandi sul telefono (solo su questo telefono) ---
-    var arrows by mutableStateOf(DesktopSession.kartArrows)
+    /** Sterzo sul telefono: [STEER_DRAG] touchpad, [STEER_ARROWS] due frecce, [STEER_JOY] joystick. */
+    var steerMode by mutableIntStateOf(DesktopSession.kartSteerMode.coerceIn(0, 2))
         private set
     var steerSens by mutableFloatStateOf(DesktopSession.kartSteerSens.coerceIn(0.5f, 2f))
         private set
@@ -478,9 +479,9 @@ class KartGame(context: Context) : InternalGame, PartyHost {
         menuRow = row
     }
 
-    fun setPhoneArrows(on: Boolean) {
-        arrows = on
-        DesktopSession.kartArrows = on
+    fun setPhoneSteerMode(mode: Int) {
+        steerMode = mode.coerceIn(0, 2)
+        DesktopSession.kartSteerMode = steerMode
         phoneSteer = 0f
         phoneLeft = false
         phoneRight = false
@@ -738,7 +739,7 @@ class KartGame(context: Context) : InternalGame, PartyHost {
         arrowSteer = if (dir != 0) (arrowSteer + dir * dt * 3.5f * steerSens).coerceIn(-1f, 1f) else arrowSteer * exp(-dt * 14f)
         val sx = padMove.x
         val stick = if (abs(sx) < DEAD) 0f else (sx - DEAD * kotlin.math.sign(sx)) / (1f - DEAD)
-        val phone = if (arrows) arrowSteer else phoneSteer
+        val phone = if (steerMode == STEER_ARROWS) arrowSteer else phoneSteer
         var steer = stick
         if (abs(phone) > abs(steer)) steer = phone
         if (abs(keySteer) > abs(steer)) steer = keySteer
@@ -785,6 +786,9 @@ class KartGame(context: Context) : InternalGame, PartyHost {
 
     companion object {
         val NAMES = listOf("Tu", "Giulia", "Marco", "Sara")
+        const val STEER_DRAG = 0
+        const val STEER_ARROWS = 1
+        const val STEER_JOY = 2
         /** Suoni: fino a questa distanza (in larghezze di strada) un kart si sente pieno… */
         const val HEAR_NEAR = 1.5f
         /** …e da qui in poi non si sente più. */

@@ -46,7 +46,15 @@
   #steer.on .bar, #steer.on .dot, #steer.on .finger { display: block; }
   #steer.on .hint { display: none; }
   #steer .hint { font-size: 14px; color: #6b7079; }
-  #arrows { flex: 1.25; display: flex; gap: 10px; }
+  /* Frecce strette e attaccate al bordo: il pollice arriva a tutte e due senza andare a metà schermo. */
+  #arrows { flex: 1.25; display: flex; gap: 8px; }
+  #arrows .pb { flex: none; width: 96px; }
+  /* Joystick: base fissa in centro alla zona, un po' in basso; la manopola segue il dito. */
+  #steer .jbase { position: absolute; left: 50%; top: 62%; width: 124px; height: 124px; margin: -62px 0 0 -62px; border-radius: 50%;
+    border: 3px solid var(--c, #3d7be0); background: rgba(255,255,255,.06); display: none; box-sizing: border-box; }
+  #steer .jknob { position: absolute; left: 50%; top: 62%; width: 52px; height: 52px; margin: -26px 0 0 -26px; border-radius: 50%; background: #fff; display: none; }
+  #steer.joy .jbase, #steer.joy .jknob { display: block; }
+  #steer.joy .hint { display: none; }
   .pb { flex: 1; border-radius: 20px; background: #12141b; border: 2px solid var(--b, #444); color: var(--b, #ccc);
     font-size: 17px; font-weight: 700; display: flex; align-items: center; justify-content: center; text-align: center; white-space: pre-line; }
   .pb.on { background: var(--b, #444); color: #07080b; }
@@ -90,7 +98,7 @@
     <button class="small" id="setBtn2">⚙</button>
   </div>
   <div id="controls">
-    <div id="steer"><div class="bar" id="sBar"></div><div class="dot" id="sDot"></div><div class="finger" id="sFinger"></div><div class="hint">tocca ovunque e trascina ◀ ▶</div></div>
+    <div id="steer"><div class="bar" id="sBar"></div><div class="dot" id="sDot"></div><div class="finger" id="sFinger"></div><div class="jbase"></div><div class="jknob" id="jKnob"></div><div class="hint">tocca ovunque e trascina ◀ ▶</div></div>
     <div id="arrows" class="hidden">
       <div class="pb big" id="left" style="--b:var(--c)">◀</div>
       <div class="pb big" id="right" style="--b:var(--c)">▶</div>
@@ -110,7 +118,7 @@
 <div id="settings" class="hidden">
   <div style="font-size:20px;font-weight:700">Comandi (solo su questo dispositivo)</div>
   <div class="row"><span class="muted" style="width:110px">Sterzo</span>
-    <button class="chip" id="mDrag">Trascina</button><button class="chip" id="mArrows">Due frecce</button></div>
+    <button class="chip" id="mDrag">Touchpad</button><button class="chip" id="mArrows">Due frecce</button><button class="chip" id="mJoy">Joystick</button></div>
   <div class="row"><span class="muted" style="width:110px">Sensibilità</span>
     <input type="range" id="sens" min="0.5" max="2" step="0.1"><span id="sensV" style="width:40px;text-align:right">1.0</span></div>
   <div class="row"><span class="muted" style="width:110px">Vibrazione</span>
@@ -213,6 +221,7 @@ function render() {
   const arrows = store.mode === 'arrows';
   $('steer').classList.toggle('hidden', arrows);
   $('arrows').classList.toggle('hidden', !arrows);
+  $('steer').classList.toggle('joy', store.mode === 'joy');
 }
 
 // ---------------------------------------------------------------- Comandi
@@ -274,8 +283,20 @@ hold($('use'), () => { input.use = (input.use + 1) & 0xff; }, () => {});
 // Touchpad dello sterzo: si appoggia il dito dove si vuole e si trascina; più ci si allontana dal punto
 // d'appoggio (a destra o a sinistra) più si sterza, fino in fondo al 38% della larghezza (meno con più sensibilità).
 (() => {
-  const zone = $('steer'), bar = $('sBar'), dot = $('sDot'), finger = $('sFinger');
-  let id = null, x0 = 0, y0 = 0, full = 120;
+  const zone = $('steer'), bar = $('sBar'), dot = $('sDot'), finger = $('sFinger'), knob = $('jKnob');
+  let id = null, x0 = 0, y0 = 0, full = 120, joy = false;
+  const JR = 62; // raggio della base del joystick (px CSS)
+  // Joystick: lo sterzo è quanto la manopola è spostata a destra o a sinistra dal centro della base.
+  const joyMove = e => {
+    const r = zone.getBoundingClientRect();
+    const cx = r.width / 2, cy = r.height * 0.62;
+    let dx = e.clientX - r.left - cx, dy = e.clientY - r.top - cy;
+    const len = Math.hypot(dx, dy);
+    const kx = len > JR ? dx * JR / len : dx, ky = len > JR ? dy * JR / len : dy;
+    knob.style.left = (cx + kx) + 'px'; knob.style.top = (cy + ky) + 'px';
+    const v = Math.max(-1, Math.min(1, dx * store.sens / JR)), dead = 0.04;
+    dragSteer = Math.abs(v) < dead ? 0 : (v - dead * Math.sign(v)) / (1 - dead);
+  };
   const show = x => {
     const l = Math.min(x0, x), w = Math.abs(x - x0);
     bar.style.left = l + 'px'; bar.style.width = w + 'px'; bar.style.top = y0 + 'px';
@@ -287,6 +308,12 @@ hold($('use'), () => { input.use = (input.use + 1) & 0xff; }, () => {});
     if (id !== null) return;
     const r = zone.getBoundingClientRect();
     id = e.pointerId; x0 = e.clientX - r.left; y0 = e.clientY - r.top;
+    joy = store.mode === 'joy';
+    if (joy) {
+      joyMove(e);
+      try { zone.setPointerCapture(id); } catch (_) {}
+      return;
+    }
     full = Math.max(90, r.width * 0.38) / store.sens;
     dot.style.left = x0 + 'px'; dot.style.top = y0 + 'px';
     zone.classList.add('on');
@@ -295,6 +322,7 @@ hold($('use'), () => { input.use = (input.use + 1) & 0xff; }, () => {});
   });
   zone.addEventListener('pointermove', e => {
     if (e.pointerId !== id) return;
+    if (joy) { joyMove(e); return; }
     const x = e.clientX - zone.getBoundingClientRect().left;
     // Lineare, con un filo di zona morta per i tremolii del dito (come sul telefono che ospita).
     const v = Math.max(-1, Math.min(1, (x - x0) / full)), dead = 0.04;
@@ -305,6 +333,7 @@ hold($('use'), () => { input.use = (input.use + 1) & 0xff; }, () => {});
     if (e.pointerId !== id) return;
     id = null; dragSteer = 0;
     zone.classList.remove('on');
+    knob.style.left = '50%'; knob.style.top = '62%';
     send(true);
   };
   zone.addEventListener('pointerup', end);
@@ -337,6 +366,7 @@ $('name').addEventListener('keydown', e => { if (e.key === 'Enter') { Party.setN
 function renderSettings() {
   $('mDrag').classList.toggle('sel', store.mode === 'drag');
   $('mArrows').classList.toggle('sel', store.mode === 'arrows');
+  $('mJoy').classList.toggle('sel', store.mode === 'joy');
   $('vOn').classList.toggle('sel', store.vib);
   $('vOff').classList.toggle('sel', !store.vib);
   $('sens').value = store.sens;
@@ -348,6 +378,7 @@ $('setBtn2').onclick = openSettings;
 $('setDone').onclick = () => { $('settings').classList.add('hidden'); render(); };
 $('mDrag').onclick = () => { store.mode = 'drag'; renderSettings(); };
 $('mArrows').onclick = () => { store.mode = 'arrows'; renderSettings(); };
+$('mJoy').onclick = () => { store.mode = 'joy'; renderSettings(); };
 $('vOn').onclick = () => { store.vib = true; renderSettings(); };
 $('vOff').onclick = () => { store.vib = false; renderSettings(); };
 $('sens').oninput = e => { store.sens = parseFloat(e.target.value); $('sensV').textContent = store.sens.toFixed(1); };

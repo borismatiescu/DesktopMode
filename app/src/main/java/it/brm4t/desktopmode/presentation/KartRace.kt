@@ -17,18 +17,21 @@ object KartSettings {
     val SPEEDS = listOf("Calma" to 260f, "Tranquilla" to 350f, "Veloce" to 450f, "Svelta" to 560f, "Pazza" to 680f)
     // Dopo le prove: la "Minima" di prima (0,25) è diventata la Media (predefinita), le altre in proporzione.
     val DRIFTS = listOf("Minima" to 0.11f, "Leggera" to 0.18f, "Media" to 0.25f, "Forte" to 0.32f)
+    // Scelta dell'utente: i robot non escono più di pista a caso, sbagliano le curve (troppo strette o
+    // troppo larghe); il livello dice quanto spesso e di quanto.
     val BOTS = listOf(
-        BotLevel("Facili", speed = 0.8f, mistakeEvery = 5f, mistakeLength = 1.4f),
-        BotLevel("Normali", speed = 0.92f, mistakeEvery = 14f, mistakeLength = 0.9f),
-        BotLevel("Bravi", speed = 1f, mistakeEvery = 0f, mistakeLength = 0f),
+        BotLevel("Facili", speed = 0.85f, curveMiss = 0.85f, missSize = 1.2f),
+        BotLevel("Normali", speed = 0.93f, curveMiss = 0.6f, missSize = 0.65f),
+        BotLevel("Bravi", speed = 1f, curveMiss = 0.3f, missSize = 0.2f),
     )
 }
 
 /**
- * Livello dei robot: [speed] = frazione della velocità massima; ogni [mistakeEvery] secondi circa
- * (0 = mai) si "distraggono" per [mistakeLength] secondi puntando fuori dall'asfalto.
+ * Livello dei robot: [speed] = frazione della velocità massima; in ogni curva con probabilità
+ * [curveMiss] la sbagliano, stringendola o allargandola di [missSize] mezze larghezze di strada al
+ * massimo (oltre 1 si finisce sui cordoli e sulla ghiaia, dall'interno o dall'esterno).
  */
-class BotLevel(val label: String, val speed: Float, val mistakeEvery: Float, val mistakeLength: Float)
+class BotLevel(val label: String, val speed: Float, val curveMiss: Float, val missSize: Float)
 
 /** Oggetti che si raccolgono sulla pista: uno alla volta, si usano col tasto apposito. */
 enum class KartItem(val label: String) { NONE("—"), BOOST("Turbo"), BALL("Palla") }
@@ -97,10 +100,11 @@ class Kart(var name: String, var bot: Boolean, val skill: Float, val lane: Float
     var exitT = 0f
     /** Colpito da una palla: fermo finché non torna a 0. */
     var stun = 0f
-    // Robot: distrazione in corso (lato verso cui esce) e prossimo errore; tempo con l'oggetto in mano.
-    internal var mistakeT = 0f
+    // Robot: se è in una curva, corsia sbagliata scelta entrando (0 = la fa bene) e quanto la segue ora
+    // (0..1, cresce e cala piano); tempo con l'oggetto in mano.
+    internal var inCurve = false
     internal var mistakeSide = 0f
-    internal var nextMistake = 0f
+    internal var mistakeT = 0f
     internal var itemT = 0f
     val done get() = finish >= 0f
     val speed get() = hypot(vx, vy)
@@ -168,7 +172,6 @@ class KartRace(
             k.y = track.y[s] + track.ny[s] * side
             k.a = atan2(track.ty[s], track.tx[s])
             k.idx = s
-            k.nextMistake = nextMistakeDelay()
         }
         // File di tre oggetti di traverso alla pista.
         for (f in track.def.items) {
@@ -179,8 +182,15 @@ class KartRace(
         }
     }
 
-    private fun nextMistakeDelay(): Float =
-        if (bots.mistakeEvery <= 0f) Float.MAX_VALUE else bots.mistakeEvery * (0.6f + rnd.nextFloat() * 0.8f)
+    /**
+     * Quanto e da che parte gira la pista poco più avanti di [i] (positivo = a destra): prodotto
+     * vettoriale fra le direzioni a ~60 e ~380 unità.
+     */
+    internal fun bendAhead(i: Int): Float {
+        val a = track.wrap(i + 8)
+        val b = track.wrap(i + 48)
+        return track.tx[a] * track.ty[b] - track.ty[a] * track.tx[b]
+    }
 
     /** Avanza di [dt] secondi reali (in passi fissi: la fisica non dipende dai fotogrammi). */
     fun update(dt: Float) {
@@ -308,20 +318,24 @@ class KartRace(
     // ------------------------------------------------------------------ Robot
 
     private fun botInput(i: Int, k: Kart, inp: KartInput, h: Float): KartInput {
-        // Distrazioni (robot facili e normali): per un po' puntano oltre il bordo e finiscono sull'erba.
-        if (phase == Phase.RACE) {
-            if (k.mistakeT > 0f) {
-                k.mistakeT -= h
-            } else {
-                k.nextMistake -= h
-                if (k.nextMistake <= 0f) {
-                    k.mistakeT = bots.mistakeLength * (0.7f + rnd.nextFloat() * 0.6f)
-                    k.mistakeSide = if (rnd.nextBoolean()) 1f else -1f
-                    k.nextMistake = nextMistakeDelay()
-                }
+        // Curve sbagliate: entrando in una curva il robot decide se la sbaglia e come; nei rettilinei guida pulito.
+        val bend = bendAhead(k.idx)
+        if (k.inCurve) {
+            if (abs(bend) < CURVE_OUT) k.inCurve = false
+        } else if (abs(bend) > CURVE_IN) {
+            k.inCurve = true
+            k.mistakeSide = 0f
+            if (phase == Phase.RACE && rnd.nextFloat() < bots.curveMiss) {
+                // Troppo stretta (verso l'interno, cioè dalla parte in cui gira: normale a destra se gira a
+                // destra) o troppo larga; quanto: fra metà e tutto [BotLevel.missSize] mezze larghezze.
+                val side = if (rnd.nextBoolean()) 1f else -1f
+                k.mistakeSide = sign(bend) * side * bots.missSize * (0.5f + rnd.nextFloat() * 0.5f) * track.width / 2
             }
         }
-        val lane = if (k.mistakeT > 0f) k.mistakeSide * (track.width / 2 + 90f) else k.lane
+        // Il robot si sposta piano verso la linea sbagliata (niente scatti) e dopo la curva torna sulla sua corsia.
+        val target = if (k.inCurve && k.mistakeSide != 0f) 1f else 0f
+        k.mistakeT += (target - k.mistakeT) * min(1f, h * 2.5f)
+        val lane = k.lane + (k.mistakeSide - k.lane) * k.mistakeT
         val t = track.wrap(k.idx + 16)
         val gx = track.x[t] + track.nx[t] * lane
         val gy = track.y[t] + track.ny[t] * lane
@@ -574,6 +588,9 @@ class KartRace(
         const val SLIP_RATE = 5f
         /** Quanto della scivolata segue la camera in derapata (il resto si vede: il kart di traverso). */
         const val CAM_SLIP = 0.75f
+        /** Curva dei robot: si entra sopra [CURVE_IN] (bendAhead), si esce sotto [CURVE_OUT]. */
+        const val CURVE_IN = 0.25f
+        const val CURVE_OUT = 0.12f
         /** Spinta dei turbo delle frecce e dell'oggetto. */
         const val BOOST_MUL = 1.3f
 

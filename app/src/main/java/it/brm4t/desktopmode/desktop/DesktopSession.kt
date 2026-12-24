@@ -821,10 +821,16 @@ object DesktopSession {
         get() = prefs?.getInt(KEY_KART_LAPS, 3) ?: 3
         set(value) { prefs?.edit()?.putInt(KEY_KART_LAPS, value)?.apply() }
 
-    /** Sterzo sul telefono: false = zona da trascinare, true = due frecce. */
-    var kartArrows: Boolean
-        get() = prefs?.getBoolean(KEY_KART_ARROWS, false) ?: false
-        set(value) { prefs?.edit()?.putBoolean(KEY_KART_ARROWS, value)?.apply() }
+    /**
+     * Sterzo sul telefono: 0 touchpad (trascina), 1 due frecce, 2 joystick. Chi aveva scelto le frecce
+     * prima che ci fosse il joystick (vecchia preferenza sì/no) le ritrova.
+     */
+    var kartSteerMode: Int
+        get() = prefs?.getInt(KEY_KART_STEER_MODE, -1)?.takeIf { it >= 0 }
+            ?: if (prefs?.getBoolean(KEY_KART_ARROWS, false) == true) 1 else 0
+        set(value) { prefs?.edit()?.putInt(KEY_KART_STEER_MODE, value)?.apply() }
+
+    private const val KEY_KART_STEER_MODE = "kart_steer_mode"
 
     /** Sensibilità dello sterzo sul telefono (0,5 – 2). */
     var kartSteerSens: Float
