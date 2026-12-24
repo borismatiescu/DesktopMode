@@ -71,6 +71,25 @@ class MiniAppIconTest {
     }
 
     @Test
+    fun ogniEsempioHaIconaDescrizioneEPermessi() {
+        // Gli esempi finiscono nell'app "Mini-app": tutti devono avere icona, descrizione e permesso party.
+        val files = java.io.File("../miniapp-esempi").listFiles { f -> f.extension == "html" }!!.sortedBy { it.name }
+        assertTrue(files.map { it.name }.containsAll(listOf("disegna.html", "quiz.html", "scia.html")))
+        files.forEach { f ->
+            val html = f.readText()
+            assertTrue(f.name, MiniAppMeta.icon(html) != null)
+            assertTrue(f.name, MiniAppMeta.description(html) != null)
+            assertTrue(f.name, MiniAppMeta.PERM_PARTY in MiniAppMeta.declared(html))
+            assertTrue(f.name, PadPage.fromTemplate(html) != null)
+        }
+        // Quiz: l'icona è un'emoji sul colore del tema.
+        assertEquals(
+            PageIcon.Emoji("❓", 0xFF7C3AED.toInt()),
+            MiniAppMeta.icon(java.io.File("../miniapp-esempi/quiz.html").readText()),
+        )
+    }
+
+    @Test
     fun descrizione() {
         assertEquals("Gioco \"bello\" & veloce", MiniAppMeta.description("""<meta name="description" content="Gioco &quot;bello&quot; &amp; veloce">"""))
         assertEquals("l'altro", MiniAppMeta.description("""<meta content="l'altro" name='description'>"""))

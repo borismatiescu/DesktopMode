@@ -1,0 +1,494 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="fdc-permissions" content="party">
+<meta name="description" content="Disegna e indovina, da 2 a 8 giocatori: a turno un amico disegna col dito sul telefono una parola segreta, gli altri la indovinano.">
+<meta name="theme-color" content="#0e7490">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎨</text></svg>">
+<title>Disegna e indovina</title>
+<!--
+  Disegna e indovina: mini-app "party" di esempio per DesktopMode (Forced Desktop Caster).
+  A turno un amico riceve sul telefono una parola segreta e la disegna col dito: il disegno compare in
+  diretta sul monitor. Gli altri scelgono fra quattro parole (sul telefono, o con 1 2 3 4 chi ha il
+  telefono "padrone"): un tentativo a testa, prima indovini più punti fai; chi disegna prende punti per
+  ogni amico che indovina.
+  - Mostra come mandare dati "veloci" dal pad senza usare i comandi: i tratti partono a gruppi ogni
+    50 ms con fdc.pad.send() e arrivano in ordine come messaggi (gli input invece si fondono).
+  - Coordinate del disegno da 0 a 1500 × 0 a 1000 (3:2) su tutti e due gli schermi.
+-->
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0b1416; color: #e6f1f3;
+    font-family: "Segoe UI", system-ui, sans-serif; }
+  body { display: flex; flex-direction: column; padding: 2.4vh 2.4vw; gap: 2vh; }
+  .hidden { display: none !important; }
+  #lobby, #board { flex: 1; display: flex; flex-direction: column; gap: 2.4vh; max-width: calc(100% - 380px); }
+  h1 { margin: 0; font-size: 7vh; }
+  .lead { margin: 0; font-size: 2.6vh; color: #9cb3b8; }
+  #seats { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 1.6vh; }
+  .seat { background: rgba(255,255,255,.05); border-radius: 1.6vh; padding: 1.6vh 1.4vw; display: flex; align-items: center; gap: 1vw; font-size: 2.6vh; }
+  .seat i { width: 3vh; height: 3vh; border-radius: 50%; flex: none; }
+  .seat small { display: block; color: #7f979c; font-size: 1.8vh; }
+  .seat.off { opacity: .45; }
+  .go { margin-top: auto; background: rgba(255,255,255,.06); border-radius: 1.6vh; padding: 2.4vh; text-align: center; font-size: 2.8vh; }
+  .go small { display: block; color: #9cb3b8; font-size: 2vh; margin-top: .8vh; }
+  #game { flex: 1; display: flex; gap: 2vw; min-height: 0; }
+  #left { flex: 1; display: flex; flex-direction: column; gap: 1.6vh; min-width: 0; }
+  #bar { display: flex; align-items: center; gap: 1vw; font-size: 2.8vh; }
+  #bar .sp { flex: 1; }
+  #time { font-weight: 700; font-variant-numeric: tabular-nums; }
+  #paperBox { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 0; }
+  #paper { background: #fbfaf7; border-radius: 1.4vh; box-shadow: 0 1vh 4vh rgba(0,0,0,.45); }
+  #opts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1vw; }
+  .opt { border-radius: 1.4vh; padding: 1.6vh 1vw; font-size: 2.8vh; font-weight: 600; text-align: center; background: #16292d; }
+  .opt b { color: #7dd3fc; margin-right: .6vw; }
+  .opt.good { background: #15803d; }
+  .opt.dim { opacity: .35; }
+  #side { width: 300px; display: flex; flex-direction: column; gap: 1vh; }
+  .pl { display: flex; align-items: center; gap: .8vw; background: rgba(255,255,255,.05); border-radius: 1.2vh; padding: 1.1vh 1vw; font-size: 2.3vh; }
+  .pl i { width: 2.2vh; height: 2.2vh; border-radius: 50%; flex: none; }
+  .pl .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pl .st { font-size: 2.6vh; width: 3vh; text-align: center; }
+  .pl.drawer { outline: 2px solid #7dd3fc; }
+  #msg { font-size: 2.4vh; color: #9cb3b8; text-align: center; min-height: 3vh; }
+  #rows { display: flex; flex-direction: column; gap: 1.2vh; }
+  .row { display: flex; align-items: center; gap: 1.2vw; font-size: 3.2vh; background: rgba(255,255,255,.05); border-radius: 1.4vh; padding: 1.2vh 1.4vw; }
+  .row i { width: 2.6vh; height: 2.6vh; border-radius: 50%; }
+  .row .nm { flex: 1; }
+  .row b { width: 12vh; text-align: right; }
+</style>
+</head>
+<body>
+<div id="lobby">
+  <h1>🎨 Disegna e indovina</h1>
+  <p class="lead">A turno un amico disegna col dito sul telefono una parola segreta; gli altri la indovinano fra quattro.</p>
+  <div id="seats"></div>
+  <p class="lead" id="note"></p>
+  <div class="go">Spazio · A del controller · «Via!» sul telefono di un amico<small>Tu indovini con 1 2 3 4 (o con il controller: B, X, Y, A). Chi disegna è sempre un amico col telefono.</small></div>
+</div>
+
+<div id="game" class="hidden">
+  <div id="left">
+    <div id="bar"><span id="who"></span><span class="sp"></span><span id="time"></span></div>
+    <div id="paperBox"><canvas id="paper"></canvas></div>
+    <div id="opts"></div>
+    <div id="msg"></div>
+  </div>
+  <div id="side"></div>
+</div>
+
+<div id="board" class="hidden">
+  <h1 id="board-title">Classifica</h1>
+  <div id="rows"></div>
+  <div class="go">Spazio · A del controller · «Via!» sul telefono<small>per una nuova partita con altre parole</small></div>
+</div>
+
+<template id="fdc-pad">
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#0b1416">
+<title>Disegna e indovina</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0b1416; color: #e6f1f3;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif; user-select: none; -webkit-user-select: none;
+    touch-action: none; overscroll-behavior: none; }
+  body { display: flex; flex-direction: column; gap: 8px;
+    padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); }
+  button { font: inherit; color: inherit; border: 0; cursor: pointer; }
+  #top { height: 36px; display: flex; align-items: center; gap: 10px; font-size: 16px; flex: none; }
+  #dot { width: 16px; height: 16px; border-radius: 50%; background: #888; }
+  #top .sp { flex: 1; }
+  #word { font-size: 20px; font-weight: 800; color: #7dd3fc; }
+  #top .small { background: #16292d; border-radius: 10px; height: 100%; padding: 0 12px; }
+  #draw { flex: 1; display: flex; gap: 8px; min-height: 0; }
+  #tools { display: flex; flex-direction: column; gap: 6px; width: 46px; flex: none; }
+  .tool { height: 38px; border-radius: 10px; border: 3px solid transparent; }
+  .tool.on { border-color: #fff; }
+  #clear { background: #16292d; font-size: 18px; }
+  #box { flex: 1; display: flex; align-items: center; justify-content: center; min-width: 0; min-height: 0; }
+  #pc { background: #fbfaf7; border-radius: 10px; touch-action: none; }
+  #guess { flex: 1; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 10px; min-height: 0; }
+  .g { border-radius: 18px; background: #16292d; font-size: 26px; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 10px; }
+  .g b { color: #7dd3fc; }
+  #wait { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; }
+  #big { font-size: 30px; font-weight: 700; }
+  #sub { color: #9cb3b8; font-size: 17px; }
+  #go { min-width: 220px; height: 64px; border-radius: 16px; background: var(--c, #0e7490); color: #0b1416; font-size: 22px; font-weight: 800; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div id="top"><span id="dot"></span><b id="name">…</b><span class="sp"></span><span id="word"></span><span class="sp"></span><span id="score"></span><button class="small" id="fs">⛶</button></div>
+<div id="draw" class="hidden">
+  <div id="tools"></div>
+  <div id="box"><canvas id="pc"></canvas></div>
+</div>
+<div id="guess" class="hidden"></div>
+<div id="wait"><div id="big">Collegamento…</div><div id="sub"></div><button id="go" class="hidden">Via!</button></div>
+<script>
+'use strict';
+const PW = 1500, PH = 1000;   // foglio logico 3:2, uguale al monitor
+const INKS = ['#1f2328', '#e5484d', '#3e7bfa', '#2fb36a', '#e8a300', '#8b5cf6'], ERASER = 6;
+const $ = id => document.getElementById(id);
+const pad = fdc.pad;
+let st = { phase: 'lobby', score: 0 };
+let ink = 0, strokes = [], cur = null, buf = null;
+const pc = $('pc'), g = pc.getContext('2d');
+
+// Attrezzi: colori, gomma, cancella tutto.
+INKS.concat(['#fbfaf7']).forEach((c, i) => {
+  const b = document.createElement('button');
+  b.className = 'tool'; b.style.background = c;
+  if (i === ERASER) b.textContent = '⌫';
+  b.onclick = () => { ink = i; [...$('tools').children].forEach((x, j) => x.classList.toggle('on', j === i)); };
+  $('tools').appendChild(b);
+});
+const clr = document.createElement('button');
+clr.className = 'tool'; clr.id = 'clear'; clr.textContent = '🗑';
+clr.onclick = () => { strokes = []; repaint(); pad.send({ k: 'clear' }); };
+$('tools').appendChild(clr);
+$('tools').children[0].classList.add('on');
+
+function widthOf(c) { return c === ERASER ? 46 : 9; }
+function colorOf(c) { return c === ERASER ? '#fbfaf7' : INKS[c]; }
+
+function fit() {
+  const r = $('box').getBoundingClientRect();
+  const s = Math.min(r.width / PW, r.height / PH);
+  const dpr = devicePixelRatio || 1;
+  pc.style.width = PW * s + 'px'; pc.style.height = PH * s + 'px';
+  pc.width = Math.round(PW * s * dpr); pc.height = Math.round(PH * s * dpr);
+  repaint();
+}
+function line(p, c) {
+  const k = pc.width / PW;
+  g.strokeStyle = colorOf(c); g.lineWidth = widthOf(c) * k; g.lineCap = g.lineJoin = 'round';
+  g.beginPath(); g.moveTo(p[0] * k, p[1] * k);
+  for (let i = 2; i < p.length; i += 2) g.lineTo(p[i] * k, p[i + 1] * k);
+  if (p.length === 2) g.lineTo(p[0] * k + .1, p[1] * k);
+  g.stroke();
+}
+function repaint() { g.clearRect(0, 0, pc.width, pc.height); strokes.forEach(s => line(s.p, s.c)); }
+addEventListener('resize', fit);
+
+function pos(e) {
+  const r = pc.getBoundingClientRect();
+  return [Math.round((e.clientX - r.left) / r.width * PW), Math.round((e.clientY - r.top) / r.height * PH)];
+}
+// I punti partono a gruppi ogni 50 ms: ogni gruppo ripete l'ultimo punto del precedente, così il
+// monitor disegna ogni gruppo come una linea a sé senza buchi.
+pc.addEventListener('pointerdown', e => {
+  if (st.phase !== 'draw' || !st.drawer) return;
+  e.preventDefault(); try { pc.setPointerCapture(e.pointerId); } catch (_) {}
+  const p = pos(e);
+  cur = { c: ink, p: p.slice() }; strokes.push(cur);
+  buf = { k: 's', c: ink, n: 1, p: p.slice() };
+  line(cur.p, ink);
+});
+pc.addEventListener('pointermove', e => {
+  if (!cur) return;
+  const p = pos(e), l = cur.p.length;
+  if (Math.hypot(p[0] - cur.p[l - 2], p[1] - cur.p[l - 1]) < 6) return;
+  line([cur.p[l - 2], cur.p[l - 1], p[0], p[1]], cur.c);
+  cur.p.push(p[0], p[1]); buf.p.push(p[0], p[1]);
+});
+const up = () => { flush(); cur = null; buf = null; };
+pc.addEventListener('pointerup', up);
+pc.addEventListener('pointercancel', up);
+function flush() {
+  if (!buf || (buf.p.length <= 2 && !buf.n)) return;
+  pad.send(buf);
+  const l = buf.p.length;
+  buf = { k: 's', c: buf.c, n: 0, p: [buf.p[l - 2], buf.p[l - 1]] };
+}
+setInterval(flush, 50);
+
+// Indovinare: quattro parole.
+for (let i = 0; i < 4; i++) {
+  const b = document.createElement('button');
+  b.className = 'g';
+  b.onclick = () => { if (st.phase === 'draw' && !st.drawer && st.mine == null) { st.mine = i; pad.send({ k: 'g', i }); render(); } };
+  $('guess').appendChild(b);
+}
+
+pad.on('message', d => {
+  if (!d || typeof d !== 'object') return;
+  if (d.phase === 'draw' && (st.phase !== 'draw' || d.turn !== st.turn)) { st.mine = null; strokes = []; }
+  st = Object.assign(st, d);
+  if (d.phase === 'reveal' && navigator.vibrate) navigator.vibrate(st.ok ? [30, 40, 30] : 60);
+  render();
+});
+pad.on('state', () => render());
+
+function render() {
+  const seated = pad.state === 'seated';
+  document.documentElement.style.setProperty('--c', seated ? pad.color : '#888');
+  $('dot').style.background = seated ? pad.color : '#888';
+  $('name').textContent = seated ? pad.name : 'Disegna';
+  $('score').textContent = seated ? st.score + ' punti' : '';
+  const drawing = seated && st.phase === 'draw' && st.drawer;
+  const guessing = seated && st.phase === 'draw' && !st.drawer && st.mine == null && !st.late && st.opts;
+  $('word').textContent = drawing ? 'Disegna: ' + st.word : '';
+  $('draw').classList.toggle('hidden', !drawing);
+  $('guess').classList.toggle('hidden', !guessing);
+  $('wait').classList.toggle('hidden', drawing || guessing);
+  $('go').classList.toggle('hidden', !(seated && (st.phase === 'lobby' || st.phase === 'end')));
+  if (guessing) [...$('guess').children].forEach((b, i) => b.innerHTML = '<b>' + (i + 1) + '</b>' + st.opts[i]);
+  if (drawing) requestAnimationFrame(fit);
+  let big = pad.stateText(), sub = '';
+  if (seated) {
+    if (st.phase === 'lobby') { big = 'Sei dentro'; sub = 'Si parte quando qualcuno preme Via!'; }
+    else if (st.phase === 'draw' && st.late) { big = 'Turno in corso'; sub = 'Giochi dal prossimo'; }
+    else if (st.phase === 'draw' && st.mine != null) { big = 'Hai scelto: ' + st.opts[st.mine]; sub = 'Aspetta la fine del turno…'; }
+    else if (st.phase === 'reveal') { big = 'Era: ' + st.answer; sub = st.drawer ? '+' + st.gain + ' per il tuo disegno' : st.ok ? 'Giusto! +' + st.gain : st.mine == null ? 'Non hai risposto' : 'Sbagliato'; }
+    else if (st.phase === 'end') { big = st.place ? st.place + '° posto' : 'Fine'; sub = st.score + ' punti · Via! per rigiocare'; }
+  }
+  $('big').textContent = big; $('sub').textContent = sub;
+}
+
+$('go').onclick = () => pad.send('via');
+$('fs').onclick = async () => {
+  try {
+    if (!document.fullscreenElement) await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+    if (screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape');
+  } catch (_) {}
+};
+addEventListener('keydown', e => {
+  const n = '1234'.indexOf(e.key);
+  if (n >= 0 && !$('guess').classList.contains('hidden')) $('guess').children[n].click();
+  else if ((e.key === ' ' || e.key === 'Enter') && !$('go').classList.contains('hidden')) pad.send('via');
+});
+document.addEventListener('contextmenu', e => e.preventDefault());
+render();
+</script>
+</body>
+</html>
+</template>
+
+<script>
+'use strict';
+const PAROLE = ['casa', 'gatto', 'cane', 'sole', 'luna', 'albero', 'fiore', 'macchina', 'bicicletta', 'pesce',
+  'uccello', 'montagna', 'barca', 'aereo', 'treno', 'ombrello', 'occhiali', 'cappello', 'scarpa', 'chiave',
+  'telefono', 'pizza', 'gelato', 'mela', 'banana', 'chitarra', 'pallone', 'libro', 'orologio', 'lampadina',
+  'candela', 'nuvola', 'pioggia', 'arcobaleno', 'stella', 'cuore', 'castello', 'ponte', 'razzo', 'robot',
+  'serpente', 'farfalla', 'ragno', 'tartaruga', 'elefante', 'giraffa', 'coniglio', 'pinguino', 'balena', 'fungo',
+  'cactus', 'forbici', 'matita', 'tazza', 'bottiglia', 'sedia', 'letto', 'finestra', 'scala', 'faro',
+  'tenda', 'pupazzo di neve', 'vulcano', 'isola', 'ancora', 'corona', 'spada', 'drago', 'fantasma', 'regalo',
+  'torta', 'aquilone', 'chiocciola', 'ape', 'mucca', 'cavallo', 'pirata', 'nave', 'semaforo', 'piramide'];
+const PW = 1500, PH = 1000, TIME = 70, REVEAL = 5, TURNS_EACH = 2;
+const INKS = ['#1f2328', '#e5484d', '#3e7bfa', '#2fb36a', '#e8a300', '#8b5cf6'], ERASER = 6;
+const PAD_BTN = [1, 2, 3, 0];   // controller: B, X, Y, A = 1 2 3 4
+
+let players = [{ seat: 0, name: 'Tu', col: '#22d3ee', score: 0 }];
+const bySeat = s => players.find(p => p.seat === s);
+const party = window.fdc && fdc.party;
+let partyError = '';
+
+let phase = 'lobby', order = [], turn = 0, drawer = null, word = '', opts = [], good = 0;
+let strokes = [], tStart = 0, timer = 0, used = new Set(), firstOk = false;
+
+function statusOf(p) {
+  const base = { phase, turn, score: p.score, gain: p.gain || 0, place: p.place || 0, late: !!p.late };
+  if (phase === 'draw' || phase === 'reveal') {
+    base.drawer = p === drawer;
+    if (p === drawer) base.word = word; else base.opts = opts;
+    if (phase === 'reveal') { base.answer = word; base.ok = !!p.ok; }
+  }
+  return base;
+}
+function sendTo(p) { if (party && p.seat > 0) party.send(p.seat, statusOf(p)).catch(() => {}); }
+function sendAll() { players.forEach(sendTo); }
+
+if (party) {
+  party.on('join', e => {
+    if (bySeat(e.seat)) return;
+    const p = { seat: e.seat, name: e.name, col: e.color, score: 0, late: phase === 'draw' };
+    players.push(p); sendTo(p); render();
+  });
+  party.on('player', e => { const p = bySeat(e.seat); if (p) { p.name = e.name; p.off = !e.connected; render(); } });
+  party.on('leave', e => {
+    const p = bySeat(e.seat);
+    players = players.filter(q => q.seat !== e.seat);
+    order = order.filter(q => q !== p);
+    if (p && p === drawer && phase === 'draw') reveal(); else maybeAllGuessed();
+    render();
+  });
+  party.on('message', e => {
+    const d = e.data, p = bySeat(e.seat);
+    if (d === 'via') return next();
+    if (!d || typeof d !== 'object' || !p) return;
+    if (d.k === 's' && p === drawer && phase === 'draw') stroke(d);
+    else if (d.k === 'clear' && p === drawer && phase === 'draw') { strokes = []; repaint(); }
+    else if (d.k === 'g') guess(p, d.i);
+  });
+  party.start({ seats: 7, name: 'Disegna e indovina' }).then(r => {
+    const me = (r.players || []).find(p => p.seat === 0);
+    if (me) players[0].col = me.color;
+    (r.players || []).filter(p => p.seat > 0 && !bySeat(p.seat)).forEach(p =>
+      players.push({ seat: p.seat, name: p.name, col: p.color, score: 0 }));
+    render();
+  }).catch(e => { partyError = e.message || String(e); render(); });
+}
+
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; }
+
+/** Spazio, A/Start o «Via!»: parte o ricomincia (serve almeno un amico che disegni). */
+function next() {
+  if (phase !== 'lobby' && phase !== 'end') return;
+  const friends = players.filter(p => p.seat > 0 && !p.off);
+  if (!friends.length) { render(); return; }
+  players.forEach(p => { p.score = 0; p.late = false; });
+  order = [];
+  for (let r = 0; r < TURNS_EACH; r++) order.push(...shuffle(friends.slice()));
+  turn = 0; used.clear();
+  if (party) party.panel('hidden').catch(() => {});
+  startTurn();
+}
+
+function startTurn() {
+  clearTimeout(timer);
+  order = order.filter(p => players.includes(p));
+  if (turn >= order.length) return end();
+  drawer = order[turn];
+  const free = PAROLE.filter(w => !used.has(w));
+  word = free[Math.random() * free.length | 0]; used.add(word);
+  opts = shuffle([word, ...shuffle(PAROLE.filter(w => w !== word)).slice(0, 3)]);
+  good = opts.indexOf(word);
+  players.forEach(p => { p.guess = null; p.ok = false; p.gain = 0; p.late = false; });
+  strokes = []; repaint(); firstOk = false;
+  phase = 'draw'; tStart = performance.now();
+  timer = setTimeout(reveal, TIME * 1000);
+  sendAll(); render();
+}
+
+function stroke(d) {
+  if (!Array.isArray(d.p) || d.p.length < 2 || d.p.length > 2000) return;
+  const c = d.c === ERASER ? ERASER : Math.max(0, Math.min(INKS.length - 1, d.c | 0));
+  const s = { c, p: d.p.map(v => Math.max(0, Math.min(PW, +v || 0))) };
+  strokes.push(s); line(s);
+}
+
+function guess(p, i) {
+  if (phase !== 'draw' || p === drawer || p.guess != null || p.late || !(i >= 0 && i < 4)) return;
+  p.guess = i;
+  if (i === good) {
+    const left = Math.max(0, 1 - (performance.now() - tStart) / 1000 / TIME);
+    p.ok = true; p.gain = 100 + Math.round(100 * left) + (firstOk ? 0 : 50); firstOk = true;
+    drawer.gain = (drawer.gain || 0) + 60;
+  }
+  render(); maybeAllGuessed();
+}
+function maybeAllGuessed() {
+  if (phase !== 'draw') return;
+  const guessers = players.filter(p => p !== drawer && !p.late && !p.off);
+  if (guessers.length && guessers.every(p => p.guess != null)) { clearTimeout(timer); setTimeout(reveal, 800); }
+}
+
+function reveal() {
+  if (phase !== 'draw') return;
+  clearTimeout(timer);
+  players.forEach(p => { p.score += p.gain || 0; });
+  places();
+  phase = 'reveal';
+  timer = setTimeout(() => { turn++; startTurn(); }, REVEAL * 1000);
+  sendAll(); render();
+}
+function places() {
+  const s = [...players].sort((a, b) => b.score - a.score);
+  s.forEach((p, i) => p.place = i > 0 && s[i - 1].score === p.score ? s[i - 1].place : i + 1);
+}
+function end() {
+  clearTimeout(timer); places(); phase = 'end'; drawer = null;
+  if (party) party.panel('mini').catch(() => {});
+  sendAll(); render();
+}
+
+// ------------------------------------------------------------------ Chi ha il telefono indovina con 1 2 3 4
+addEventListener('keydown', e => {
+  if (e.repeat) return;
+  const n = '1234'.indexOf(e.key);
+  if (n >= 0) guess(players[0], n);
+  else if (e.key === ' ' || e.key === 'Enter') next();
+  else return;
+  e.preventDefault();
+});
+let padWas = [];
+function loop() {
+  const now = [];
+  for (const gp of (navigator.getGamepads ? navigator.getGamepads() : [])) {
+    if (!gp) continue;
+    PAD_BTN.forEach((b, i) => { if (gp.buttons[b] && gp.buttons[b].pressed) now[i] = true; });
+    if (gp.buttons[9] && gp.buttons[9].pressed) now[4] = true;
+  }
+  for (let i = 0; i < 5; i++) if (now[i] && !padWas[i]) {
+    if (i === 4 || (i === 3 && phase !== 'draw')) next(); else guess(players[0], i);
+  }
+  padWas = now;
+  if (phase === 'draw') $('time').textContent = Math.max(0, Math.ceil(TIME - (performance.now() - tStart) / 1000)) + ' s';
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+// ------------------------------------------------------------------ Disegno
+const $ = id => document.getElementById(id);
+const paper = $('paper'), pg = paper.getContext('2d');
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+function fit() {
+  const r = $('paperBox').getBoundingClientRect();
+  if (!r.width || !r.height) return;
+  const s = Math.min(r.width / PW, r.height / PH), dpr = devicePixelRatio || 1;
+  paper.style.width = PW * s + 'px'; paper.style.height = PH * s + 'px';
+  paper.width = Math.round(PW * s * dpr); paper.height = Math.round(PH * s * dpr);
+  repaint();
+}
+addEventListener('resize', fit);
+function line(s) {
+  const k = paper.width / PW, p = s.p;
+  pg.strokeStyle = s.c === ERASER ? '#fbfaf7' : INKS[s.c]; pg.lineWidth = (s.c === ERASER ? 46 : 9) * k;
+  pg.lineCap = pg.lineJoin = 'round';
+  pg.beginPath(); pg.moveTo(p[0] * k, p[1] * k);
+  for (let i = 2; i < p.length; i += 2) pg.lineTo(p[i] * k, p[i + 1] * k);
+  if (p.length === 2) pg.lineTo(p[0] * k + .1, p[1] * k);
+  pg.stroke();
+}
+function repaint() { pg.clearRect(0, 0, paper.width, paper.height); strokes.forEach(line); }
+
+function render() {
+  const wasHidden = $('game').classList.contains('hidden');
+  $('lobby').classList.toggle('hidden', phase !== 'lobby');
+  $('game').classList.toggle('hidden', phase !== 'draw' && phase !== 'reveal');
+  $('board').classList.toggle('hidden', phase !== 'end');
+  if (phase === 'lobby') {
+    $('seats').innerHTML = players.map(p =>
+      `<div class="seat${p.off ? ' off' : ''}"><i style="background:${p.col}"></i><div>${esc(p.name)}<small>${p.seat === 0 ? 'indovina con la tastiera' : p.off ? 'scollegato' : 'dal telefono'}</small></div></div>`).join('');
+    $('note').textContent = partyError ? 'Amici non disponibili: ' + partyError
+      : !party ? 'Si gioca con gli amici: installala come mini-app col permesso «Festa».'
+      : !players.some(p => p.seat > 0) ? 'Serve almeno un amico col telefono per disegnare: inquadrate il QR qui a destra.' : '';
+  } else if (phase === 'draw' || phase === 'reveal') {
+    if (wasHidden) requestAnimationFrame(fit);
+    $('who').innerHTML = `<b style="color:${drawer.col}">${esc(drawer.name)}</b> disegna · turno ${turn + 1} di ${order.length}`;
+    if (phase === 'reveal') $('time').textContent = '';
+    $('opts').innerHTML = opts.map((o, i) =>
+      `<div class="opt${phase === 'reveal' ? (i === good ? ' good' : ' dim') : ''}"><b>${i + 1}</b>${esc(o)}</div>`).join('');
+    $('msg').textContent = phase === 'reveal' ? 'Era «' + word + '»' : 'Scegliete dal telefono · tu con 1 2 3 4';
+    $('side').innerHTML = [...players].sort((a, b) => b.score - a.score).map(p => {
+      const s = p === drawer ? '✏️' : p.guess == null ? '' : phase === 'reveal' ? (p.ok ? '✅' : '❌') : '✔';
+      return `<div class="pl${p === drawer ? ' drawer' : ''}"><i style="background:${p.col}"></i><span class="nm">${esc(p.name)}</span><span>${p.score}</span><span class="st">${s}</span></div>`;
+    }).join('');
+  } else {
+    const s = [...players].sort((a, b) => b.score - a.score);
+    $('board-title').textContent = s[0] ? '🏆 ' + s[0].name + ' vince!' : 'Classifica';
+    $('rows').innerHTML = s.map(p => `<div class="row"><span>${p.place}°</span><i style="background:${p.col}"></i><span class="nm">${esc(p.name)}</span><b>${p.score}</b></div>`).join('');
+  }
+}
+render();
+</script>
+</body>
+</html>

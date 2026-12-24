@@ -1,0 +1,436 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="fdc-permissions" content="party">
+<meta name="description" content="Quiz da 1 a 8 giocatori: domande sul monitor, ognuno risponde in segreto dal suo telefono. Più sei veloce, più punti.">
+<meta name="theme-color" content="#7c3aed">
+<!-- Icona: un'emoji dentro un SVG, disegnata sul colore di theme-color. -->
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>❓</text></svg>">
+<title>Quiz lampo</title>
+<!--
+  Quiz lampo: mini-app "party" di esempio per DesktopMode (Forced Desktop Caster).
+  Sul monitor la domanda e quattro risposte colorate; ognuno risponde dal suo telefono senza che gli
+  altri vedano (è il bello dei pad privati). Risposta giusta = 500 punti + fino a 500 per la velocità.
+  - Chi ha il telefono risponde con la tastiera (1 2 3 4) o col controller (B rosso, X blu, Y giallo,
+    A verde: gli stessi colori dei pulsanti Xbox). Spazio o Start = via / avanti.
+  - Fino a 7 amici entrano dal QR del riquadro "Amici" e rispondono col pad qui sotto.
+  - Le domande sono nell'elenco DOMANDE: [domanda, giusta, sbagliata, sbagliata, sbagliata].
+-->
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0f0d18; color: #ece9f5;
+    font-family: "Segoe UI", system-ui, sans-serif; }
+  body { display: flex; flex-direction: column; padding: 3vh 3vw; gap: 2.4vh; }
+  .hidden { display: none !important; }
+  #bar { display: flex; align-items: center; gap: 1.2vw; font-size: 2.4vh; color: #a9a3bd; min-height: 4vh; }
+  #bar b { color: #ece9f5; font-size: 3vh; }
+  #bar .sp { flex: 1; }
+  #timer { height: 1.2vh; border-radius: 1vh; background: #2a2540; overflow: hidden; }
+  #timer div { height: 100%; width: 100%; background: linear-gradient(90deg, #a78bfa, #7c3aed); transform-origin: left; }
+  #question { font-size: 5.4vh; font-weight: 700; line-height: 1.2; text-align: center; min-height: 14vh;
+    display: flex; align-items: center; justify-content: center; padding: 0 4vw; }
+  #answers { flex: 1; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 2vh; min-height: 0; }
+  .ans { border-radius: 2.4vh; display: flex; align-items: center; gap: 2vw; padding: 0 3vw; font-size: 4vh; font-weight: 600;
+    color: #fff; transition: opacity .3s, transform .3s; position: relative; }
+  .ans .shape { font-size: 5vh; opacity: .9; }
+  .ans .who { position: absolute; right: 2vw; bottom: 1.2vh; font-size: 2.2vh; font-weight: 400; opacity: .9; }
+  .ans.dim { opacity: .25; }
+  .ans.good { transform: scale(1.02); box-shadow: 0 0 0 .6vh #fff; }
+  #status { text-align: center; font-size: 2.6vh; color: #a9a3bd; min-height: 3.4vh; }
+  /* Sala d'attesa e classifica: il riquadro "Amici" del sistema sta in alto a destra (circa 360 px). */
+  #lobby, #board { flex: 1; display: flex; flex-direction: column; gap: 2.4vh; max-width: calc(100% - 380px); min-height: 0; }
+  h1 { margin: 0; font-size: 7vh; }
+  .lead { margin: 0; font-size: 2.6vh; color: #a9a3bd; }
+  #seats { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 1.6vh; }
+  .seat { background: rgba(255,255,255,.05); border-radius: 1.6vh; padding: 1.6vh 1.4vw; display: flex; align-items: center; gap: 1vw; font-size: 2.6vh; }
+  .seat i { width: 3vh; height: 3vh; border-radius: 50%; flex: none; }
+  .seat small { display: block; color: #8b85a0; font-size: 1.8vh; }
+  .seat.off { opacity: .45; }
+  .go { margin-top: auto; background: rgba(255,255,255,.06); border-radius: 1.6vh; padding: 2.4vh; text-align: center; font-size: 2.8vh; }
+  .go small { display: block; color: #a9a3bd; font-size: 2vh; margin-top: .8vh; }
+  #rows { display: flex; flex-direction: column; gap: 1.2vh; }
+  .row { display: flex; align-items: center; gap: 1.2vw; font-size: 3.2vh; background: rgba(255,255,255,.05); border-radius: 1.4vh; padding: 1.2vh 1.4vw; }
+  .row .pos { width: 4vh; color: #8b85a0; }
+  .row i { width: 2.6vh; height: 2.6vh; border-radius: 50%; }
+  .row .nm { flex: 1; }
+  .row .gain { color: #4ade80; font-size: 2.4vh; width: 10vh; text-align: right; }
+  .row .pts { font-weight: 700; width: 12vh; text-align: right; }
+</style>
+</head>
+<body>
+<div id="lobby">
+  <h1>❓ Quiz lampo</h1>
+  <p class="lead">10 domande. Ognuno risponde dal suo telefono, senza farsi vedere: giusto e veloce = più punti.</p>
+  <div id="seats"></div>
+  <p class="lead" id="note"></p>
+  <div class="go">Spazio · A del controller · «Via!» sul telefono di un amico<small>Tu rispondi con 1 2 3 4 (o con il controller: B rosso, X blu, Y giallo, A verde)</small></div>
+</div>
+
+<div id="game" class="hidden" style="flex:1;display:flex;flex-direction:column;gap:2.4vh;min-height:0">
+  <div id="bar"><b id="qn"></b><span class="sp"></span><span id="answered"></span></div>
+  <div id="timer"><div id="bar-fill"></div></div>
+  <div id="question"></div>
+  <div id="answers"></div>
+  <div id="status"></div>
+</div>
+
+<div id="board" class="hidden">
+  <h1 id="board-title">Classifica</h1>
+  <div id="rows"></div>
+  <div class="go" id="board-go"></div>
+</div>
+
+<template id="fdc-pad">
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#0f0d18">
+<title>Quiz lampo</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0f0d18; color: #ece9f5;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif; user-select: none; -webkit-user-select: none;
+    touch-action: manipulation; overscroll-behavior: none; }
+  body { display: flex; flex-direction: column; gap: 10px;
+    padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
+  button { font: inherit; color: inherit; border: 0; cursor: pointer; }
+  #top { height: 40px; display: flex; align-items: center; gap: 10px; font-size: 16px; }
+  #dot { width: 16px; height: 16px; border-radius: 50%; background: #888; }
+  #top .sp { flex: 1; }
+  #top .small { background: #1f1b2e; border-radius: 10px; height: 100%; padding: 0 14px; }
+  #grid { flex: 1; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 12px; min-height: 0; }
+  .a { border-radius: 22px; font-size: 56px; color: #fff; display: flex; align-items: center; justify-content: center; }
+  .a:active { transform: scale(.97); }
+  .a.dim { opacity: .2; }
+  #wait { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; }
+  #big { font-size: 30px; font-weight: 700; }
+  #sub { color: #a9a3bd; font-size: 17px; }
+  #go { min-width: 220px; height: 64px; border-radius: 16px; background: var(--c, #7c3aed); color: #0f0d18; font-size: 22px; font-weight: 800; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div id="top"><span id="dot"></span><b id="name">…</b><span class="sp"></span><span id="score"></span><button class="small" id="fs">⛶</button></div>
+<div id="grid" class="hidden"></div>
+<div id="wait"><div id="big">Collegamento…</div><div id="sub"></div><button id="go" class="hidden">Via!</button></div>
+<script>
+'use strict';
+// Stessi colori e simboli del monitor: chi risponde guarda il monitor e tocca il colore.
+const COLS = ['#e5484d', '#3e7bfa', '#e8a300', '#2fb36a'], SHAPES = ['▲', '◆', '●', '■'];
+const $ = id => document.getElementById(id);
+const pad = fdc.pad;
+let st = { phase: 'lobby', score: 0 };
+
+COLS.forEach((c, i) => {
+  const b = document.createElement('button');
+  b.className = 'a'; b.style.background = c; b.textContent = SHAPES[i];
+  b.onclick = () => answer(i);
+  $('grid').appendChild(b);
+});
+
+function answer(i) {
+  if (st.phase !== 'q' || st.mine != null) return;
+  st.mine = i;
+  pad.send({ a: i });
+  if (navigator.vibrate) navigator.vibrate(15);
+  render();
+}
+
+pad.on('message', d => {
+  if (!d || typeof d !== 'object') return;
+  if (d.phase === 'q' && st.phase !== 'q') st.mine = null;   // domanda nuova
+  st = Object.assign(st, d);
+  if (d.phase === 'reveal' && navigator.vibrate) navigator.vibrate(d.ok ? [30, 40, 30] : 120);
+  render();
+});
+pad.on('state', () => render());
+
+function render() {
+  const seated = pad.state === 'seated';
+  document.documentElement.style.setProperty('--c', seated ? pad.color : '#888');
+  $('dot').style.background = seated ? pad.color : '#888';
+  $('name').textContent = seated ? pad.name : 'Quiz lampo';
+  $('score').textContent = seated ? st.score + ' punti' : '';
+  const asking = seated && st.phase === 'q' && st.mine == null && !st.late;
+  $('grid').classList.toggle('hidden', !asking);
+  $('wait').classList.toggle('hidden', asking);
+  $('go').classList.toggle('hidden', !(seated && (st.phase === 'lobby' || st.phase === 'end')));
+  let big = pad.stateText(), sub = '';
+  if (seated) {
+    if (st.phase === 'lobby') { big = 'Sei dentro'; sub = 'Si parte quando qualcuno preme Via!'; }
+    else if (st.phase === 'q' && st.late) { big = 'Domanda in corso'; sub = 'Rispondi dalla prossima'; }
+    else if (st.phase === 'q') { big = 'Risposta inviata ' + SHAPES[st.mine]; sub = 'Aspetta gli altri…'; }
+    else if (st.phase === 'reveal') { big = st.ok ? 'Giusto! +' + st.gain : st.mine == null ? 'Tempo scaduto' : 'Sbagliato'; sub = st.place ? st.place + '° posto' : ''; }
+    else if (st.phase === 'end') { big = st.place ? st.place + '° posto' : 'Fine'; sub = st.score + ' punti · Via! per rigiocare'; }
+  }
+  $('big').textContent = big;
+  $('sub').textContent = sub;
+}
+
+$('go').onclick = () => pad.send('via');
+$('fs').onclick = async () => {
+  try { if (!document.fullscreenElement) await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); } catch (_) {}
+};
+// Tastiera (amico al PC): 1 2 3 4 per rispondere, Spazio o Invio = Via!
+addEventListener('keydown', e => {
+  if (e.repeat) return;
+  const n = '1234'.indexOf(e.key);
+  if (n >= 0) answer(n);
+  else if ((e.key === ' ' || e.key === 'Enter') && !$('go').classList.contains('hidden')) pad.send('via');
+});
+document.addEventListener('contextmenu', e => e.preventDefault());
+render();
+</script>
+</body>
+</html>
+</template>
+
+<script>
+'use strict';
+// ------------------------------------------------------------------ Domande
+// [domanda, risposta giusta, tre sbagliate]: l'ordine si mescola ogni volta.
+const DOMANDE = [
+  ['Qual è la capitale dell\'Australia?', 'Canberra', 'Sydney', 'Melbourne', 'Perth'],
+  ['Quanti sono i colori dell\'arcobaleno?', '7', '6', '5', '8'],
+  ['Qual è il fiume più lungo d\'Italia?', 'Po', 'Tevere', 'Adige', 'Arno'],
+  ['In che anno è caduto il Muro di Berlino?', '1989', '1991', '1985', '1979'],
+  ['Chi ha dipinto la Gioconda?', 'Leonardo da Vinci', 'Michelangelo', 'Raffaello', 'Caravaggio'],
+  ['Qual è il pianeta più vicino al Sole?', 'Mercurio', 'Venere', 'Marte', 'Terra'],
+  ['Qual è il simbolo chimico dell\'oro?', 'Au', 'Ag', 'Go', 'Or'],
+  ['Quante zampe ha un ragno?', '8', '6', '10', '12'],
+  ['Qual è la montagna più alta d\'Europa occidentale?', 'Monte Bianco', 'Monte Rosa', 'Cervino', 'Gran Paradiso'],
+  ['Chi ha scritto la Divina Commedia?', 'Dante Alighieri', 'Francesco Petrarca', 'Giovanni Boccaccio', 'Alessandro Manzoni'],
+  ['Qual è l\'oceano più grande?', 'Pacifico', 'Atlantico', 'Indiano', 'Artico'],
+  ['Quanti giocatori ha una squadra di calcio in campo?', '11', '10', '9', '12'],
+  ['In che città si trova la Torre Eiffel?', 'Parigi', 'Lione', 'Marsiglia', 'Bruxelles'],
+  ['Qual è il gas più abbondante nell\'aria?', 'Azoto', 'Ossigeno', 'Anidride carbonica', 'Argon'],
+  ['Chi ha scritto I promessi sposi?', 'Alessandro Manzoni', 'Giovanni Verga', 'Ugo Foscolo', 'Italo Calvino'],
+  ['Quanti lati ha un esagono?', '6', '5', '7', '8'],
+  ['Qual è la regione italiana più grande?', 'Sicilia', 'Piemonte', 'Sardegna', 'Lombardia'],
+  ['Qual è il mammifero più grande?', 'Balenottera azzurra', 'Elefante africano', 'Capodoglio', 'Squalo balena'],
+  ['In che anno l\'uomo è sbarcato sulla Luna?', '1969', '1959', '1972', '1965'],
+  ['Qual è la lingua più parlata come lingua madre?', 'Cinese mandarino', 'Inglese', 'Spagnolo', 'Hindi'],
+  ['Quante ore ci sono in una settimana?', '168', '144', '186', '160'],
+  ['Qual è la capitale del Canada?', 'Ottawa', 'Toronto', 'Montréal', 'Vancouver'],
+  ['Chi ha composto Le quattro stagioni?', 'Antonio Vivaldi', 'Giuseppe Verdi', 'Gioachino Rossini', 'Giacomo Puccini'],
+  ['Qual è il punto di ebollizione dell\'acqua al livello del mare?', '100 °C', '90 °C', '110 °C', '120 °C'],
+  ['Quale vulcano ha distrutto Pompei?', 'Vesuvio', 'Etna', 'Stromboli', 'Vulcano'],
+  ['Qual è il paese più grande del mondo?', 'Russia', 'Canada', 'Cina', 'Stati Uniti'],
+  ['Quanti anni dura un mandato del Presidente della Repubblica italiana?', '7', '5', '6', '4'],
+  ['Qual è l\'organo che pompa il sangue?', 'Cuore', 'Fegato', 'Polmoni', 'Reni'],
+  ['Di che colore è il cavallo bianco di Napoleone?', 'Bianco', 'Nero', 'Grigio', 'Marrone'],
+  ['Qual è la valuta del Giappone?', 'Yen', 'Yuan', 'Won', 'Baht'],
+  ['Chi ha formulato la teoria della relatività?', 'Albert Einstein', 'Isaac Newton', 'Galileo Galilei', 'Niels Bohr'],
+  ['Quante corde ha una chitarra classica?', '6', '4', '5', '7'],
+  ['Qual è il lago più grande d\'Italia?', 'Lago di Garda', 'Lago Maggiore', 'Lago di Como', 'Lago Trasimeno'],
+  ['In che continente si trova l\'Egitto?', 'Africa', 'Asia', 'Europa', 'Oceania'],
+  ['Qual è la radice quadrata di 144?', '12', '14', '11', '16'],
+  ['Chi ha dipinto la Notte stellata?', 'Vincent van Gogh', 'Claude Monet', 'Pablo Picasso', 'Paul Cézanne'],
+  ['Quale pianeta è chiamato il pianeta rosso?', 'Marte', 'Giove', 'Saturno', 'Venere'],
+  ['Qual è la capitale della Spagna?', 'Madrid', 'Barcellona', 'Siviglia', 'Valencia'],
+  ['Quanti minuti dura un tempo di una partita di calcio?', '45', '40', '30', '50'],
+  ['Qual è l\'elemento chimico con simbolo O?', 'Ossigeno', 'Oro', 'Osmio', 'Ozono'],
+  ['In quale città si trova il Colosseo?', 'Roma', 'Verona', 'Napoli', 'Firenze'],
+  ['Qual è il deserto caldo più grande del mondo?', 'Sahara', 'Gobi', 'Kalahari', 'Atacama'],
+  ['Chi ha inventato il telefono (brevetto del 1876)?', 'Alexander Graham Bell', 'Thomas Edison', 'Guglielmo Marconi', 'Nikola Tesla'],
+  ['Quante sono le regioni italiane?', '20', '18', '21', '19'],
+  ['Qual è il metallo liquido a temperatura ambiente?', 'Mercurio', 'Piombo', 'Stagno', 'Zinco'],
+  ['Qual è la capitale del Portogallo?', 'Lisbona', 'Porto', 'Madrid', 'Coimbra'],
+  ['Quanti denti ha un adulto (con i denti del giudizio)?', '32', '28', '30', '36'],
+  ['Chi ha scolpito il David di Firenze?', 'Michelangelo', 'Donatello', 'Bernini', 'Canova'],
+  ['Qual è il più piccolo numero primo?', '2', '1', '3', '0'],
+  ['In che anno è iniziata la Seconda guerra mondiale?', '1939', '1940', '1938', '1941'],
+  ['Qual è lo strumento che misura la pressione atmosferica?', 'Barometro', 'Termometro', 'Igrometro', 'Anemometro'],
+  ['Qual è la stella più vicina alla Terra?', 'Il Sole', 'Proxima Centauri', 'Sirio', 'Betelgeuse'],
+  ['Quale animale è il simbolo del WWF?', 'Panda gigante', 'Tigre', 'Koala', 'Orso polare'],
+  ['Qual è la capitale della Grecia?', 'Atene', 'Salonicco', 'Sparta', 'Creta'],
+  ['Quanti secondi ci sono in un\'ora?', '3600', '360', '6000', '1440'],
+  ['Chi ha scritto Romeo e Giulietta?', 'William Shakespeare', 'Charles Dickens', 'Molière', 'Goethe'],
+  ['Qual è l\'isola più grande del Mediterraneo?', 'Sicilia', 'Sardegna', 'Cipro', 'Corsica'],
+  ['Di quale paese è originaria la pizza margherita?', 'Italia', 'Grecia', 'Francia', 'Spagna'],
+  ['Quante facce ha un cubo?', '6', '4', '8', '12'],
+  ['Qual è la velocità della luce nel vuoto, circa?', '300.000 km/s', '30.000 km/s', '3.000 km/s', '3 milioni di km/s'],
+];
+// (La domanda sul cavallo bianco è un classico scherzo: la risposta è nella domanda.)
+
+const COLS = ['#e5484d', '#3e7bfa', '#e8a300', '#2fb36a'], SHAPES = ['▲', '◆', '●', '■'];
+const TOTAL = 10, TIME = 15, REVEAL = 6;
+// Controller (Gamepad API, mappa "standard"): B rosso, X blu, Y giallo, A verde.
+const PAD_BTN = [1, 2, 3, 0];
+
+// ------------------------------------------------------------------ Giocatori
+// seat 0 = chi ha il telefono (tastiera/controller), 1..7 = amici dal browser.
+let players = [{ seat: 0, name: 'Tu', col: '#a78bfa', score: 0 }];
+const bySeat = s => players.find(p => p.seat === s);
+const party = window.fdc && fdc.party;
+let partyError = '';
+
+function statusOf(p) {
+  return { phase, n: qi + 1, total: TOTAL, score: p.score, ok: !!p.ok, gain: p.gain || 0, place: p.place || 0, late: !!p.late };
+}
+function sendTo(p) { if (party && p.seat > 0) party.send(p.seat, statusOf(p)).catch(() => {}); }
+function sendAll() { players.forEach(sendTo); }
+
+if (party) {
+  party.on('join', e => {
+    if (bySeat(e.seat)) return;
+    const p = { seat: e.seat, name: e.name, col: e.color, score: 0, late: phase === 'q' };
+    players.push(p); sendTo(p); render();
+  });
+  party.on('player', e => { const p = bySeat(e.seat); if (p) { p.name = e.name; p.off = !e.connected; render(); } });
+  party.on('leave', e => { players = players.filter(p => p.seat !== e.seat); render(); maybeAllAnswered(); });
+  party.on('message', e => {
+    if (e.data === 'via') return next();
+    if (e.data && typeof e.data.a === 'number') answer(bySeat(e.seat), e.data.a);
+  });
+  party.start({ seats: 7, name: 'Quiz lampo' }).then(r => {
+    const me = (r.players || []).find(p => p.seat === 0);
+    if (me) players[0].col = me.color;
+    (r.players || []).filter(p => p.seat > 0 && !bySeat(p.seat)).forEach(p =>
+      players.push({ seat: p.seat, name: p.name, col: p.color, score: 0 }));
+    render();
+  }).catch(e => { partyError = e.message || String(e); render(); });
+}
+
+// ------------------------------------------------------------------ Partita
+let phase = 'lobby', qi = -1, deck = [], q = null, qStart = 0, timer = 0;
+
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; }
+
+/** Spazio, A/Start o «Via!»: parte, salta la soluzione, ricomincia. */
+function next() {
+  if (phase === 'lobby' || phase === 'end') {
+    players.forEach(p => { p.score = 0; p.late = false; });
+    deck = shuffle(DOMANDE.slice()).slice(0, TOTAL);
+    qi = -1;
+    if (party) party.panel('hidden').catch(() => {});
+    ask();
+  } else if (phase === 'reveal') {
+    ask();
+  }
+}
+
+function ask() {
+  clearTimeout(timer);
+  qi++;
+  if (qi >= TOTAL) return end();
+  const [text, good, ...bad] = deck[qi];
+  const opts = shuffle([good, ...bad]);
+  q = { text, opts, good: opts.indexOf(good) };
+  players.forEach(p => { p.answer = null; p.at = 0; p.ok = false; p.gain = 0; p.late = false; });
+  phase = 'q'; qStart = performance.now();
+  timer = setTimeout(reveal, TIME * 1000);
+  sendAll(); render();
+}
+
+function answer(p, i) {
+  if (!p || phase !== 'q' || p.answer != null || p.late || !(i >= 0 && i < 4)) return;
+  p.answer = i; p.at = (performance.now() - qStart) / 1000;
+  render(); maybeAllAnswered();
+}
+function maybeAllAnswered() {
+  if (phase === 'q' && players.every(p => p.answer != null || p.late || p.off)) { clearTimeout(timer); setTimeout(reveal, 600); }
+}
+
+function reveal() {
+  if (phase !== 'q') return;
+  clearTimeout(timer);
+  players.forEach(p => {
+    p.ok = p.answer === q.good;
+    p.gain = p.ok ? 500 + Math.round(500 * Math.max(0, 1 - p.at / TIME)) : 0;
+    p.score += p.gain;
+  });
+  places();
+  phase = 'reveal';
+  timer = setTimeout(ask, REVEAL * 1000);
+  sendAll(); render();
+}
+
+function places() {
+  const sorted = [...players].sort((a, b) => b.score - a.score);
+  sorted.forEach((p, i) => p.place = i > 0 && sorted[i - 1].score === p.score ? sorted[i - 1].place : i + 1);
+}
+
+function end() {
+  clearTimeout(timer);
+  places();
+  phase = 'end';
+  if (party) party.panel('mini').catch(() => {});
+  sendAll(); render();
+}
+
+// ------------------------------------------------------------------ Comandi di chi ha il telefono
+addEventListener('keydown', e => {
+  if (e.repeat) return;
+  const n = '1234'.indexOf(e.key);
+  if (n >= 0) answer(players[0], n);
+  else if (e.key === ' ' || e.key === 'Enter') next();
+  else return;
+  e.preventDefault();
+});
+let padWas = [];
+function pollPad() {
+  const now = [];
+  for (const g of (navigator.getGamepads ? navigator.getGamepads() : [])) {
+    if (!g) continue;
+    PAD_BTN.forEach((b, i) => { if (g.buttons[b] && g.buttons[b].pressed) now[i] = true; });
+    if (g.buttons[9] && g.buttons[9].pressed) now[4] = true;
+  }
+  for (let i = 0; i < 5; i++) {
+    if (now[i] && !padWas[i]) {
+      if (i === 4 || (i === 3 && phase !== 'q')) next();   // Start, o A fuori dalle domande
+      else answer(players[0], i);
+    }
+  }
+  padWas = now;
+  if (phase === 'q') {
+    const left = Math.max(0, 1 - (performance.now() - qStart) / 1000 / TIME);
+    document.getElementById('bar-fill').style.transform = 'scaleX(' + left + ')';
+  }
+  requestAnimationFrame(pollPad);
+}
+requestAnimationFrame(pollPad);
+
+// ------------------------------------------------------------------ Disegno (DOM)
+const $ = id => document.getElementById(id);
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+function render() {
+  $('lobby').classList.toggle('hidden', phase !== 'lobby');
+  $('game').classList.toggle('hidden', phase !== 'q' && phase !== 'reveal');
+  $('board').classList.toggle('hidden', phase !== 'end');
+  if (phase === 'lobby') {
+    $('seats').innerHTML = players.map(p =>
+      `<div class="seat${p.off ? ' off' : ''}"><i style="background:${p.col}"></i><div>${esc(p.name)}<small>${p.seat === 0 ? 'tastiera o controller' : p.off ? 'scollegato' : 'dal telefono'}</small></div></div>`).join('');
+    $('note').textContent = partyError ? 'Amici non disponibili: ' + partyError
+      : !party ? 'Per giocare con gli amici installala come mini-app col permesso «Festa».'
+      : players.length < 2 ? 'Inquadrate il QR qui a destra: fino a 7 amici.' : '';
+  } else if (phase === 'q' || phase === 'reveal') {
+    $('qn').textContent = 'Domanda ' + (qi + 1) + ' di ' + TOTAL;
+    const n = players.filter(p => p.answer != null).length;
+    $('answered').textContent = phase === 'q' ? n + ' / ' + players.length + ' hanno risposto' : '';
+    $('question').textContent = q.text;
+    $('answers').innerHTML = q.opts.map((o, i) => {
+      const cls = phase === 'reveal' ? (i === q.good ? ' good' : ' dim') : '';
+      const who = phase === 'reveal' ? players.filter(p => p.answer === i).map(p => esc(p.name)).join(', ') : '';
+      return `<div class="ans${cls}" style="background:${COLS[i]}"><span class="shape">${SHAPES[i]}</span>${esc(o)}<span class="who">${who}</span></div>`;
+    }).join('');
+    if (phase === 'reveal') $('bar-fill').style.transform = 'scaleX(0)';
+    const top = [...players].sort((a, b) => b.score - a.score).slice(0, 3).map(p => esc(p.name) + ' ' + p.score).join(' · ');
+    $('status').innerHTML = phase === 'reveal' ? 'In testa: ' + top + ' — Spazio per la prossima' : 'Rispondete dal telefono · tu con 1 2 3 4';
+  } else {
+    const sorted = [...players].sort((a, b) => b.score - a.score);
+    $('board-title').textContent = sorted[0] ? '🏆 ' + sorted[0].name + ' vince!' : 'Classifica';
+    $('rows').innerHTML = sorted.map(p =>
+      `<div class="row"><span class="pos">${p.place}°</span><i style="background:${p.col}"></i><span class="nm">${esc(p.name)}</span><span class="pts">${p.score}</span></div>`).join('');
+    $('board-go').innerHTML = 'Spazio · A del controller · «Via!» sul telefono<small>per una nuova partita con altre domande</small>';
+  }
+}
+render();
+</script>
+</body>
+</html>

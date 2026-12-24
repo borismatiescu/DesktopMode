@@ -262,8 +262,13 @@ Il pad si collega da solo; quando la scheda va in secondo piano i comandi si mol
 </html>
 ```
 
-Esempio completo: [`miniapp-esempi/scia.html`](miniapp-esempi/scia.html) (scie, 2–4 giocatori, pad proprio
-con ◀ ▶). Per provarla: copiala sul telefono, aprila dal gestore File, installala e concedi «Festa».
+Esempi completi nella cartella [`miniapp-esempi/`](miniapp-esempi/), ognuno con il suo pad:
+- [`scia.html`](miniapp-esempi/scia.html): scie, 1–4 giocatori, comandi veloci (`input`) con ◀ ▶;
+- [`quiz.html`](miniapp-esempi/quiz.html): quiz con risposte segrete dal telefono (messaggi a ogni posto);
+- [`disegna.html`](miniapp-esempi/disegna.html): disegna e indovina, il disegno col dito arriva in diretta
+  (tratti a gruppi ogni 50 ms con `fdc.pad.send`).
+
+Si installano dall'app (menu Start → **Mini-app** → Esempi) o scaricando il file e aprendolo dal gestore File.
 
 **Come funziona (per chi tocca il codice):** il pad parla col telefono via WebSocket sul server della festa
 (`web/Party.kt`, porte 8000–8003): i comandi sono binari, 4 byte `[2][x][y][pulsanti]` (x e y da −127 a 127,
