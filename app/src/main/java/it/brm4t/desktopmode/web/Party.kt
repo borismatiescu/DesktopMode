@@ -200,6 +200,15 @@ internal class PartyServer private constructor(
     private lateinit var lan: LanServer
     val port: Int get() = lan.port
 
+    /**
+     * Stesso server anche in https (porte 8443–8446), per i pad che usano i sensori di movimento:
+     * stesso gestore, stessi posti e cookie (i cookie non distinguono porta e http/https). Parte
+     * poco dopo (il certificato si crea la prima volta); null = non ancora o non disponibile.
+     */
+    @Volatile private var tls: LanServer? = null
+    @Volatile private var stopped = false
+    val tlsPort: Int? get() = tls?.port
+
     private val lock = Any()
     private val seats = PartySeats((host()?.seats ?: 3).coerceIn(1, Party.MAX_SEATS))
     /** Connessione attuale di ogni browser (impronta del gettone → socket). */
@@ -243,8 +252,9 @@ internal class PartyServer private constructor(
      * siti, il WebSocket può andare solo al telefono. L'Host è già controllato (solo IP privato).
      */
     private fun page(req: LanRequest, body: ByteArray, code: Int = 200): LanResponse {
+        val ws = if (req.secure) "wss" else "ws"
         val csp = "Content-Security-Policy: default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; " +
-            "img-src 'self' data:; media-src 'self'; connect-src ws://${req.headers["host"]}; base-uri 'none'; form-action 'none'"
+            "img-src 'self' data:; media-src 'self'; connect-src $ws://${req.headers["host"]}; base-uri 'none'; form-action 'none'"
         return LanResponse(code, "text/html; charset=utf-8", body, listOf(csp))
     }
 
@@ -328,7 +338,8 @@ internal class PartyServer private constructor(
             c.seat = seat.seat
             ws.sendText(
                 JSONObject().put("t", "welcome").put("seat", seat.seat).put("name", seat.name)
-                    .put("color", h?.seatColor(seat.seat) ?: "#888888").put("game", h?.title ?: "").toString(),
+                    .put("color", h?.seatColor(seat.seat) ?: "#888888").put("game", h?.title ?: "")
+                    .put("tls", tlsPort ?: 0).toString(),
             )
         } else {
             c.seat = 0
@@ -416,8 +427,11 @@ internal class PartyServer private constructor(
     }
 
     fun stop() {
+        stopped = true
         broadcast("""{"t":"bye"}""")
         lan.stop(300)
+        tls?.stop(300)
+        tls = null
         synchronized(lock) { seats.clear() }
         byHash.clear()
     }
@@ -425,23 +439,34 @@ internal class PartyServer private constructor(
     companion object {
         private val CODE_PATH = Regex("^/[A-Za-z]{4}$")
         private val PORTS = listOf(8000, 8001, 8002, 8003)
+        private val TLS_PORTS = listOf(8443, 8444, 8445, 8446)
+
+        private fun options() = LanServer.Options(
+            maxMessage = 4096,
+            socketTimeoutMs = 20_000,
+            // Comandi ogni 50 ms + cambi + ping: 120 al secondo è già molto più del normale.
+            maxMessagesPerSecond = 120,
+            maxSockets = 8,
+            requireIpHost = true,
+            privateClientsOnly = true,
+        )
 
         fun start(context: Context, host: () -> PartyHost?): PartyServer? {
             val s = PartyServer(context, host)
-            s.lan = LanServer.start(
-                PORTS,
-                s,
-                LanServer.Options(
-                    maxMessage = 4096,
-                    socketTimeoutMs = 20_000,
-                    // Comandi ogni 50 ms + cambi + ping: 120 al secondo è già molto più del normale.
-                    maxMessagesPerSecond = 120,
-                    maxSockets = 8,
-                    requireIpHost = true,
-                    privateClientsOnly = true,
-                ),
-                "FDC-Party",
-            ) ?: return null
+            s.lan = LanServer.start(PORTS, s, options(), "FDC-Party") ?: return null
+            // https in un thread: la prima volta la chiave RSA richiede circa un secondo.
+            Thread({
+                val ip = LanNet.localIp() ?: return@Thread
+                val ctx = LanTls.context(context, ip) ?: return@Thread
+                val t = LanServer.start(TLS_PORTS, s, options(), "FDC-Party", ctx) ?: return@Thread
+                if (s.stopped) {
+                    t.stop(0)
+                    return@Thread
+                }
+                s.tls = t
+                // I pad già collegati scoprono che c'è anche l'https (per "Attiva il movimento").
+                s.broadcast("""{"t":"tls","port":${t.port}}""")
+            }, "FDC-Party-tls").apply { isDaemon = true }.start()
             return s
         }
     }

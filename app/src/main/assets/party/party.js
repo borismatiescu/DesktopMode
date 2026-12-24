@@ -6,6 +6,9 @@ const Party = (() => {
     state: 'connecting', // connecting | seated | wait | lost | replaced | kick | bye | left
     seat: 0, name: '', color: '#888', pos: 0, game: '',
     rtt: -1, players: [], waiting: 0,
+    // https: la pagina è già sicura? Porta https del telefono (0 = non ancora o non disponibile).
+    // Serve ai sensori di movimento, che i browser danno solo alle pagine https.
+    secure: location.protocol === 'https:', tls: 0,
     onchange: null,  // chiamata a ogni cambio di stato, posto, ping o lista
     onmessage: null, // messaggi del gioco
   };
@@ -21,7 +24,7 @@ const Party = (() => {
   function connect() {
     if (ws && ws.readyState <= 1) return;
     let opened = false;
-    ws = new WebSocket('ws://' + location.host + '/ws');
+    ws = new WebSocket((P.secure ? 'wss://' : 'ws://') + location.host + '/ws');
     ws.binaryType = 'arraybuffer';
     ws.onopen = () => {
       opened = true; retry = 0; failsBeforeOpen = 0;
@@ -50,6 +53,7 @@ const Party = (() => {
     switch (m.t) {
       case 'welcome':
         P.state = 'seated'; P.seat = m.seat; P.name = m.name; P.color = m.color; P.pos = 0; P.game = m.game || '';
+        P.tls = m.tls || 0;
         if (!localStorage.getItem(NAME_KEY)) localStorage.setItem(NAME_KEY, m.name);
         break;
       case 'wait': P.state = 'wait'; P.seat = 0; P.pos = m.pos; break;
@@ -62,6 +66,7 @@ const Party = (() => {
         break;
       }
       case 'lobby': P.players = m.players || []; P.waiting = m.waiting || 0; break;
+      case 'tls': P.tls = m.port || 0; break;
       case 'replaced': case 'kick': case 'bye': P.state = m.t; break;
       default: if (P.onmessage) P.onmessage(m); return;
     }
@@ -81,6 +86,8 @@ const Party = (() => {
     if (!document.hidden && !FINAL.includes(P.state) && (!ws || ws.readyState > 1)) connect();
   });
 
+  /** Stessa pagina in https (stesso posto: il cookie vale anche lì); null se non c'è. */
+  P.secureUrl = () => P.tls ? 'https://' + location.hostname + ':' + P.tls + location.pathname : null;
   P.start = connect;
   P.send = send;
   P.sendBinary = buf => { if (ws && ws.readyState === 1 && ws.bufferedAmount < 4096) ws.send(buf); };

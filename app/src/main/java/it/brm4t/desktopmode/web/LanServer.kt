@@ -20,8 +20,11 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
-/** Richiesta HTTP già letta (solo la riga e le intestazioni: dai browser arrivano solo GET). */
-class LanRequest(val path: String, val headers: Map<String, String>, val ip: String) {
+/**
+ * Richiesta HTTP già letta (solo la riga e le intestazioni: dai browser arrivano solo GET).
+ * [secure] = arrivata sul server https (WebSocket `wss://`, Origin `https://`).
+ */
+class LanRequest(val path: String, val headers: Map<String, String>, val ip: String, val secure: Boolean = false) {
     val cookie: String? get() = headers["cookie"]
     val userAgent: String? get() = headers["user-agent"]
 }
@@ -281,9 +284,9 @@ class LanServer private constructor(
             if (parts.getOrNull(0) != "GET") return respond(out, LanResponse.text(405, "Metodo non consentito"))
             if (options.requireIpHost && !ipHost(headers["host"])) return respond(out, LanResponse.text(403, "Accesso negato"))
             val path = parts.getOrNull(1).orEmpty().substringBefore('?').substringBefore('#')
-            val req = LanRequest(path, headers, s.inetAddress?.hostAddress.orEmpty())
+            val req = LanRequest(path, headers, s.inetAddress?.hostAddress.orEmpty(), secure = s is javax.net.ssl.SSLSocket)
             if (path == "/ws") {
-                if (!handler.allowSocket(req) || !sameOrigin(headers)) {
+                if (!handler.allowSocket(req) || !sameOrigin(headers, req.secure)) {
                     return respond(out, LanResponse.text(403, "Accesso negato"))
                 }
                 if (options.maxSockets > 0 && sockets.size >= options.maxSockets) {
@@ -303,10 +306,10 @@ class LanServer private constructor(
     }
 
     /** WebSocket aperto da un'altra pagina (altro sito): rifiutato. */
-    private fun sameOrigin(headers: Map<String, String>): Boolean {
+    private fun sameOrigin(headers: Map<String, String>, secure: Boolean): Boolean {
         val origin = headers["origin"] ?: return true
         val host = headers["host"] ?: return false
-        return origin == "http://$host"
+        return origin == (if (secure) "https://" else "http://") + host
     }
 
     private fun ipHost(host: String?): Boolean {
@@ -409,18 +412,28 @@ class LanServer private constructor(
     companion object {
         private val IPV4 = Regex("^\\d{1,3}(\\.\\d{1,3}){3}$")
 
-        /** Apre il server sulla prima porta libera di [ports]; null se nessuna è disponibile. */
-        fun start(ports: List<Int>, handler: Handler, options: Options = Options(), tag: String): LanServer? {
+        /**
+         * Apre il server sulla prima porta libera di [ports]; null se nessuna è disponibile.
+         * Con [ssl] è un server https (la stretta di mano TLS avviene alla prima lettura, nel thread
+         * della connessione: un browser lento o un errore di certificato non bloccano gli altri).
+         */
+        fun start(
+            ports: List<Int>,
+            handler: Handler,
+            options: Options = Options(),
+            tag: String,
+            ssl: javax.net.ssl.SSLContext? = null,
+        ): LanServer? {
             for (p in ports) {
                 val ss = runCatching {
-                    ServerSocket().apply {
+                    (ssl?.serverSocketFactory?.createServerSocket() ?: ServerSocket()).apply {
                         reuseAddress = true
                         bind(InetSocketAddress(InetAddress.getByName("0.0.0.0"), p), 50)
                     }
                 }.getOrNull() ?: continue
                 val server = LanServer(ss, handler, options, tag)
                 Thread({ server.acceptLoop() }, "$tag-accept").apply { isDaemon = true }.start()
-                Log.i(tag, "Server sulla porta $p")
+                Log.i(tag, "Server ${if (ssl != null) "https" else "http"} sulla porta $p")
                 return server
             }
             return null
