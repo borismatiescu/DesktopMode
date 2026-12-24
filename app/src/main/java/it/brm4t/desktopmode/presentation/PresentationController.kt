@@ -1111,6 +1111,11 @@ class PresentationController(private val context: Context) : PresentationHost, S
         }
         // Curva: chiusa la finestra si chiude anche la festa (gli amici vedono "finita").
         (w.state as? KartGame)?.close()
+        // Mini-app con la festa: chiusa la sua ultima finestra la festa finisce subito (prima gli amici
+        // aspettavano il controllo dello stream, 10-15 s). Ricaricare la pagina non passa di qui.
+        (w.state as? FireState)?.webApp?.takeIf { it.local }?.let { app ->
+            if (windows.none { it.appId == w.appId }) MiniAppParty.windowClosed(app.id)
+        }
         stateChanged()
     }
 

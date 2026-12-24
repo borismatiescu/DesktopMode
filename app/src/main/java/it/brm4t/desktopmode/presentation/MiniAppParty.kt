@@ -45,7 +45,8 @@ import java.util.concurrent.TimeUnit
  *   posto non ancora letti si fondono.
  *
  * Un solo gioco party alla volta (Curva o una mini-app): [Party.start] dice chi ce l'ha.
- * La festa si chiude da sola quando la pagina non ascolta più da [ORPHAN_MS] (finestra chiusa).
+ * La festa si chiude subito quando si chiude l'ultima finestra della mini-app ([windowClosed]) e,
+ * per riserva (pagina bloccata, crash di Gecko), quando la pagina non ascolta più da [ORPHAN_MS].
  */
 object MiniAppParty {
     private const val TAG = "MiniAppParty"
@@ -241,6 +242,13 @@ object MiniAppParty {
         // La pagina lo sa con l'evento "stop" (e chiude lo stream; se non lo fa, resta muto).
         queue.clear()
         queue.add("""{"type":"stop"}""")
+    }
+
+    /** Chiusa l'ultima finestra della mini-app [id]: se ha la festa la chiude subito. */
+    fun windowClosed(id: String) {
+        if (host?.appId != id) return
+        Log.i(TAG, "Finestra della mini-app chiusa: festa chiusa")
+        stop()
     }
 
     private fun info(app: WebApp): JSONObject {
