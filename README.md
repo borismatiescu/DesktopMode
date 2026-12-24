@@ -38,7 +38,7 @@ Le APK pronte sono nelle [Release](../../releases) (una per ogni versione su `ma
 | **Terminale** | Shell (con Shizuku, utente shell). |
 | **Tondino** | Gioco col controller o col telefono come pad. |
 | **Curva** | Gioco di kart: fino a 4 giocatori, schermo diviso, robot, oggetti, derapata con turbo, suoni, piste da file. Grafica regolabile (stili Notte, Giorno, Tramonto, Neve, Deserto, kart visti da ogni lato, bordo pista, effetti, qualità automatica). Gli amici giocano dal **browser del loro telefono** (QR sul monitor, nessuna app da installare). |
-| **Mini-app** | Pagine HTML installate come app (vedi sotto). |
+| **Mini-app** | Pagine HTML installate come app (vedi sotto), anche **giochi party** con gli amici dal browser. |
 
 ### Collegamenti
 - **Trasmetti → Browser web**: il desktop si vede in un browser di un altro dispositivo della stessa rete
@@ -74,7 +74,7 @@ Una mini-app di DesktopMode è **un solo file `.html`** (fino a 20 MB) che l'ute
 l'utente li approva all'installazione:
 
 ```html
-<meta name="fdc-permissions" content="files, notifications, apps">
+<meta name="fdc-permissions" content="files, notifications, apps, party">
 ```
 
 `window.fdc` esiste solo nelle mini-app installate: controllalo sempre (`if (window.fdc) …`), oppure aspetta
@@ -94,6 +94,7 @@ l'evento `fdcready` su `document`. Tutte le funzioni restituiscono una Promise; 
 | `fdc.openUrl(url)` | `apps` | apre un sito `http(s)` in FireBrowser |
 | `fdc.openFile(nome)` | `apps` + `files` | apre un suo file con l'app giusta (foto, PDF, lettore…) |
 | `fdc.openApp(id)` | `apps` | apre `browser`, `files`, `notes` o `settings` |
+| `fdc.party.…` | `party` | gioco con gli amici dal browser del loro telefono: vedi [Mini-app party](#istruzioni-per-unai-creare-una-mini-app-party) |
 
 I file stanno **solo** nella cartella `Documenti/Mini-app/<nome dell'app>`: nomi semplici (niente `/`, niente
 `..`, niente nomi che iniziano con il punto), massimo 20 MB l'uno.
@@ -129,6 +130,131 @@ Esempio minimo:
 </body>
 </html>
 ```
+
+---
+
+## Istruzioni per un'AI: creare una mini-app party
+
+> Copia questa sezione **e quella sopra** (mini-app) nella chat della tua AI, poi descrivi il gioco.
+
+Una mini-app «party» è un gioco sul monitor a cui gli amici partecipano **dal browser del loro telefono**:
+inquadrano il QR che il sistema mostra sopra la finestra (o aprono l'indirizzo e scrivono il codice di 4
+lettere), e il loro browser diventa un pad. Niente da installare per loro; serve la stessa rete Wi‑Fi (o
+l'hotspot del telefono). È lo stesso collegamento di Curva: **un solo gioco party alla volta**.
+
+**Chi gioca:**
+- **posto 0** = chi ha il telefono collegato al monitor. Tutto quello che ha (tastiera, controller, pad del
+  telefono) è **un solo giocatore**: la pagina lo legge come tastiera normale (frecce, WASD, Spazio…) e con la
+  Gamepad API (il pad del telefono, nella modalità gioco del browser, manda le frecce);
+- **posti 1–7** = gli amici dal browser (di serie 3: `seats`).
+
+**Regole per l'AI** (oltre a quelle delle mini-app):
+1. Nel `<head>`: `<meta name="fdc-permissions" content="party">`.
+2. Chiama `fdc.party.start()` all'avvio e registra gli eventi **prima** (con `on`). Se `window.fdc` o
+   `fdc.party` non ci sono (pagina aperta fuori dall'app) il gioco deve funzionare lo stesso da solo.
+3. QR, indirizzo, codice e lista dei posti li mostra il **sistema** nel riquadro «Amici» in alto a destra della
+   finestra: la pagina non deve disegnarli. Lascia libero quell'angolo nella sala d'attesa e nascondi il
+   riquadro durante la partita con `fdc.party.panel('hidden')` (o `'mini'`).
+4. Comandi veloci: leggi `fdc.party.input(posto)` a ogni fotogramma (è sempre l'ultimo arrivato), non
+   accumulare gli eventi `input`. Per il resto (pronto, scelte, risposte) usa i messaggi.
+5. Manda ai pad solo quando cambia qualcosa (ogni `send` è una chiamata): fase, punti, «fuori!».
+6. Un amico può cadere e rientrare (il cookie gli ridà lo stesso posto per un minuto): gestisci `player`
+   (`connected: false`) e `leave` (posto liberato davvero).
+
+### Sul monitor: `fdc.party`
+
+| Funzione | Risultato |
+|---|---|
+| `fdc.party.start({ seats, name, colors })` | apre la festa. `seats` = posti per gli amici (1–7, di serie 3), `name` = nome mostrato nei pad (di serie il titolo), `colors` = colori `#rrggbb` dei posti dallo 0 in poi (facoltativo). Risolve con `{ active, url, address, code, seats, players }`. Rifiutata se un altro gioco (Curva o un'altra mini-app) ha già la festa. |
+| `fdc.party.stop()` | chiude la festa (si chiude anche da sola quando la finestra si chiude) |
+| `fdc.party.on(tipo, f)` / `off(tipo, f)` | eventi (sotto); `'*'` = tutti |
+| `fdc.party.input(posto)` | ultimo comando del posto, subito (non è una Promise): `{ x, y, a, b, c, d, start }` |
+| `fdc.party.send(posto, dati)` | manda `dati` (qualsiasi valore JSON, fino a 16 KB) al pad di quel posto |
+| `fdc.party.broadcast(dati)` | a tutti i pad |
+| `fdc.party.players()` | `[{ seat, name, color, connected, rtt, host }]`, compreso il posto 0 (`host: true`) |
+| `fdc.party.info()` | come la risposta di `start` |
+| `fdc.party.panel(modo)` | riquadro Amici: `'full'` (QR e posti), `'mini'` (etichetta «Amici 2/3 · CODICE»), `'hidden'` |
+
+| Evento | Contenuto |
+|---|---|
+| `join` | `{ seat, name, color }`: un amico ha preso un posto |
+| `leave` | `{ seat }`: posto liberato (uscito, tolto, o scollegato da più di un minuto) |
+| `player` | `{ seat, name, connected }`: nome cambiato o collegamento perso/ritrovato |
+| `input` | `{ seat, x, y, a, b, c, d, start }`: comandi cambiati (x e y da −1 a 1, y positivo = giù) |
+| `message` | `{ seat, data }`: messaggio libero mandato dal pad |
+| `stop` | la festa è stata chiusa |
+
+### Nel browser degli amici: il pad
+
+**Pad generico** (se la mini-app non ne ha uno suo): joystick o croce, pulsanti **A** e **B**, tastiera (frecce o
+WASD, Spazio = A, Shift = B, Invio = Start), sempre in orizzontale. Arrivano come `input`. La mini-app può
+cambiarlo con un messaggio: `fdc.party.send(posto, { text: 'Tocca a te', a: 'Salta', b: 'Freno', show: 'pad', vibrate: 40 })`
+(`show: 'lobby'` mostra la sala d'attesa invece dei pulsanti; tutti i campi sono facoltativi).
+
+**Pad proprio**: una pagina completa dentro `<template id="fdc-pad"> … </template>` nello stesso file della
+mini-app (non deve contenere un altro `</template>`). Il sistema la serve agli amici con già caricato
+`fdc.pad`; script e stili dentro la pagina, niente risorse esterne.
+
+| `fdc.pad` | |
+|---|---|
+| `fdc.pad.input({ x, y, a, b, c, d, start })` | comandi (anche solo una parte): veloci e binari, i pulsanti partono subito, gli assi al massimo 30 volte al secondo |
+| `fdc.pad.send(dati)` | messaggio libero alla mini-app (evento `message`) |
+| `fdc.pad.on('message', f)` | `f(dati)` per ogni `fdc.party.send/broadcast` del monitor |
+| `fdc.pad.on('state', f)` | collegamento cambiato: leggi `fdc.pad.state` (`connecting`, `seated`, `wait`, `lost`, `replaced`, `kick`, `bye`, `left`) |
+| `fdc.pad.seat`, `name`, `color`, `game`, `players`, `waiting`, `rtt` | il posto, il colore, il nome del gioco, la lista dei giocatori |
+| `fdc.pad.stateText()` | stato in italiano («Posti pieni: sei 2° in fila»…) |
+| `fdc.pad.release()`, `setName(n)`, `leave()` | molla tutto, cambia nome, esce |
+
+Il pad si collega da solo; quando la scheda va in secondo piano i comandi si mollano da soli.
+
+### Esempio minimo
+
+```html
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="fdc-permissions" content="party">
+  <title>Chi preme prima</title>
+  <style>body{margin:0;height:100vh;display:grid;place-items:center;background:#111;color:#eee;font:28px system-ui}</style>
+</head>
+<body>
+  <div id="t">Aspetto gli amici… (Spazio = via)</div>
+  <!-- Pad degli amici: un pulsante grande. -->
+  <template id="fdc-pad">
+    <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+    <style>body{margin:0;height:100vh;background:#111}button{width:100%;height:100%;font-size:48px;border:0;color:#111}</style></head>
+    <body><button id="b">PREMI!</button>
+    <script>
+      fdc.pad.on('state', () => document.getElementById('b').style.background = fdc.pad.color);
+      document.getElementById('b').onpointerdown = () => fdc.pad.send('premuto');
+    </script></body></html>
+  </template>
+  <script>
+    const t = document.getElementById('t');
+    let aperto = false, nomi = { 0: 'Tu' };
+    const via = () => { aperto = true; t.textContent = 'ORA!'; };
+    const vince = posto => { if (!aperto) return; aperto = false; t.textContent = 'Vince ' + nomi[posto] + ' (Spazio = ancora)'; };
+    addEventListener('keydown', e => { if (e.key === ' ') aperto ? vince(0) : setTimeout(via, 1000 + Math.random() * 3000); });
+    if (window.fdc && fdc.party) {
+      fdc.party.on('join', e => nomi[e.seat] = e.name);
+      fdc.party.on('message', e => { if (e.data === 'premuto') vince(e.seat); });
+      fdc.party.start({ seats: 3 }).catch(e => t.textContent = e.message);
+    }
+  </script>
+</body>
+</html>
+```
+
+Esempio completo: [`miniapp-esempi/scia.html`](miniapp-esempi/scia.html) (scie, 2–4 giocatori, pad proprio
+con ◀ ▶). Per provarla: copiala sul telefono, aprila dal gestore File, installala e concedi «Festa».
+
+**Come funziona (per chi tocca il codice):** il pad parla col telefono via WebSocket sul server della festa
+(`web/Party.kt`, porte 8000–8003): i comandi sono binari, 4 byte `[2][x][y][pulsanti]` (x e y da −127 a 127,
+pulsanti a bit 1 A, 2 B, 4 C, 8 D, 16 Start), i messaggi JSON `{t:"m", d}`. Il telefono passa tutto alla
+pagina della mini-app con uno stream SSE (`/__fdc/party`) dove gli `input` non ancora letti dello stesso posto
+si fondono: una pagina lenta non accumula ritardo. Codice: `presentation/MiniAppParty.kt`, `MiniAppPartyCore.kt`,
+`assets/party/pad.html`, `fdc-pad.js`.
 
 ---
 
