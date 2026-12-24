@@ -18,22 +18,24 @@ import java.util.concurrent.ConcurrentHashMap
  * che la pagina dichiara nell'HTML e l'utente approva all'installazione:
  *
  * ```html
- * <meta name="fdc-permissions" content="files, notifications, apps">
+ * <meta name="fdc-permissions" content="files, notifications, apps, party">
  * ```
  *
  * - `files`: leggere/scrivere file nella SUA cartella Documenti/Mini-app/<nome> (nient'altro)
  * - `notifications`: notifiche sul monitor e sul telefono (`fdc.notify`)
  * - `apps`: aprire siti in FireBrowser, i suoi file con le app interne, le app interne
+ * - `party`: gioco con gli amici dal browser del loro telefono (`fdc.party`, vedi [MiniAppParty])
  *
  * Le chiamate arrivano a [MiniAppServer] come POST su `/__fdc/api` della porta della mini-app,
  * con un codice segreto ([tokenFor]) scritto solo nella pagina servita: altri siti non possono
  * usarle (niente CORS, intestazione personalizzata e controllo dell'Origin).
  */
 object MiniAppBridge {
-    const val PERM_FILES = "files"
-    const val PERM_NOTIFICATIONS = "notifications"
-    const val PERM_APPS = "apps"
-    val PERMS = listOf(PERM_FILES, PERM_NOTIFICATIONS, PERM_APPS)
+    const val PERM_FILES = MiniAppMeta.PERM_FILES
+    const val PERM_NOTIFICATIONS = MiniAppMeta.PERM_NOTIFICATIONS
+    const val PERM_APPS = MiniAppMeta.PERM_APPS
+    const val PERM_PARTY = MiniAppMeta.PERM_PARTY
+    val PERMS = MiniAppMeta.PERMS
 
     const val API_PATH = "__fdc/api"
     const val TOKEN_HEADER = "x-fdc-token"
@@ -54,21 +56,12 @@ object MiniAppBridge {
         PERM_FILES -> "File: legge e salva file nella sua cartella Documenti/Mini-app"
         PERM_NOTIFICATIONS -> "Notifiche: avvisi sul monitor e sul telefono"
         PERM_APPS -> "App: apre siti, i suoi file e le app interne"
+        PERM_PARTY -> "Festa: gli amici giocano dal browser del loro telefono (QR sul monitor, rete locale)"
         else -> perm
     }
 
-    private val PERMS_RE = Regex(
-        """<meta[^>]+name\s*=\s*["']fdc-permissions["'][^>]*>""",
-        RegexOption.IGNORE_CASE,
-    )
-    private val CONTENT_RE = Regex("""content\s*=\s*["']([^"']*)["']""", RegexOption.IGNORE_CASE)
-
     /** Permessi dichiarati nella pagina (solo quelli che conosciamo). */
-    fun declared(html: String): List<String> {
-        val tag = PERMS_RE.find(html)?.value ?: return emptyList()
-        val content = CONTENT_RE.find(tag)?.groupValues?.get(1) ?: return emptyList()
-        return content.split(',', ' ', ';').map { it.trim().lowercase() }.filter { it in PERMS }.distinct()
-    }
+    fun declared(html: String): List<String> = MiniAppMeta.declared(html)
 
     /** Codice segreto della mini-app (nuovo a ogni avvio dell'app). */
     fun tokenFor(appId: String): String = tokens.getOrPut(appId) {
