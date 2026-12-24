@@ -24,6 +24,9 @@ Le APK pronte sono nelle [Release](../../releases) (una per ogni versione su `ma
   (tasti funzione, Ctrl/Alt, suggerimenti di parole).
 - **Plancia sul telefono**: lo stesso desktop anche senza monitor. Touchpad sopra le altre app.
 - **Orologio Wear OS** (modulo `:wear`): touchpad col giroscopio, clic ruotando il polso, corona per scorrere.
+- **Controller** (⚙ del telefono → Controller): per ogni controller collegato si sceglie **interno** (muove il
+  desktop, è il tuo controller nei giochi) o **esterno** (un giocatore in più nelle pagine e nelle mini-app,
+  senza toccare il desktop). «Quale controller è?»: premi un tasto e la sua riga si illumina.
 
 ### Le app interne
 | App | Cosa fa |
@@ -38,7 +41,7 @@ Le APK pronte sono nelle [Release](../../releases) (una per ogni versione su `ma
 | **Terminale** | Shell (con Shizuku, utente shell). |
 | **Tondino** | Gioco col controller o col telefono come pad. |
 | **Curva** | Gioco di kart: fino a 4 giocatori, schermo diviso, robot, oggetti, derapata con turbo, suoni, piste da file. Grafica regolabile (stili Notte, Giorno, Tramonto, Neve, Deserto, kart visti da ogni lato, bordo pista, effetti, qualità automatica). Gli amici giocano dal **browser del loro telefono** (QR sul monitor, nessuna app da installare). |
-| **Mini-app** | Pagine HTML installate come app (vedi sotto), anche **giochi party** con gli amici dal browser. |
+| **Mini-app** | Pagine HTML installate come app (vedi sotto), anche **giochi party** con gli amici dal browser. L'app «Mini-app» del menu Start ha gli **esempi** da installare (Scia, Quiz lampo, Disegna e indovina) e copia le **istruzioni per un'AI**. |
 
 ### Collegamenti
 - **Trasmetti → Browser web**: il desktop si vede in un browser di un altro dispositivo della stessa rete
@@ -161,7 +164,11 @@ l'hotspot del telefono). È lo stesso collegamento di Curva: **un solo gioco par
 - **posto 0** = chi ha il telefono collegato al monitor. Tutto quello che ha (tastiera, controller, pad del
   telefono) è **un solo giocatore**: la pagina lo legge come tastiera normale (frecce, WASD, Spazio…) e con la
   Gamepad API (il pad del telefono, nella modalità gioco del browser, manda le frecce);
-- **posti 1–7** = gli amici dal browser (di serie 3: `seats`).
+- **posti 1–7** = gli amici dal browser (di serie 3: `seats`);
+- **controller esterni** (fino a 3, scelti dall'utente nel ⚙ del telefono): non passano dalla festa ma dalla
+  Gamepad API, come `navigator.getGamepads()[1..3]` con `id` che comincia con `"Controller esterno"`. Sono
+  giocatori in più seduti davanti al monitor: falli entrare da soli in sala d'attesa («Controller 1»…) e
+  non mescolarli con chi ha il telefono (gli altri pad, di solito l'indice 0).
 
 **Regole per l'AI** (oltre a quelle delle mini-app):
 1. Nel `<head>`: `<meta name="fdc-permissions" content="party">` e un'icona del gioco (vedi la regola 3 delle
@@ -176,6 +183,9 @@ l'hotspot del telefono). È lo stesso collegamento di Curva: **un solo gioco par
 5. Manda ai pad solo quando cambia qualcosa (ogni `send` è una chiamata): fase, punti, «fuori!».
 6. Un amico può cadere e rientrare (il cookie gli ridà lo stesso posto per un minuto): gestisci `player`
    (`connected: false`) e `leave` (posto liberato davvero).
+7. Per sterzare **inclinando il telefono** (giochi di guida): nel pad un pulsante che chiama
+   `fdc.pad.motion.start()` (serve un tocco; da http il pad passa da solo all'https) e sul monitor
+   `fdc.party.input(posto).tilt` (`null` se l'amico non l'ha acceso). Lascia sempre anche i pulsanti.
 
 ### Sul monitor: `fdc.party`
 
@@ -184,7 +194,7 @@ l'hotspot del telefono). È lo stesso collegamento di Curva: **un solo gioco par
 | `fdc.party.start({ seats, name, colors })` | apre la festa. `seats` = posti per gli amici (1–7, di serie 3), `name` = nome mostrato nei pad (di serie il titolo), `colors` = colori `#rrggbb` dei posti dallo 0 in poi (facoltativo). Risolve con `{ active, url, address, code, seats, players }`. Rifiutata se un altro gioco (Curva o un'altra mini-app) ha già la festa. |
 | `fdc.party.stop()` | chiude la festa (si chiude anche da sola quando la finestra si chiude) |
 | `fdc.party.on(tipo, f)` / `off(tipo, f)` | eventi (sotto); `'*'` = tutti |
-| `fdc.party.input(posto)` | ultimo comando del posto, subito (non è una Promise): `{ x, y, a, b, c, d, start }` |
+| `fdc.party.input(posto)` | ultimo comando del posto, subito (non è una Promise): `{ x, y, a, b, c, d, start, tilt }` (`tilt` = `{ x, y }` da −1 a 1 se l'amico ha acceso l'inclinazione, altrimenti `null`) |
 | `fdc.party.send(posto, dati)` | manda `dati` (qualsiasi valore JSON, fino a 16 KB) al pad di quel posto |
 | `fdc.party.broadcast(dati)` | a tutti i pad |
 | `fdc.party.players()` | `[{ seat, name, color, connected, rtt, host }]`, compreso il posto 0 (`host: true`) |
@@ -196,13 +206,14 @@ l'hotspot del telefono). È lo stesso collegamento di Curva: **un solo gioco par
 | `join` | `{ seat, name, color }`: un amico ha preso un posto |
 | `leave` | `{ seat }`: posto liberato (uscito, tolto, o scollegato da più di un minuto) |
 | `player` | `{ seat, name, connected }`: nome cambiato o collegamento perso/ritrovato |
-| `input` | `{ seat, x, y, a, b, c, d, start }`: comandi cambiati (x e y da −1 a 1, y positivo = giù) |
+| `input` | `{ seat, x, y, a, b, c, d, start, tilt }`: comandi cambiati (x e y da −1 a 1, y positivo = giù) |
 | `message` | `{ seat, data }`: messaggio libero mandato dal pad |
 | `stop` | la festa è stata chiusa |
 
 ### Nel browser degli amici: il pad
 
-**Pad generico** (se la mini-app non ne ha uno suo): joystick o croce, pulsanti **A** e **B**, tastiera (frecce o
+**Pad generico** (se la mini-app non ne ha uno suo): joystick, croce o **volante** (si sterza inclinando il
+telefono: arriva come `x`, quindi va con ogni gioco), pulsanti **A** e **B**, tastiera (frecce o
 WASD, Spazio = A, Shift = B, Invio = Start), sempre in orizzontale. Arrivano come `input`. La mini-app può
 cambiarlo con un messaggio: `fdc.party.send(posto, { text: 'Tocca a te', a: 'Salta', b: 'Freno', show: 'pad', vibrate: 40 })`
 (`show: 'lobby'` mostra la sala d'attesa invece dei pulsanti; tutti i campi sono facoltativi).
@@ -220,6 +231,15 @@ mini-app (non deve contenere un altro `</template>`). Il sistema la serve agli a
 | `fdc.pad.seat`, `name`, `color`, `game`, `players`, `waiting`, `rtt` | il posto, il colore, il nome del gioco, la lista dei giocatori |
 | `fdc.pad.stateText()` | stato in italiano («Posti pieni: sei 2° in fila»…) |
 | `fdc.pad.release()`, `setName(n)`, `leave()` | molla tutto, cambia nome, esce |
+| `fdc.pad.motion.start()` | accende l'inclinazione (dopo un tocco: su iPhone chiede il permesso). Da una pagina http passa alla stessa pagina in https e risolve `false`; `true` = accesa; rifiutata col motivo in italiano. Accesa, va con i comandi e la mini-app la legge in `input(posto).tilt` |
+| `fdc.pad.motion.stop()`, `center()` | spegne; il modo in cui si tiene il telefono ora diventa «dritto» |
+| `fdc.pad.motion.active`, `tilt`, `wanted`, `secure`, `ready`, `error`, `inverted` | accesa?, ultima `{ x, y }`, l'amico l'aveva accesa (su iPhone va ritoccato), pagina https?, si può chiedere?, motivo dell'ultimo errore, segni rovesciati (impostazione «Al contrario») |
+| `fdc.pad.on('tilt', f)` / `on('motion', f)` | inclinazione nuova `f({ x, y })` (x positivo = a destra, come un volante; y positivo = verso di sé) / acceso o spento |
+
+**Inclinazione e https.** I browser danno i sensori di movimento solo alle pagine https. Il telefono serve
+anche in https (porte 8443–8446) con un certificato fatto da sé per il suo indirizzo: la **prima volta** il
+browser dell'amico avvisa «la connessione non è privata» → Avanzate → Procedi (poi se lo ricorda finché
+l'indirizzo del telefono non cambia). Il posto resta lo stesso: il cookie vale anche in https.
 
 Il pad si collega da solo; quando la scheda va in secondo piano i comandi si mollano da soli.
 
@@ -272,7 +292,8 @@ Si installano dall'app (menu Start → **Mini-app** → Esempi) o scaricando il 
 
 **Come funziona (per chi tocca il codice):** il pad parla col telefono via WebSocket sul server della festa
 (`web/Party.kt`, porte 8000–8003): i comandi sono binari, 4 byte `[2][x][y][pulsanti]` (x e y da −127 a 127,
-pulsanti a bit 1 A, 2 B, 4 C, 8 D, 16 Start), i messaggi JSON `{t:"m", d}`. Il telefono passa tutto alla
+pulsanti a bit 1 A, 2 B, 4 C, 8 D, 16 Start; con l'inclinazione accesa 2 byte in più `[tx][ty]`), i messaggi
+JSON `{t:"m", d}`. Lo stesso server risponde anche in https (`web/LanTls.kt`, porte 8443–8446, `assets/party/motion.js`). Il telefono passa tutto alla
 pagina della mini-app con uno stream SSE (`/__fdc/party`) dove gli `input` non ancora letti dello stesso posto
 si fondono: una pagina lenta non accumula ritardo. Codice: `presentation/MiniAppParty.kt`, `MiniAppPartyCore.kt`,
 `assets/party/pad.html`, `fdc-pad.js`.
