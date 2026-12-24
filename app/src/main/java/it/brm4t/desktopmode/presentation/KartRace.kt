@@ -20,9 +20,10 @@ object KartSettings {
     // Scelta dell'utente: i robot non escono più di pista a caso, sbagliano le curve (troppo strette o
     // troppo larghe); il livello dice quanto spesso e di quanto.
     val BOTS = listOf(
-        BotLevel("Facili", speed = 0.85f, curveMiss = 0.85f, missSize = 1.2f),
-        BotLevel("Normali", speed = 0.93f, curveMiss = 0.6f, missSize = 0.65f),
-        BotLevel("Bravi", speed = 1f, curveMiss = 0.3f, missSize = 0.2f),
+        // Facili 1,3 e non 1,2: da quando i cordoli contano come asfalto, con 1,2 restavano sul cordolo.
+        BotLevel("Facili", speed = 0.85f, curveMiss = 0.85f, missSize = 1.3f, drift = 0.15f, catchUp = 0.03f, rocket = 0.1f),
+        BotLevel("Normali", speed = 0.93f, curveMiss = 0.6f, missSize = 0.65f, drift = 0.45f, catchUp = 0.05f, rocket = 0.3f),
+        BotLevel("Bravi", speed = 1f, curveMiss = 0.3f, missSize = 0.2f, drift = 0.8f, catchUp = 0.07f, rocket = 0.55f),
     )
 }
 
@@ -30,11 +31,26 @@ object KartSettings {
  * Livello dei robot: [speed] = frazione della velocità massima; in ogni curva con probabilità
  * [curveMiss] la sbagliano, stringendola o allargandola di [missSize] mezze larghezze di strada al
  * massimo (oltre 1 si finisce sui cordoli e sulla ghiaia, dall'interno o dall'esterno).
+ * [drift] = probabilità di fare in derapata una curva lunga (e prendere il mini turbo all'uscita);
+ * [catchUp] = quanto vanno più forte al massimo quando sono molto dietro al giocatore più avanti
+ * ("elastico": la gara resta combattuta); [rocket] = probabilità della partenza a razzo.
  */
-class BotLevel(val label: String, val speed: Float, val curveMiss: Float, val missSize: Float)
+class BotLevel(
+    val label: String,
+    val speed: Float,
+    val curveMiss: Float,
+    val missSize: Float,
+    val drift: Float = 0f,
+    val catchUp: Float = 0f,
+    val rocket: Float = 0f,
+)
 
-/** Oggetti che si raccolgono sulla pista: uno alla volta, si usano col tasto apposito. */
-enum class KartItem(val label: String) { NONE("—"), BOOST("Turbo"), BALL("Palla") }
+/**
+ * Oggetti che si raccolgono sulla pista: uno alla volta, si usano col tasto apposito.
+ * Scudo = protegge da una palla o da una macchia d'olio per [KartRace.SHIELD_T] secondi;
+ * Olio = macchia lasciata dietro, chi ci passa sopra fa un testacoda.
+ */
+enum class KartItem(val label: String) { NONE("—"), BOOST("Turbo"), BALL("Palla"), SHIELD("Scudo"), OIL("Olio") }
 
 /** Comandi di un kart per un passo di fisica. L'acceleratore è sempre acceso ([gas] lo usano solo i robot). */
 class KartInput {
@@ -68,6 +84,11 @@ class Kart(var name: String, var bot: Boolean, val skill: Float, val lane: Float
     var y = 0f
     /** Direzione (radianti, mondo con la y verso il basso). */
     var a = 0f
+    // Posizione e direzione al passo prima: il disegno sta fra le due ([KartRace.alpha]), così su
+    // monitor a 75/90/144 Hz il moto non scatta (la fisica va a 120 passi al secondo).
+    var px = 0f
+    var py = 0f
+    var pa = 0f
     var vx = 0f
     var vy = 0f
     /** Sterzo applicato (segue il comando con un piccolo ritardo). */
@@ -100,12 +121,26 @@ class Kart(var name: String, var bot: Boolean, val skill: Float, val lane: Float
     var exitT = 0f
     /** Colpito da una palla: fermo finché non torna a 0. */
     var stun = 0f
+    /** Scudo attivo: secondi che restano (0 = niente). */
+    var shield = 0f
+    /** Testacoda sull'olio: secondi che restano; [slideDir] verso della girata, [slideA] muso all'inizio. */
+    var slide = 0f
+    var slideDir = 1f
+    var slideA = 0f
+    /** Partenza bruciata: le ruote slittano (niente spinta) per tanti secondi. */
+    var spin = 0f
+    /** Esito della partenza: 1 a razzo, -1 bruciata, 0 normale (per la scritta). */
+    var start = 0
+    /** Quando è stata premuta la derapata nel conto alla rovescia (tempo di gara; NaN = non premuta). */
+    internal var startPress = Float.NaN
     // Robot: se è in una curva, corsia sbagliata scelta entrando (0 = la fa bene) e quanto la segue ora
     // (0..1, cresce e cala piano); tempo con l'oggetto in mano.
     internal var inCurve = false
     internal var mistakeSide = 0f
     internal var mistakeT = 0f
     internal var itemT = 0f
+    /** Robot: questa curva la fa in derapata (deciso entrando). */
+    internal var wantDrift = false
     val done get() = finish >= 0f
     val speed get() = hypot(vx, vy)
     /** Velocità lungo la direzione del kart (negativa in retromarcia). */
@@ -118,10 +153,18 @@ class KartPickup(val x: Float, val y: Float) {
     val active get() = respawn <= 0f
 }
 
+/** Macchia d'olio lasciata da [owner]: chi ci passa sopra fa un testacoda; dura [KartRace.OIL_LIFE] secondi. */
+class KartOil(val x: Float, val y: Float, val owner: Int) {
+    var age = 0f
+}
+
 /** Palla lanciata: va avanti, punta il kart più vicino davanti a sé e lo ferma per mezzo secondo. */
 class KartBall(var x: Float, var y: Float, var a: Float, val owner: Int, val speed: Float) {
     var life = KartRace.BALL_LIFE
     var idx = 0
+    /** Posizione al passo prima (per il disegno interpolato). */
+    var px = x
+    var py = y
 }
 
 /**
@@ -160,6 +203,12 @@ class KartRace(
     val finishOrder = ArrayList<Kart>()
     val pickups = ArrayList<KartPickup>()
     val balls = ArrayList<KartBall>()
+    val oils = ArrayList<KartOil>()
+    /**
+     * Oggetti solidi del bordo pista (alberi, gomme, lampioni…): dipendono dalla grafica scelta,
+     * li passa il gioco ([KartScenery.obstacles]).
+     */
+    var obstacles: KartObstacles = KartObstacles.EMPTY
     private var acc = 0f
 
     init {
@@ -172,6 +221,9 @@ class KartRace(
             k.y = track.y[s] + track.ny[s] * side
             k.a = atan2(track.ty[s], track.tx[s])
             k.idx = s
+            k.px = k.x
+            k.py = k.y
+            k.pa = k.a
         }
         // File di tre oggetti di traverso alla pista.
         for (f in track.def.items) {
@@ -201,12 +253,38 @@ class KartRace(
         }
     }
 
+    /**
+     * Frazione del passo in corso già trascorsa (0..1): il disegno mostra lo stato a metà fra il passo
+     * prima ([Kart.px]…) e l'ultimo.
+     */
+    val alpha: Float get() = (acc / STEP).coerceIn(0f, 1f)
+
     fun step(h: Float) {
         ranksCache = null
+        // Riferimento dell'elastico dei robot: il giocatore vero più avanti ancora in gara (-1 = nessuno).
+        leadHuman = -1f
+        for (k in karts) {
+            k.px = k.x
+            k.py = k.y
+            k.pa = k.a
+            if (!k.bot && !k.done) leadHuman = max(leadHuman, progress(k))
+        }
+        for (b in balls) {
+            b.px = b.x
+            b.py = b.y
+        }
         time += h
-        if (phase == Phase.COUNTDOWN && time >= 0f) phase = Phase.RACE
-        karts.forEachIndexed { i, k ->
+        if (phase == Phase.COUNTDOWN && time >= 0f) {
+            phase = Phase.RACE
+            launch()
+        }
+        for (i in karts.indices) {
+            val k = karts[i]
             val inp = if (k.bot) botInput(i, k, botInputs[i], h) else inputs[i]
+            if (phase == Phase.COUNTDOWN) {
+                // Partenza a razzo: conta da quando si tiene premuta la derapata (mollando si riparte da capo).
+                if (!inp.drift) k.startPress = Float.NaN else if (k.startPress.isNaN()) k.startPress = time
+            }
             if (inp.use) {
                 useItem(i)
                 inp.use = false
@@ -214,10 +292,42 @@ class KartRace(
             physics(k, inp, h)
         }
         collide()
+        for (k in karts) obstacles.collide(k)
         updatePickups(h)
         updateBalls(h)
-        if (phase == Phase.RACE && karts.filter { !it.bot }.let { it.isNotEmpty() && it.all { k -> k.done } }) {
-            phase = Phase.FINISHED
+        updateOils(h)
+        if (phase == Phase.RACE && allHumansDone()) phase = Phase.FINISHED
+    }
+
+    private fun allHumansDone(): Boolean {
+        var humans = 0
+        for (k in karts) {
+            if (k.bot) continue
+            if (!k.done) return false
+            humans++
+        }
+        return humans > 0
+    }
+
+    /**
+     * Il via: chi tiene premuta la derapata da meno di [ROCKET_WINDOW] secondi (cioè l'ha premuta dopo
+     * l'ultimo bip) parte a razzo; chi la tiene da prima brucia la partenza e slitta. I robot partono a
+     * razzo con la probabilità del loro livello.
+     */
+    private fun launch() {
+        for ((i, k) in karts.withIndex()) {
+            val held = if (k.bot) false else inputs[i].drift && !k.startPress.isNaN()
+            k.start = when {
+                k.bot -> if (rnd.nextFloat() < bots.rocket) 1 else 0
+                !held -> 0
+                k.startPress >= -ROCKET_WINDOW -> 1
+                else -> -1
+            }
+            when (k.start) {
+                1 -> giveBoost(k, ROCKET_T, ROCKET_MUL)
+                -1 -> k.spin = SPIN_T
+            }
+            k.startPress = Float.NaN
         }
     }
 
@@ -225,6 +335,17 @@ class KartRace(
     fun ranks(): List<Kart> = ranksCache ?: karts.sortedByDescending { progress(it) }.also { ranksCache = it }
 
     private var ranksCache: List<Kart>? = null
+    private var leadHuman = -1f
+
+    /**
+     * Elastico: robot molto avanti al giocatore più avanti rallentano un poco ([RB_AHEAD]), molto dietro
+     * accelerano un poco ([BotLevel.catchUp]); pieno a [RB_RANGE] unità di distanza lungo la pista.
+     */
+    internal fun rubberBand(k: Kart): Float {
+        if (leadHuman < 0f || phase != Phase.RACE) return 1f
+        val gap = (progress(k) - leadHuman) * KartTrack.STEP / RB_RANGE
+        return if (gap > 0f) 1f - min(gap, 1f) * RB_AHEAD else 1f + min(-gap, 1f) * bots.catchUp
+    }
 
     private fun progress(k: Kart): Float =
         if (k.done) 1e9f - k.finish else (k.lap * track.size + k.idx).toFloat()
@@ -240,7 +361,7 @@ class KartRace(
             for (k in karts) {
                 if (k.item != KartItem.NONE || k.done) continue
                 if (hypot(k.x - p.x, k.y - p.y) < PICKUP_R) {
-                    k.item = if (rnd.nextFloat() < 0.55f) KartItem.BOOST else KartItem.BALL
+                    k.item = rollItem(k)
                     k.itemT = 0f
                     p.respawn = PICKUP_RESPAWN
                     break
@@ -249,7 +370,23 @@ class KartRace(
         }
     }
 
-    /** Usa l'oggetto del kart [i]: Turbo = più veloce per un po'; Palla = lanciata in avanti. */
+    /**
+     * Oggetto a caso, pesato sulla posizione: chi è davanti trova più spesso Scudo e Olio (difesa), chi
+     * è dietro più spesso il Turbo per recuperare.
+     */
+    private fun rollItem(k: Kart): KartItem {
+        val n = karts.size
+        val f = if (n > 1) ranks().indexOf(k).toFloat() / (n - 1) else 0.5f
+        val w = itemWeights(f)
+        var r = rnd.nextFloat() * w.sum()
+        for (j in w.indices) {
+            r -= w[j]
+            if (r <= 0f) return ROLL_ITEMS[j]
+        }
+        return ROLL_ITEMS.last()
+    }
+
+    /** Usa l'oggetto del kart [i]: Turbo = più veloce per un po'; Palla = lanciata in avanti; Scudo; Olio dietro. */
     fun useItem(i: Int) {
         val k = karts[i]
         if (phase == Phase.COUNTDOWN || k.stun > 0f) return
@@ -261,8 +398,43 @@ class KartRace(
                 b.idx = k.idx
                 balls += b
             }
+            KartItem.SHIELD -> k.shield = SHIELD_T
+            KartItem.OIL -> oils += KartOil(k.x - cos(k.a) * 30f, k.y - sin(k.a) * 30f, i)
         }
         k.item = KartItem.NONE
+    }
+
+    /** Olio: chi ci passa sopra fa un testacoda (chi l'ha lasciato è al sicuro per un attimo); lo scudo lo assorbe. */
+    private fun updateOils(h: Float) {
+        val it = oils.iterator()
+        while (it.hasNext()) {
+            val o = it.next()
+            o.age += h
+            if (o.age > OIL_LIFE) {
+                it.remove()
+                continue
+            }
+            for ((j, k) in karts.withIndex()) {
+                if (k.done || k.slide > 0f || k.stun > 0f) continue
+                if (j == o.owner && o.age < OIL_SAFE) continue
+                val dx = k.x - o.x
+                val dy = k.y - o.y
+                if (dx * dx + dy * dy > (OIL_R + KART_R) * (OIL_R + KART_R)) continue
+                if (k.shield > 0f) {
+                    k.shield = 0f
+                } else {
+                    k.slide = SLIDE_T
+                    k.slideA = k.a
+                    // Gira dalla parte verso cui si scivola sulla macchia.
+                    k.slideDir = if (dx * -sin(k.a) + dy * cos(k.a) >= 0f) 1f else -1f
+                    k.drifting = false
+                    k.driftT = 0f
+                    k.boost = 0f
+                }
+                it.remove()
+                break
+            }
+        }
     }
 
     private fun updateBalls(h: Float) {
@@ -301,16 +473,29 @@ class KartRace(
                 it.remove()
                 continue
             }
-            val hit = karts.withIndex().firstOrNull { (j, k) -> j != b.owner && hypot(k.x - b.x, k.y - b.y) < KART_R + BALL_R }
+            var hit: Kart? = null
+            for (j in karts.indices) {
+                val k = karts[j]
+                // Chi è già arrivato non si colpisce più (prima sì: mirava solo ai kart in gara ma li urtava tutti).
+                if (j != b.owner && !k.done && hypot(k.x - b.x, k.y - b.y) < KART_R + BALL_R) {
+                    hit = k
+                    break
+                }
+            }
             if (hit != null) {
-                val k = hit.value
+                val k = hit
+                it.remove()
+                if (k.shield > 0f) {
+                    // Lo scudo para la palla e si consuma.
+                    k.shield = 0f
+                    continue
+                }
                 k.stun = STUN
                 k.vx = 0f
                 k.vy = 0f
                 k.boost = 0f
                 k.drifting = false
                 k.driftT = 0f
-                it.remove()
             }
         }
     }
@@ -325,12 +510,16 @@ class KartRace(
         } else if (abs(bend) > CURVE_IN) {
             k.inCurve = true
             k.mistakeSide = 0f
+            // Questa curva si fa in derapata? (si parte solo se si fa abbastanza decisa: [botDrift])
+            val driftRoll = rnd.nextFloat()
             if (phase == Phase.RACE && rnd.nextFloat() < bots.curveMiss) {
                 // Troppo stretta (verso l'interno, cioè dalla parte in cui gira: normale a destra se gira a
                 // destra) o troppo larga; quanto: fra metà e tutto [BotLevel.missSize] mezze larghezze.
                 val side = if (rnd.nextBoolean()) 1f else -1f
                 k.mistakeSide = sign(bend) * side * bots.missSize * (0.5f + rnd.nextFloat() * 0.5f) * track.width / 2
             }
+            // Una curva sbagliata apposta non si fa anche in derapata (si finirebbe sul prato).
+            k.wantDrift = phase == Phase.RACE && k.mistakeSide == 0f && driftRoll < bots.drift
         }
         // Il robot si sposta piano verso la linea sbagliata (niente scatti) e dopo la curva torna sulla sua corsia.
         val target = if (k.inCurve && k.mistakeSide != 0f) 1f else 0f
@@ -339,27 +528,77 @@ class KartRace(
         val t = track.wrap(k.idx + 16)
         val gx = track.x[t] + track.nx[t] * lane
         val gy = track.y[t] + track.ny[t] * lane
-        var d = atan2(gy - k.y, gx - k.x) - k.a
+        // In derapata il muso punta verso l'interno e il kart scivola verso l'esterno: si mira con la
+        // direzione di moto, altrimenti il robot si allarga e all'uscita (mezzo secondo dritto) va sul prato.
+        val heading = if (k.drifting && k.speed > 50f) atan2(k.vy, k.vx) else k.a
+        var d = atan2(gy - k.y, gx - k.x) - heading
         d = atan2(sin(d), cos(d))
         val v = k.speed
         inp.steer = (d * 2.6f).coerceIn(-1f, 1f)
-        inp.gas = v < maxSpeed * k.skill * bots.speed
+        // Il limite del robot sale coi turbo (prima non acceleravano oltre il loro limite e il turbo
+        // non serviva quasi a niente) e cambia con l'elastico.
+        val cap = maxSpeed * k.skill * bots.speed * rubberBand(k) * (if (k.boost > 0f) k.boostMul else 1f)
+        inp.gas = v < cap
         inp.brake = abs(d) > 0.7f && v > 380f * maxSpeed / 600f
         inp.reverse = false
-        inp.drift = false
+        inp.drift = botDrift(k, bend)
         // Oggetti: il Turbo dopo un attimo in rettilineo; la Palla quando c'è qualcuno davanti (o dopo 8 s).
         if (k.item != KartItem.NONE && phase == Phase.RACE) {
             k.itemT += h
             inp.use = when (k.item) {
                 KartItem.BOOST -> k.itemT > 1f && abs(d) < 0.15f && !k.off
-                KartItem.BALL -> k.itemT > 8f || karts.withIndex().any { (j, o) ->
-                    j != i && !o.done && hypot(o.x - k.x, o.y - k.y) < 700f &&
-                        cos(atan2(o.y - k.y, o.x - k.x) - k.a) > 0.9f
-                } && k.itemT > 0.5f
+                KartItem.BALL -> k.itemT > 8f || anyoneAt(i, k, 700f, 0.9f) && k.itemT > 0.5f
+                // Lo scudo appena preso (dura poco: tenerlo in mano non protegge).
+                KartItem.SHIELD -> k.itemT > 1f
+                // L'olio quando c'è qualcuno dietro, vicino (o dopo 8 s).
+                KartItem.OIL -> k.itemT > 8f || anyoneAt(i, k, 600f, -0.8f, behind = true) && k.itemT > 0.5f
                 KartItem.NONE -> false
             }
         }
         return inp
+    }
+
+    /**
+     * C'è un altro kart in gara entro [dist] davanti al kart [k] (coseno dell'angolo col muso > [cosMin]),
+     * o dietro con [behind] (coseno < [cosMin]).
+     */
+    private fun anyoneAt(i: Int, k: Kart, dist: Float, cosMin: Float, behind: Boolean = false): Boolean {
+        for (j in karts.indices) {
+            val o = karts[j]
+            if (j == i || o.done || hypot(o.x - k.x, o.y - k.y) >= dist) continue
+            val c = cos(atan2(o.y - k.y, o.x - k.x) - k.a)
+            if (if (behind) c < cosMin else c > cosMin) return true
+        }
+        return false
+    }
+
+    /**
+     * Derapata dei robot: parte in curva quando lo sterzo va già dalla parte della curva. Si molla
+     * (in curva dopo il secondo livello, a fine curva appena si può) solo se il mezzo secondo "dritto"
+     * dell'uscita resta sull'asfalto: altrimenti si continua a girare in derapata.
+     */
+    private fun botDrift(k: Kart, bend: Float): Boolean {
+        if (!k.wantDrift) return false
+        if (k.drifting) {
+            if (k.driftT > BOT_DRIFT_MAX || k.off) return false
+            val ready = !k.inCurve || k.driftT >= DRIFT_LEVELS[1]
+            return !(ready && straightExitOnTrack(k))
+        }
+        return k.inCurve && abs(bend) > CURVE_DRIFT && k.steer * sign(bend) > 0.35f && k.speed > maxSpeed * 0.45f
+    }
+
+    /**
+     * Mollando ora la derapata il kart va dritto per [DRIFT_EXIT_HOLD] secondi nella direzione di moto:
+     * il punto a metà e quello d'arrivo restano sull'asfalto?
+     */
+    private fun straightExitOnTrack(k: Kart): Boolean {
+        for (f in EXIT_CHECK) {
+            val px = k.x + k.vx * DRIFT_EXIT_HOLD * f
+            val py = k.y + k.vy * DRIFT_EXIT_HOLD * f
+            val j = track.nearest(px, py, k.idx, 80)
+            if (abs(track.offset(j, px, py)) > track.width * 0.38f) return false
+        }
+        return true
     }
 
     // ------------------------------------------------------------------ Fisica
@@ -374,7 +613,8 @@ class KartRace(
         // Pista o prato: distanza dal campione più vicino.
         k.idx = track.nearest(k.x, k.y, k.idx)
         val offset = track.offset(k.idx, k.x, k.y)
-        k.off = abs(offset) > track.width / 2 + 6f
+        // I cordoli contano come asfalto (prima si rallentava già sulla loro metà esterna).
+        k.off = abs(offset) > track.width / 2 + KERB
         val vmax = (if (k.off) maxSpeed * 0.5f else maxSpeed) * (if (k.boost > 0f) k.boostMul else 1f)
 
         if (k.stun > 0f) {
@@ -387,11 +627,18 @@ class KartRace(
             countLap(k)
             return
         }
+        if (k.shield > 0f) k.shield = max(0f, k.shield - dt)
+        if (k.slide > 0f) {
+            slidePhysics(k, offset, dt)
+            return
+        }
 
         // Acceleratore sempre acceso; Freno = ci si ferma e si resta fermi; Retro = frena e poi indietro.
         val racing = phase != Phase.COUNTDOWN && (!k.done || k.bot)
         val accel = ACC * (maxSpeed / 600f)
-        if (racing && inp.gas && !inp.brake && !inp.reverse) {
+        // Partenza bruciata: le ruote girano a vuoto.
+        if (k.spin > 0f) k.spin = max(0f, k.spin - dt)
+        if (racing && inp.gas && !inp.brake && !inp.reverse && k.spin <= 0f) {
             s += accel * dt * (if (k.boost > 0f) 1.8f else 1f) * max(0f, 1f - s / vmax)
         }
         // In derapata parte della velocità va di lato: il limite vale per la velocità totale (scivolare non fa andare più forte).
@@ -435,12 +682,13 @@ class KartRace(
         k.wrongT = if (along < -60f && !k.done) k.wrongT + dt else 0f
         // In derapata lo sterzo dice solo quanto si curva: verso l'interno stretto, al contrario largo
         // (ma sempre dalla parte della derapata, scivolando). In retromarcia lo sterzo si inverte (s negativa).
+        val sens = if (k.bot) min(driftSens, BOT_DRIFT_SENS) else driftSens
         val turn = if (k.drifting) {
             // +1 = sterzo verso l'interno (continua a girarsi), 0 = neutro, -1 = al contrario: si va un poco
             // dall'altra parte (DRIFT_MIN negativo). Scelto dall'utente dopo due prove.
             val inward = (k.steer * k.driftDir).coerceIn(-1f, 1f)
             val amount = if (inward >= 0f) DRIFT_MID + (1f - DRIFT_MID) * inward else DRIFT_MID + (DRIFT_MID - DRIFT_MIN) * inward
-            k.driftDir * amount * (1f + 0.2f * driftSens)
+            k.driftDir * amount * (1f + 0.2f * sens)
         } else if (k.exitT > 0f) {
             // Dopo la derapata: prima dritti, poi lo sterzo torna a poco a poco.
             val control = ((DRIFT_EXIT_RAMP - k.exitT) / DRIFT_EXIT_RAMP).coerceIn(0f, 1f)
@@ -455,7 +703,7 @@ class KartRace(
             // Più sterzo verso l'interno = più di traverso; al contrario meno, ma sempre dal lato d'inizio.
             val inward = (k.steer * k.driftDir).coerceIn(-1f, 1f)
             val slip = (if (inward >= 0f) SLIP_MID + (SLIP_MAX - SLIP_MID) * inward else SLIP_MID + (SLIP_MID - SLIP_MIN) * inward) *
-                (0.6f + 1.6f * driftSens)
+                (0.6f + 1.6f * sens)
             val target = -k.driftDir * s * kotlin.math.tan(slip)
             lat += (target - lat) * min(1f, dt * SLIP_RATE)
         } else {
@@ -475,14 +723,39 @@ class KartRace(
         k.x += k.vx * dt
         k.y += k.vy * dt
 
-        // Barriera invisibile lontano dalla pista.
-        if (abs(offset) > track.width / 2 + 240f) {
+        barrier(k, offset)
+        countLap(k)
+    }
+
+    /** Barriera invisibile lontano dalla pista. */
+    private fun barrier(k: Kart, offset: Float) {
+        if (abs(offset) > track.width / 2 + BARRIER) {
             val sg = sign(offset)
             k.x -= track.nx[k.idx] * sg * 6f
             k.y -= track.ny[k.idx] * sg * 6f
             k.vx *= 0.9f
             k.vy *= 0.9f
         }
+    }
+
+    /**
+     * Testacoda sull'olio: il kart scivola dove andava rallentando, il muso fa un giro completo e
+     * torna dov'era (così alla fine si riparte dritti), comandi ignorati.
+     */
+    private fun slidePhysics(k: Kart, offset: Float, dt: Float) {
+        k.slide -= dt
+        if (k.slide <= 0f) {
+            k.slide = 0f
+            k.a = k.slideA + k.slideDir * TAU
+        } else {
+            k.a = k.slideA + k.slideDir * TAU * (1f - k.slide / SLIDE_T)
+        }
+        val f = exp(-dt * SLIDE_DRAG)
+        k.vx *= f
+        k.vy *= f
+        k.x += k.vx * dt
+        k.y += k.vy * dt
+        barrier(k, offset)
         countLap(k)
     }
 
@@ -591,12 +864,27 @@ class KartRace(
         /** Curva dei robot: si entra sopra [CURVE_IN] (bendAhead), si esce sotto [CURVE_OUT]. */
         const val CURVE_IN = 0.25f
         const val CURVE_OUT = 0.12f
+        /** Sopra questa curvatura ([bendAhead]) la curva è abbastanza lunga per farla in derapata. */
+        const val CURVE_DRIFT = 0.3f
+        /** Robot: derapata più lunga di così (secondi) si molla comunque. */
+        const val BOT_DRIFT_MAX = 4f
+        /** I robot derapano al massimo con questa sensibilità (la Forte del menu). */
+        const val BOT_DRIFT_SENS = 0.32f
+        /** Frazioni del mezzo secondo dritto dell'uscita da controllare (robot). */
+        private val EXIT_CHECK = floatArrayOf(0.5f, 1f)
+        /** Elastico: rallentamento massimo dei robot davanti, e distanza (unità) a cui è pieno. */
+        const val RB_AHEAD = 0.06f
+        const val RB_RANGE = 1500f
         /** Spinta dei turbo delle frecce e dell'oggetto. */
         const val BOOST_MUL = 1.3f
 
         /** Livello raggiunto dopo [t] secondi di derapata (0 = ancora fumo). */
         fun driftLevel(t: Float): Int = DRIFT_LEVELS.count { t >= it }
         const val KART_R = 13f
+        /** Oltre metà strada: fin qui è ancora asfalto (cordoli: 11 unità nella grafica di prima, 13 coi temi). */
+        const val KERB = 13f
+        /** Barriera invisibile, oltre metà strada (centro del kart). */
+        const val BARRIER = 240f
         const val PICKUP_R = 26f
         const val PICKUP_RESPAWN = 3f
         /** Durata del Turbo raccolto (secondi). */
@@ -607,6 +895,31 @@ class KartRace(
         const val BALL_TURN = 2.6f
         /** Colpito dalla palla: fermo del tutto per tanti secondi. */
         const val STUN = 0.5f
+        /** Durata dello scudo (secondi). */
+        const val SHIELD_T = 8f
+        /** Macchia d'olio: raggio, durata, secondi in cui chi l'ha lasciata non ci scivola. */
+        const val OIL_R = 26f
+        const val OIL_LIFE = 25f
+        const val OIL_SAFE = 1.5f
+        /** Testacoda: durata (un giro completo del muso) e quanto in fretta si rallenta. */
+        const val SLIDE_T = 0.9f
+        const val SLIDE_DRAG = 1.6f
+        /**
+         * Partenza a razzo: la derapata premuta da meno di tanti secondi al via (dopo l'ultimo bip) dà il
+         * turbo; premuta da prima, le ruote slittano per [SPIN_T] secondi.
+         */
+        const val ROCKET_WINDOW = 1f
+        const val ROCKET_T = 1f
+        const val ROCKET_MUL = 1.3f
+        const val SPIN_T = 0.8f
+        private const val TAU = (2 * Math.PI).toFloat()
+        /** Oggetti che si trovano e loro peso per il primo e per l'ultimo (in mezzo: via di mezzo). */
+        val ROLL_ITEMS = arrayOf(KartItem.BOOST, KartItem.BALL, KartItem.SHIELD, KartItem.OIL)
+        private val W_FIRST = floatArrayOf(0.15f, 0.25f, 0.3f, 0.3f)
+        private val W_LAST = floatArrayOf(0.55f, 0.35f, 0.05f, 0.05f)
+
+        /** Pesi degli oggetti per la posizione [f] (0 = primo, 1 = ultimo). */
+        fun itemWeights(f: Float): FloatArray = FloatArray(ROLL_ITEMS.size) { W_FIRST[it] + (W_LAST[it] - W_FIRST[it]) * f.coerceIn(0f, 1f) }
         /** Velocità dei singoli robot rispetto al loro livello: non vanno tutti uguali. */
         private val BOT_SKILL = floatArrayOf(1f, 0.97f, 0.95f, 0.99f)
     }

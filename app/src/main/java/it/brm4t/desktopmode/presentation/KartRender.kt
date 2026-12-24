@@ -274,7 +274,7 @@ internal class KartCam {
     var zoom = 1f
 
     /** [fovMul] < 1 allarga il campo visivo (velocità, turbo); il kart resta comunque all'80% dell'altezza. */
-    fun follow(k: Kart, vw: Float, vh: Float, top: Boolean, fovMul: Float = 1f) {
+    fun follow(k: Kart, alpha: Float, vw: Float, vh: Float, top: Boolean, fovMul: Float = 1f) {
         this.vw = vw
         this.vh = vh
         this.top = top
@@ -284,10 +284,15 @@ internal class KartCam {
         h = (vh * 0.8f - hor) * DIST / f
         // La camera segue lo sterzo con un filo di ritardo (e il muso con [Kart.camLag] dopo una derapata).
         // In derapata guarda in buona parte dove il kart va davvero: così il kart si vede di traverso.
-        val slip = if (k.drifting && k.speed > 50f) wrapPi(atan2(k.vy, k.vx) - k.a) * KartRace.CAM_SLIP else 0f
-        a = if (top) k.a else k.a + k.camLag - k.steer * 0.06f + slip
-        x = k.x - cos(a) * DIST
-        y = k.y - sin(a) * DIST
+        // Posizione e muso interpolati fra gli ultimi due passi della fisica (come il kart disegnato).
+        // Nel testacoda sull'olio la camera non gira col muso: resta dove guardava all'inizio.
+        val ka = if (k.slide > 0f) k.slideA else k.pa + (k.a - k.pa) * alpha
+        val kx = k.px + (k.x - k.px) * alpha
+        val ky = k.py + (k.y - k.py) * alpha
+        val slip = if (k.drifting && k.speed > 50f) wrapPi(atan2(k.vy, k.vx) - ka) * KartRace.CAM_SLIP else 0f
+        a = if (top) ka else ka + k.camLag - k.steer * 0.06f + slip
+        x = kx - cos(a) * DIST
+        y = ky - sin(a) * DIST
         zoom = vh / 620f
     }
 
@@ -327,6 +332,7 @@ private const val KIND_BALL = 3
 private const val KIND_PROP = 4
 private const val KIND_ARCH = 5
 private const val KIND_PART = 6
+private const val KIND_OIL = 7
 
 private const val TAU = (2 * PI).toFloat()
 
@@ -347,8 +353,11 @@ internal class KartRenderer(private val art: KartArt) {
     private val p = FloatArray(4)
     private val p2 = FloatArray(4)
     private val hills = Path()
-    private val minimap = Path()
     private val arch = Path()
+    /** Sagome riusate a ogni fotogramma (rombo degli oggetti, fiamme del turbo): niente Path nuovi. */
+    private val shape = Path()
+    /** Scritte sopra i riquadri e riquadro mappa (KartHud.kt). */
+    private val hud = KartHud(art)
     private var sprites = arrayOfNulls<Spr>(0)
     /** Lo shader si compila solo sul telefono: se non va, vista dall'alto invece di chiudere il gioco. */
     private var agslFailed = false
@@ -357,19 +366,17 @@ internal class KartRenderer(private val art: KartArt) {
     private val dst = RectF()
     private val srcRect = android.graphics.Rect()
     private val time0 = System.nanoTime()
+    /** Posizione e muso dei kart interpolati per il fotogramma (li riempie drawSprites). */
+    private var ix = FloatArray(0)
+    private var iy = FloatArray(0)
+    private var ia = FloatArray(0)
 
     /** Sagoma da disegnare: [kind] dice cosa è (albero, kart, oggetto, palla…), [ref] quale. */
     private class Spr(var dz: Float = 0f, var sx: Float = 0f, var sy: Float = 0f, var s: Float = 0f, var kind: Int = 0, var ref: Int = 0)
 
-    init {
-        val t = art.track
-        for (i in 0 until t.size) {
-            val mx = t.x[i] / t.world
-            val my = t.y[i] / t.world
-            if (i == 0) minimap.moveTo(mx, my) else minimap.lineTo(mx, my)
-        }
-        minimap.close()
-    }
+    /** Riquadro senza giocatore (3 schermi: il quarto): mappa grande con i kart e classifica. */
+    fun drawMapPanel(scope: DrawScope, x0: Float, y0: Float, w: Float, h: Float, race: KartRace, colors: List<Color>, measurer: TextMeasurer) =
+        hud.drawMapPanel(scope, x0, y0, w, h, race, colors, measurer)
 
     /** Lo shader dei temi non si è compilato su questo telefono: si usa il fondo di prima (con montagne e oggetti nuovi). */
     private var themeShaderFailed = false
@@ -433,7 +440,7 @@ internal class KartRenderer(private val art: KartArt) {
         }
         val top = Build.VERSION.SDK_INT < 33 || agslFailed
         val fovMul = if (gfx.fov && fx != null && kartIndex < KartFx.MAX_KARTS) fx.fov[kartIndex] else 1f
-        cam.follow(k, vw, vh, top, fovMul)
+        cam.follow(k, race.alpha, vw, vh, top, fovMul)
         cam.a = wrapPi(cam.a)
         val u = min(vh / 720f, vw / 1280f) * 1.1f
         val sh = if (gfx.shake && fx != null && kartIndex < KartFx.MAX_KARTS) fx.shake[kartIndex] else 0f
@@ -451,81 +458,7 @@ internal class KartRenderer(private val art: KartArt) {
                 if (!top && gfx.speedLines && level >= 1 && k.boost > 0f) drawSpeedLines(u)
             }
             translate(vpX, vpY) {
-                if (hud) {
-                    if (gfx.newHud) drawHudNew(race, k, kartIndex, colors, accent, measurer, split)
-                    else drawHud(race, k, kartIndex, colors, accent, measurer, split)
-                }
-            }
-        }
-    }
-
-    /** Testo misurato al momento (TextMeasurer tiene in memoria gli ultimi: niente ricomposizione). */
-    private fun DrawScope.label(
-        measurer: TextMeasurer, s: String, x: Float, y: Float, sizePx: Float, c: Color,
-        bold: Boolean = false, alignRight: Boolean = false, center: Boolean = false,
-    ) {
-        val layout = measurer.measure(s, TextStyle(fontSize = (sizePx / density / fontScale).sp(), color = c, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal))
-        val dx = when {
-            alignRight -> layout.size.width.toFloat()
-            center -> layout.size.width / 2f
-            else -> 0f
-        }
-        drawText(layout, topLeft = Offset(x - dx, y))
-    }
-
-    /**
-     * Testo grande col contorno scuro (scritte nuove): [fill] colore o sfumatura; [scale] e
-     * [alpha] per le animazioni (si misura sempre alla stessa grandezza: la cache resta valida).
-     * Ritorna la larghezza.
-     */
-    private fun DrawScope.bigText(
-        measurer: TextMeasurer, s: String, x: Float, y: Float, sizePx: Float, fill: Brush, outline: Float,
-        center: Boolean = false, scale: Float = 1f, alpha: Float = 1f, weight: FontWeight = FontWeight.ExtraBold,
-    ): Float {
-        val fs = (sizePx / density / fontScale).sp()
-        val base = TextStyle(fontSize = fs, fontWeight = weight)
-        val strokeL = measurer.measure(s, base.copy(color = Color.Black.copy(alpha = 0.6f), drawStyle = Stroke(outline, join = androidx.compose.ui.graphics.StrokeJoin.Round)))
-        val fillL = measurer.measure(s, base.copy(brush = fill))
-        val w = fillL.size.width.toFloat()
-        val left = if (center) x - w / 2 else x
-        withTransform({ scale(scale, scale, Offset(left + w / 2, y + fillL.size.height / 2f)) }) {
-            drawText(strokeL, topLeft = Offset(left, y), alpha = alpha)
-            drawText(fillL, topLeft = Offset(left, y), alpha = alpha)
-        }
-        return w
-    }
-
-    /**
-     * Riquadro senza giocatore (3 schermi: il quarto): mappa grande con i kart e classifica.
-     */
-    fun drawMapPanel(scope: DrawScope, x0: Float, y0: Float, w: Float, h: Float, race: KartRace, colors: List<Color>, measurer: TextMeasurer) = with(scope) {
-        translate(x0, y0) {
-            clipRect(0f, 0f, w, h) {
-                drawRect(Color(0xFF101116))
-                val u = min(h / 720f, w / 1280f) * 1.1f
-                val t = art.track
-                val side = min(w * 0.5f, h * 0.84f)
-                val ox = w * 0.05f
-                val oy = (h - side) / 2
-                withTransform({
-                    translate(ox, oy)
-                    scale(side, side, Offset.Zero)
-                }) {
-                    drawPath(minimap, Color.White.copy(alpha = 0.22f), style = Stroke(width = max(6f, t.width * side / t.world) / side))
-                }
-                race.karts.forEachIndexed { i, k ->
-                    drawCircle(colors[i], 8f * u, Offset(ox + k.x / t.world * side, oy + k.y / t.world * side))
-                }
-                val lx = ox + side + w * 0.05f
-                label(measurer, "Classifica", lx, h * 0.12f, 20f * u, Color(0xFF6F7480), bold = true)
-                race.ranks().forEachIndexed { j, k ->
-                    val i = race.karts.indexOf(k)
-                    val yy = h * 0.12f + (44f + j * 48f) * u
-                    drawRoundRect(colors[i], Offset(lx, yy + 4f * u), Size(6f * u, 28f * u), CornerRadius(3f * u))
-                    label(measurer, "${j + 1}°  ${k.name}", lx + 16f * u, yy, 24f * u, Color(0xFFE8EAEE), bold = true)
-                    val info = if (k.done) KartGame.formatTime(k.finish) else "giro ${k.lap.coerceIn(1, race.laps)}/${race.laps}"
-                    label(measurer, info, w - 24f * u, yy + 4f * u, 18f * u, Color(0xFFA3A8B3), alignRight = true)
-                }
+                if (hud) this@KartRenderer.hud.draw(this, vw, vh, race, k, kartIndex, colors, accent, measurer, split, gfx.newHud)
             }
         }
     }
@@ -679,10 +612,29 @@ internal class KartRenderer(private val art: KartArt) {
         } else {
             for (tr in 0 until trees.size / 3) add(trees[tr * 3], trees[tr * 3 + 1], KIND_TREE, tr, 2600f)
         }
-        race.pickups.forEachIndexed { i, pk -> if (pk.active) add(pk.x, pk.y, KIND_PICKUP, i, 2200f) }
-        race.balls.forEachIndexed { i, b -> add(b.x, b.y, KIND_BALL, i, 2600f) }
+        for (i in race.pickups.indices) {
+            val pk = race.pickups[i]
+            if (pk.active) add(pk.x, pk.y, KIND_PICKUP, i, 2200f)
+        }
+        for (i in race.oils.indices) add(race.oils[i].x, race.oils[i].y, KIND_OIL, i, 2200f)
+        val al = race.alpha
+        for (i in race.balls.indices) {
+            val b = race.balls[i]
+            add(b.px + (b.x - b.px) * al, b.py + (b.y - b.py) * al, KIND_BALL, i, 2600f)
+        }
+        if (ix.size < race.karts.size) {
+            ix = FloatArray(race.karts.size)
+            iy = FloatArray(race.karts.size)
+            ia = FloatArray(race.karts.size)
+        }
         // Un kart attaccato alla camera (chi segue da vicino) diventerebbe enorme: si salta.
-        race.karts.forEachIndexed { i, k -> add(k.x, k.y, KIND_KART, i, 1e9f, if (gfx.kart3d && !cam.top) 45f else 0f) }
+        for (i in race.karts.indices) {
+            val k = race.karts[i]
+            ix[i] = k.px + (k.x - k.px) * al
+            iy[i] = k.py + (k.y - k.py) * al
+            ia[i] = k.pa + (k.a - k.pa) * al
+            add(ix[i], iy[i], KIND_KART, i, 1e9f, if (gfx.kart3d && !cam.top) 45f else 0f)
+        }
         if (parts) for (j in 0 until fx!!.count) add(fx.px[j], fx.py[j], KIND_PART, j, 1600f)
         // Dal più lontano al più vicino.
         java.util.Arrays.sort(sprites, 0, n) { a, b -> b!!.dz.compareTo(a!!.dz) }
@@ -694,6 +646,7 @@ internal class KartRenderer(private val art: KartArt) {
                 KIND_ARCH -> drawArch(accent)
                 KIND_PART -> drawParticle(sp, fx!!, accent)
                 KIND_PICKUP -> drawPickup(sp, race.time + sp.ref * 0.4f, accent)
+                KIND_OIL -> race.oils.getOrNull(sp.ref)?.let { drawOil(sp, it) }
                 KIND_BALL -> race.balls.getOrNull(sp.ref)?.let { drawBall(sp, colors[it.owner]) }
                 else -> {
                     val k = race.karts[sp.ref]
@@ -708,6 +661,7 @@ internal class KartRenderer(private val art: KartArt) {
                         drawKart(sp, k, colors[sp.ref], accent, drift = !parts, hop = bounce)
                     }
                     if (gfx.kart3d && !cam.top && k.drifting && !parts) drawDriftFx(sp.sx, sp.sy, 24f * sp.s, 15f * sp.s, sp.s, k, accent)
+                    if (k.shield > 0f) drawShield(sp, bounce, k.shield)
                 }
             }
         }
@@ -741,7 +695,8 @@ internal class KartRenderer(private val art: KartArt) {
         if (!cam.project(t.x[0] + t.nx[0] * off, t.y[0] + t.ny[0] * off, p)) return
         if (!cam.project(t.x[0] - t.nx[0] * off, t.y[0] - t.ny[0] * off, p2)) return
         val pillar = Color(0xFF2B2E36)
-        for (q in arrayOf(p, p2)) drawRect(pillar, Offset(q[0] - 5f * q[2], q[1] - 112f * q[2]), Size(10f * q[2], 112f * q[2]))
+        drawRect(pillar, Offset(p[0] - 5f * p[2], p[1] - 112f * p[2]), Size(10f * p[2], 112f * p[2]))
+        drawRect(pillar, Offset(p2[0] - 5f * p2[2], p2[1] - 112f * p2[2]), Size(10f * p2[2], 112f * p2[2]))
         fun px(tt: Float) = p[0] + (p2[0] - p[0]) * tt
         fun py(tt: Float, hh: Float) = (p[1] - hh * p[2]) + ((p2[1] - hh * p2[2]) - (p[1] - hh * p[2])) * tt
         for (c in 0 until 16) for (row in 0..1) {
@@ -788,12 +743,35 @@ internal class KartRenderer(private val art: KartArt) {
         val hh = 15f * s
         val cy = if (cam.top) sp.sy else sp.sy - (24f + sin(t * 4f) * 4f) * s
         if (!cam.top) drawOval(Color.Black.copy(alpha = 0.35f), Offset(sp.sx - 12f * s, sp.sy - 3f * s), Size(24f * s, 6f * s))
-        val d = Path().apply {
-            moveTo(sp.sx, cy - hh); lineTo(sp.sx + hw, cy); lineTo(sp.sx, cy + hh); lineTo(sp.sx - hw, cy); close()
-        }
+        val d = shape
+        d.reset()
+        d.moveTo(sp.sx, cy - hh); d.lineTo(sp.sx + hw, cy); d.lineTo(sp.sx, cy + hh); d.lineTo(sp.sx - hw, cy); d.close()
         drawPath(d, accent.copy(alpha = 0.85f))
         drawPath(d, Color.White, style = Stroke(max(1f, 2f * s)))
         drawCircle(Color.White, 3.5f * s, Offset(sp.sx, cy))
+    }
+
+    /**
+     * Macchia d'olio: un'ellisse scura stesa sul terreno (in prospettiva l'altezza è la larghezza ×
+     * altezza della camera / distanza) con un riflesso; appare e sparisce sfumando.
+     */
+    private fun DrawScope.drawOil(sp: Spr, o: KartOil) {
+        val r = KartRace.OIL_R * sp.s
+        val ry = if (cam.top) r else r * (cam.h / sp.dz.coerceAtLeast(1f)).coerceIn(0.08f, 1f)
+        val fade = min(1f, o.age * 4f) * ((KartRace.OIL_LIFE - o.age) / 2f).coerceIn(0f, 1f)
+        drawOval(Color(0xFF0B0B10).copy(alpha = 0.85f * fade), Offset(sp.sx - r, sp.sy - ry), Size(r * 2, ry * 2))
+        drawOval(Color(0xFF3B3560).copy(alpha = 0.55f * fade), Offset(sp.sx - r * 0.55f, sp.sy - ry * 0.7f), Size(r * 0.7f, ry * 0.5f))
+    }
+
+    /** Scudo: bolla trasparente attorno al kart; negli ultimi 2 secondi lampeggia. */
+    private fun DrawScope.drawShield(sp: Spr, bounce: Float, left: Float) {
+        if (left < 2f && ((left * 8f).toInt() and 1) == 1) return
+        val s = sp.s
+        val c = Offset(sp.sx, sp.sy - bounce - 13f * s)
+        val r = 25f * s
+        drawCircle(SHIELD_COL.copy(alpha = 0.18f), r, c)
+        drawCircle(SHIELD_COL.copy(alpha = 0.75f), r, c, style = Stroke(max(1f, 2f * s)))
+        drawCircle(Color.White.copy(alpha = 0.5f), r * 0.18f, c + Offset(-r * 0.45f, -r * 0.45f))
     }
 
     /** Palla lanciata: sfera col colore di chi l'ha lanciata, con ombra e riflesso. */
@@ -827,7 +805,9 @@ internal class KartRenderer(private val art: KartArt) {
     private fun DrawScope.drawKart3d(sp: Spr, k: Kart, bounce: Float, shadow: Float, yaw: Float) {
         val s = sp.s
         drawOval(Color.Black.copy(alpha = shadow), Offset(sp.sx - 18f * s, sp.sy - 5f * s), Size(36f * s, 10f * s))
-        val rel = yaw - atan2(k.y - cam.y, k.x - cam.x)
+        val kx = ix[sp.ref]
+        val ky = iy[sp.ref]
+        val rel = yaw - atan2(ky - cam.y, kx - cam.x)
         val f = KartAtlas.frame(rel)
         val cell = KartAtlas.CELL
         val dw = cell * s / KartAtlas.PXU
@@ -841,7 +821,8 @@ internal class KartRenderer(private val art: KartArt) {
         nc.restore()
         if (k.boost > 0f && cos(rel) > -0.2f) {
             val atlas = art.propAtlas
-            if (cam.project(k.x - cos(k.a) * 21f, k.y - sin(k.a) * 21f, p2)) {
+            val ka = ia[sp.ref]
+            if (cam.project(kx - cos(ka) * 21f, ky - sin(ka) * 21f, p2)) {
                 val r = (9f + Random.nextFloat() * 4f) * p2[2]
                 val cy = p2[1] - 7f * p2[2] - bounce
                 if (atlas != null) {
@@ -869,11 +850,11 @@ internal class KartRenderer(private val art: KartArt) {
         if (cam.top) {
             withTransform({
                 translate(x, y)
-                rotate(Math.toDegrees((k.a - cam.a).toDouble()).toFloat(), Offset.Zero)
+                rotate(Math.toDegrees((ia[sp.ref] - cam.a).toDouble()).toFloat(), Offset.Zero)
             }) {
                 drawRoundRect(Color.Black.copy(alpha = 0.35f), Offset(-9f * s, -13f * s), Size(20f * s, 28f * s), CornerRadius(6f * s))
-                for ((ax, ay) in listOf(-10f to -10f, 6f to -10f, -10f to 5f, 6f to 5f)) {
-                    drawRoundRect(Color(0xFF111111), Offset(ax * s, ay * s), Size(4f * s, 7f * s), CornerRadius(1.5f * s))
+                for (w in 0 until TOP_WHEELS.size / 2) {
+                    drawRoundRect(Color(0xFF111111), Offset(TOP_WHEELS[w * 2] * s, TOP_WHEELS[w * 2 + 1] * s), Size(4f * s, 7f * s), CornerRadius(1.5f * s))
                 }
                 drawRoundRect(color, Offset(-7f * s, -13f * s), Size(14f * s, 26f * s), CornerRadius(5f * s))
                 drawCircle(Color.White, 4f * s, Offset(0f, 2f * s))
@@ -902,13 +883,13 @@ internal class KartRenderer(private val art: KartArt) {
         drawRect(color, Offset(x + lean - h * 0.34f, y - h * 1.16f), Size(h * 0.68f, h * 0.09f))
         if (k.drifting && drift) drawDriftFx(x, y, w, h, s, k, accent)
         if (k.boost > 0f) {
-            for (o in floatArrayOf(-0.18f, 0.18f)) {
-                val flame = Path().apply {
-                    moveTo(x + w * o - 3f * s, y - h * 0.3f)
-                    lineTo(x + w * o, y + (4f + Random.nextFloat() * 5f) * s)
-                    lineTo(x + w * o + 3f * s, y - h * 0.3f)
-                    close()
-                }
+            for (o in FLAME_OFFS) {
+                val flame = shape
+                flame.reset()
+                flame.moveTo(x + w * o - 3f * s, y - h * 0.3f)
+                flame.lineTo(x + w * o, y + (4f + Random.nextFloat() * 5f) * s)
+                flame.lineTo(x + w * o + 3f * s, y - h * 0.3f)
+                flame.close()
                 drawPath(flame, Color(0xFFFFCF5A))
             }
         }
@@ -960,182 +941,6 @@ internal class KartRenderer(private val art: KartArt) {
             }
         }
     }
-
-    private fun DrawScope.drawHud(race: KartRace, k: Kart, me: Int, colors: List<Color>, accent: Color, measurer: TextMeasurer, split: Boolean) {
-        val u = min(cam.vh / 720f, cam.vw / 1280f) * 1.1f
-        fun txt(s: String, x: Float, y: Float, sizePx: Float, c: Color, bold: Boolean = false, alignRight: Boolean = false, center: Boolean = false) =
-            label(measurer, s, x, y, sizePx, c, bold, alignRight, center)
-        // Schermo diviso: di chi è il riquadro, sotto la posizione.
-        if (split) txt(k.name, 18f * u, 98f * u, 18f * u, colors[me], bold = true)
-        val glass = Color(0xB80E0F14)
-        val line = Color.White.copy(alpha = 0.12f)
-        // Posizione, giro, tempo.
-        drawRoundRect(glass, Offset(14f * u, 14f * u), Size(210f * u, 78f * u), CornerRadius(14f * u))
-        drawRoundRect(line, Offset(14f * u, 14f * u), Size(210f * u, 78f * u), CornerRadius(14f * u), style = Stroke(1f))
-        val pos = race.ranks().indexOf(k) + 1
-        txt("$pos°", 26f * u, 18f * u, 46f * u, colors[me], bold = true)
-        txt("/ ${race.karts.size}", 86f * u, 46f * u, 18f * u, Color(0xFFA3A8B3))
-        txt("giro ${k.lap.coerceIn(1, race.laps)}/${race.laps}", 212f * u, 24f * u, 17f * u, Color(0xFFE8EAEE), bold = true, alignRight = true)
-        txt(KartGame.formatTime(if (k.done) k.finish else max(0f, race.time)), 212f * u, 52f * u, 17f * u, Color(0xFFA3A8B3), alignRight = true)
-        // Minimappa.
-        val ms = 150f * u
-        val mx = cam.vw - ms - 14f * u
-        val my = 14f * u
-        drawRoundRect(glass, Offset(mx, my), Size(ms, ms), CornerRadius(14f * u))
-        val inner = ms * 0.84f
-        val ox = mx + (ms - inner) / 2
-        val oy = my + (ms - inner) / 2
-        withTransform({
-            translate(ox, oy)
-            scale(inner, inner, Offset.Zero)
-        }) {
-            drawPath(minimap, Color.White.copy(alpha = 0.25f), style = Stroke(width = max(3f, art.track.width * inner / art.track.world) / inner))
-        }
-        race.karts.forEachIndexed { i, o ->
-            drawCircle(colors[i], (if (i == me) 5f else 4f) * u, Offset(ox + o.x / art.track.world * inner, oy + o.y / art.track.world * inner))
-        }
-        drawItemBox(k, me, colors, accent, u, glass, line)
-        drawDriftBar(k, accent, u, rounded = false)
-        // Conto alla rovescia e arrivo.
-        if (race.phase == KartRace.Phase.COUNTDOWN || race.time < 0.8f) {
-            val s = if (race.time < 0f) "${(-race.time).toInt() + 1}" else "Via!"
-            txt(s, cam.vw / 2, cam.vh * 0.3f, 110f * u, Color.White, bold = true, center = true)
-        }
-        drawRaceMessages(race, k, me, colors, accent, measurer, u, glass)
-    }
-
-    /** Oggetto in mano: casella in alto al centro. */
-    private fun DrawScope.drawItemBox(k: Kart, me: Int, colors: List<Color>, accent: Color, u: Float, glass: Color, line: Color) {
-        val box = 64f * u
-        val bx = cam.vw / 2 - box / 2
-        val by = 14f * u
-        drawRoundRect(glass, Offset(bx, by), Size(box, box), CornerRadius(14f * u))
-        drawRoundRect(if (k.item == KartItem.NONE) line else accent, Offset(bx, by), Size(box, box), CornerRadius(14f * u), style = Stroke(2f * u))
-        val c = Offset(bx + box / 2, by + box / 2)
-        when (k.item) {
-            KartItem.BOOST -> for (o in floatArrayOf(-8f, 6f)) {
-                val ch = Path().apply {
-                    moveTo(c.x - 10f * u, c.y + (o + 8f) * u); lineTo(c.x, c.y + (o - 2f) * u); lineTo(c.x + 10f * u, c.y + (o + 8f) * u)
-                }
-                drawPath(ch, Color(0xFFFFCF5A), style = Stroke(5f * u, cap = androidx.compose.ui.graphics.StrokeCap.Round))
-            }
-            KartItem.BALL -> {
-                drawCircle(colors[me], 16f * u, c)
-                drawCircle(Color.White.copy(alpha = 0.7f), 5f * u, c + Offset(-5f * u, -5f * u))
-            }
-            KartItem.NONE -> Unit
-        }
-    }
-
-    /** Carica della derapata: i segni sono i livelli (micro turbo, turbo); piena = turbo pieno. */
-    private fun DrawScope.drawDriftBar(k: Kart, accent: Color, u: Float, rounded: Boolean) {
-        if (!k.drifting) return
-        val lv = KartRace.DRIFT_LEVELS
-        val full = lv.last()
-        val f = (k.driftT / full).coerceAtMost(1f)
-        val bw = 180f * u
-        val bx = cam.vw / 2 - bw / 2
-        val by = cam.vh - 28f * u
-        val c = when (KartRace.driftLevel(k.driftT)) {
-            0 -> Color.White
-            1 -> Color(0xFFFFCF5A)
-            2 -> androidx.compose.ui.graphics.lerp(Color(0xFFFFCF5A), accent, 0.5f)
-            else -> accent
-        }
-        if (rounded) {
-            drawRoundRect(Color(0xB80E0F14), Offset(bx - 4f * u, by - 4f * u), Size(bw + 8f * u, 14f * u), CornerRadius(7f * u))
-            drawRoundRect(c, Offset(bx, by), Size(bw * f, 6f * u), CornerRadius(3f * u))
-        } else {
-            drawRect(Color.White.copy(alpha = 0.12f), Offset(bx, by), Size(bw, 6f * u))
-            drawRect(c, Offset(bx, by), Size(bw * f, 6f * u))
-        }
-        for (t in lv.dropLast(1)) {
-            val mark = bx + bw * t / full
-            drawRect(Color.White.copy(alpha = 0.6f), Offset(mark - 1f * u, by - 3f * u), Size(2f * u, 12f * u))
-        }
-    }
-
-    /** Giro appena chiuso, "Ultimo giro!", contromano, arrivo (uguali nei due stili di scritte). */
-    private fun DrawScope.drawRaceMessages(race: KartRace, k: Kart, me: Int, colors: List<Color>, accent: Color, measurer: TextMeasurer, u: Float, glass: Color) {
-        fun txt(s: String, x: Float, y: Float, sizePx: Float, c: Color, bold: Boolean = false, center: Boolean = false) =
-            label(measurer, s, x, y, sizePx, c, bold, false, center)
-        val sinceLap = race.time - k.lapStart
-        if (!k.done && k.maxLap >= 2 && k.lap == k.maxLap && sinceLap in 0f..2.5f) {
-            val last = k.lap == race.laps
-            txt(if (last) "Ultimo giro!" else "Giro ${k.lap}", cam.vw / 2, cam.vh * 0.2f, 54f * u, if (last) accent else Color.White, bold = true, center = true)
-            if (k.lastLap > 0f) {
-                val best = k.lastLap <= k.bestLap + 0.001f && race.laps > 1 && k.maxLap > 2
-                txt(KartGame.formatTime(k.lastLap) + if (best) "  ·  giro migliore" else "", cam.vw / 2, cam.vh * 0.2f + 64f * u, 20f * u, Color(0xFFD7DAE0), center = true)
-            }
-        }
-        if (k.wrongT > 1f) {
-            txt("Contromano!", cam.vw / 2, cam.vh * 0.42f, 48f * u, Color(0xFFF87171), bold = true, center = true)
-        }
-        if (k.done) {
-            val place = race.finishOrder.indexOf(k) + 1
-            drawRoundRect(glass, Offset(cam.vw / 2 - 180f * u, cam.vh * 0.26f), Size(360f * u, 110f * u), CornerRadius(18f * u))
-            txt("$place° posto", cam.vw / 2, cam.vh * 0.26f + 10f * u, 46f * u, colors[me], bold = true, center = true)
-            txt(KartGame.formatTime(k.finish), cam.vw / 2, cam.vh * 0.26f + 70f * u, 18f * u, Color(0xFFA3A8B3), center = true)
-        }
-    }
-
-    /**
-     * Scritte nuove: posizione grande col contorno e sfumata nel colore del kart, giro e tempo in
-     * una pillola di vetro, minimappa in basso a sinistra con la pista bordata, 3-2-1-VIA! che pulsa.
-     */
-    private fun DrawScope.drawHudNew(race: KartRace, k: Kart, me: Int, colors: List<Color>, accent: Color, measurer: TextMeasurer, split: Boolean) {
-        val u = min(cam.vh / 720f, cam.vw / 1280f) * 1.1f
-        val glass = Color(0xA60E0F14)
-        val line = Color.White.copy(alpha = 0.14f)
-        val pos = race.ranks().indexOf(k) + 1
-        val grad = Brush.verticalGradient(listOf(Color.White, colors[me]))
-        val pw = bigText(measurer, "$pos", 22f * u, 6f * u, 84f * u, grad, 9f * u)
-        bigText(measurer, "°", 24f * u + pw, 12f * u, 30f * u, Brush.verticalGradient(listOf(Color.White, Color.White)), 6f * u, weight = FontWeight.Bold)
-        label(measurer, "/ ${race.karts.size}", 28f * u + pw, 62f * u, 18f * u, Color(0xFFD5D8DE), bold = true)
-        if (split) label(measurer, k.name, 26f * u, 108f * u, 18f * u, colors[me], bold = true)
-        // Giro e tempo.
-        val gw = 190f * u
-        val gx = cam.vw - gw - 16f * u
-        drawRoundRect(glass, Offset(gx, 16f * u), Size(gw, 60f * u), CornerRadius(30f * u))
-        drawRoundRect(line, Offset(gx, 16f * u), Size(gw, 60f * u), CornerRadius(30f * u), style = Stroke(1f))
-        label(measurer, "GIRO", gx + 22f * u, 22f * u, 12f * u, Color(0xFFA3A8B3), bold = true)
-        label(measurer, "${k.lap.coerceIn(1, race.laps)}/${race.laps}", gx + 22f * u, 36f * u, 24f * u, Color.White, bold = true)
-        label(measurer, KartGame.formatTime(if (k.done) k.finish else max(0f, race.time)), gx + gw - 20f * u, 34f * u, 18f * u, Color(0xFFE8EAEE), bold = true, alignRight = true)
-        // Minimappa in basso a sinistra.
-        val ms = 150f * u
-        val mx = 16f * u
-        val my = cam.vh - ms - 16f * u
-        drawRoundRect(glass, Offset(mx, my), Size(ms, ms), CornerRadius(18f * u))
-        val inner = ms * 0.84f
-        val ox = mx + (ms - inner) / 2
-        val oy = my + (ms - inner) / 2
-        val tw = max(3f, art.track.width * inner / art.track.world)
-        withTransform({
-            translate(ox, oy)
-            scale(inner, inner, Offset.Zero)
-        }) {
-            drawPath(minimap, Color.Black.copy(alpha = 0.5f), style = Stroke(width = (tw + 4f) / inner))
-            drawPath(minimap, Color.White.copy(alpha = 0.85f), style = Stroke(width = tw / inner))
-        }
-        for (i in race.karts.indices.reversed()) {
-            val o = race.karts[i]
-            val c = Offset(ox + o.x / art.track.world * inner, oy + o.y / art.track.world * inner)
-            drawCircle(Color.White, (if (i == me) 7f else 6f) * u, c)
-            drawCircle(colors[i], (if (i == me) 5f else 4.2f) * u, c)
-        }
-        drawItemBox(k, me, colors, accent, u, glass, line)
-        drawDriftBar(k, accent, u, rounded = true)
-        // 3-2-1 che pulsa, poi VIA! che cresce e svanisce.
-        if (race.phase == KartRace.Phase.COUNTDOWN || race.time < 0.8f) {
-            val go = race.time >= 0f
-            val s = if (go) "VIA!" else "${(-race.time).toInt() + 1}"
-            val fr = if (go) race.time / 0.8f else 1f - ((-race.time) % 1f)
-            val sc = if (go) 1f + fr * 0.5f else 1.5f - min(1f, fr * 4f) * 0.5f
-            val fill = if (go) Brush.verticalGradient(listOf(Color.White, accent)) else Brush.verticalGradient(listOf(Color.White, Color(0xFFD5D8DE)))
-            bigText(measurer, s, cam.vw / 2, cam.vh * 0.28f, 110f * u, fill, 12f * u, center = true, scale = sc, alpha = if (go) (1f - fr).coerceIn(0f, 1f) else 1f, weight = FontWeight.Black)
-        }
-        drawRaceMessages(race, k, me, colors, accent, measurer, u, glass)
-    }
 }
 
 private val MOUNT_F1 = floatArrayOf(2f, 3f, 5f)
@@ -1143,5 +948,6 @@ private val MOUNT_F2 = floatArrayOf(5f, 7f, 13f)
 private val MOUNT_F3 = floatArrayOf(11f, 17f, 29f)
 private val MOUNT_PH = floatArrayOf(0f, 1.7f, 3.1f)
 private val MOUNT_AMP = floatArrayOf(0.085f, 0.062f, 0.04f)
-
-private fun Float.sp() = androidx.compose.ui.unit.TextUnit(this, androidx.compose.ui.unit.TextUnitType.Sp)
+/** Ruote della sagoma dall'alto (x, y in unità della sagoma). */
+private val TOP_WHEELS = floatArrayOf(-10f, -10f, 6f, -10f, -10f, 5f, 6f, 5f)
+private val FLAME_OFFS = floatArrayOf(-0.18f, 0.18f)

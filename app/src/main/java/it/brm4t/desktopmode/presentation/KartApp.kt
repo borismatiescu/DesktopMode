@@ -297,15 +297,17 @@ private fun KartMenuRows(game: KartGame, accent: Color, fs: Float) {
 }
 
 /** Voci del menu (etichetta, valore), uguali sul monitor e sul telefono. */
-private fun kartMenuRows(game: KartGame): List<Pair<String, String>> = listOf(
-    "Pista" to game.trackName,
-    "Velocità" to KartSettings.SPEEDS[game.speedIdx].first,
-    "Derapata" to KartSettings.DRIFTS[game.driftIdx].first,
-    "Giri" to "${game.laps}",
-    "Robot" to KartSettings.BOTS[game.botsIdx].label,
-    "Schermi" to "${game.screens}",
-    "Suoni" to if (game.soundOn) "Sì" else "No",
-)
+private fun kartMenuRows(game: KartGame): List<Pair<String, String>> = KartMenuRow.entries.map { row ->
+    row.label to when (row) {
+        KartMenuRow.TRACK -> game.trackName
+        KartMenuRow.SPEED -> KartSettings.SPEEDS[game.speedIdx].first
+        KartMenuRow.DRIFT -> KartSettings.DRIFTS[game.driftIdx].first
+        KartMenuRow.LAPS -> "${game.laps}"
+        KartMenuRow.BOTS -> KartSettings.BOTS[game.botsIdx].label
+        KartMenuRow.SCREENS -> "${game.screens}"
+        KartMenuRow.SOUND -> if (game.soundOn) "Sì" else "No"
+    }
+}
 
 /**
  * Pannello "Grafica": ogni miglioramento si accende o si spegne; la qualità decide quanto

@@ -20,6 +20,11 @@ class KartProp(
 
 /** Bordo pista generato dalla geometria: sempre uguale per la stessa pista, mai sull'asfalto o sulla ghiaia. */
 object KartScenery {
+    /**
+     * Oltre metà strada, fin dove un kart può arrivare: barriera invisibile ([KartRace.BARRIER]) +
+     * raggio del kart + margine per le piante più larghe.
+     */
+    const val REACH = KartRace.BARRIER + 60f
     const val VEG = 0
     const val TYRE = 1
     const val BOARD = 2
@@ -92,10 +97,143 @@ object KartScenery {
             if (d < hw + 100f || d > hw + 620f) continue
             if (fixed.any { hypot(it.x - x, it.y - y) < if (it.kind == STAND) 220f else 60f }) continue
             val r = rnd.nextFloat()
-            out += KartProp(VEG, x, y, 0.75f + rnd.nextFloat() * 0.6f, if (r < 0.3f) 0 else if (r < 0.55f) 1 else if (r < 0.85f) 2 else 3, rnd.nextFloat())
+            val size = 0.75f + rnd.nextFloat() * 0.6f
+            val variant = if (r < 0.3f) 0 else if (r < 0.55f) 1 else if (r < 0.85f) 2 else 3
+            // Quella che un kart può toccare è solida: si disegna sempre (lod 0), anche col dettaglio
+            // basso, altrimenti ci si scontrerebbe con piante invisibili.
+            val lod = rnd.nextFloat()
+            out += KartProp(VEG, x, y, size, variant, if (d < hw + REACH) 0f else lod)
             veg++
         }
         return out
+    }
+
+    /**
+     * Raggio d'urto (unità del mondo) di un oggetto del bordo pista: le sagome sono disegnate sempre
+     * di fronte alla camera, quindi si urta il "piede" (tronco, palo, pila di gomme), non la chioma.
+     */
+    private fun radius(o: KartProp, theme: KartTheme): Float = o.size * when (o.kind) {
+        TYRE -> 15f
+        LAMP -> 6f
+        BOARD -> 34f
+        STAND -> 110f
+        else -> when (theme.veg[o.variant]) {
+            KartTheme.Veg.ROCK -> 26f
+            KartTheme.Veg.BUSH -> 22f
+            KartTheme.Veg.CACTUS -> 11f
+            else -> 9f // tronco di albero e pino
+        }
+    }
+
+    /**
+     * Ostacoli della gara per la grafica in uso: [theme] null = grafica di prima (alberi di
+     * [KartTrack.scenery]); con un tema gli oggetti di [build] + i piloni dell'arco del traguardo.
+     * [props] false = bordo pista spento nella Grafica: nessun ostacolo (non si urta ciò che non si vede).
+     */
+    fun obstacles(t: KartTrack, theme: KartTheme?, props: Boolean): KartObstacles {
+        val xs = ArrayList<Float>()
+        val ys = ArrayList<Float>()
+        val rs = ArrayList<Float>()
+        val hw = t.width / 2
+        fun add(x: Float, y: Float, r: Float) {
+            // Solo quelli raggiungibili: gli altri non servono ai conti.
+            val i = t.nearestGlobal(x, y)
+            if (hypot(t.x[i] - x, t.y[i] - y) - r > hw + KartRace.BARRIER + KartRace.KART_R) return
+            xs += x
+            ys += y
+            rs += r
+        }
+        if (theme == null) {
+            val tr = t.scenery()
+            for (j in 0 until tr.size / 3) add(tr[j * 3], tr[j * 3 + 1], 8f * tr[j * 3 + 2])
+        } else if (props) {
+            for (o in build(t)) add(o.x, o.y, radius(o, theme))
+            // Piloni dell'arco (come in KartRenderer.drawArch).
+            val off = hw + ARCH_OFF
+            add(t.x[0] + t.nx[0] * off, t.y[0] + t.ny[0] * off, 7f)
+            add(t.x[0] - t.nx[0] * off, t.y[0] - t.ny[0] * off, 7f)
+        }
+        return KartObstacles(xs.toFloatArray(), ys.toFloatArray(), rs.toFloatArray(), t.world)
+    }
+
+    /** Distanza dei piloni dell'arco del traguardo oltre metà strada. */
+    const val ARCH_OFF = 26f
+}
+
+/**
+ * Ostacoli rotondi fissi, raccolti in una griglia di celle di [CELL] unità: ogni kart controlla solo
+ * le celle attorno a sé (centinaia di oggetti × 4 kart × 120 passi al secondo sarebbero troppi).
+ * Kotlin puro.
+ */
+class KartObstacles(val x: FloatArray, val y: FloatArray, val r: FloatArray, world: Float) {
+    private val cols = (world / CELL).toInt() + 1
+    /** Per ogni cella: inizio in [items] (celle in fila, [start] ha una voce in più). */
+    private val start = IntArray(cols * cols + 1)
+    private val items = IntArray(x.size)
+    val size get() = x.size
+
+    init {
+        // Conteggio per cella, poi somme progressive e riempimento (niente liste per cella).
+        val cell = IntArray(x.size) { cellOf(x[it], y[it]) }
+        for (c in cell) start[c + 1]++
+        for (i in 1 until start.size) start[i] += start[i - 1]
+        val fill = start.copyOf()
+        for (i in cell.indices) items[fill[cell[i]]++] = i
+    }
+
+    private fun cellOf(px: Float, py: Float): Int {
+        val cx = (px / CELL).toInt().coerceIn(0, cols - 1)
+        val cy = (py / CELL).toInt().coerceIn(0, cols - 1)
+        return cy * cols + cx
+    }
+
+    /**
+     * Spinge fuori il kart [k] dagli ostacoli che tocca: la parte di velocità verso l'ostacolo si
+     * perde (ne torna indietro un poco) e si rallenta. true = c'è stato un urto.
+     */
+    fun collide(k: Kart): Boolean {
+        val cx = (k.x / CELL).toInt()
+        val cy = (k.y / CELL).toInt()
+        var hit = false
+        // Gli oggetti più grandi (tribune, 110) stanno in una cella sola: ±1 cella basta (CELL ≥ 110 + 13 + 110).
+        for (gy in cy - 1..cy + 1) {
+            if (gy !in 0 until cols) continue
+            for (gx in cx - 1..cx + 1) {
+                if (gx !in 0 until cols) continue
+                val c = gy * cols + gx
+                for (s in start[c] until start[c + 1]) {
+                    val i = items[s]
+                    val dx = k.x - x[i]
+                    val dy = k.y - y[i]
+                    val min = r[i] + KartRace.KART_R
+                    val d2 = dx * dx + dy * dy
+                    if (d2 >= min * min) continue
+                    val d = kotlin.math.sqrt(d2).coerceAtLeast(0.01f)
+                    val nx = dx / d
+                    val ny = dy / d
+                    k.x = x[i] + nx * min
+                    k.y = y[i] + ny * min
+                    val vn = k.vx * nx + k.vy * ny
+                    if (vn < 0f) {
+                        // Via la velocità contro l'ostacolo, più un piccolo rimbalzo; quella di lato resta in parte.
+                        k.vx -= nx * vn * (1f + BOUNCE)
+                        k.vy -= ny * vn * (1f + BOUNCE)
+                        k.vx *= GRIP
+                        k.vy *= GRIP
+                        hit = true
+                    }
+                }
+            }
+        }
+        return hit
+    }
+
+    companion object {
+        const val CELL = 256f
+        const val BOUNCE = 0.3f
+        /** Velocità che resta (di lato) dopo un urto. */
+        const val GRIP = 0.7f
+        val EMPTY = KartObstacles(FloatArray(0), FloatArray(0), FloatArray(0), 1000f)
     }
 }
 
@@ -222,8 +360,8 @@ class KartFx {
     private fun emit(k: Kart, dt: Float) {
         val fx = cos(k.a)
         val fy = sin(k.a)
-        // Quantità per secondo (indipendente dagli fps).
-        if (k.drifting && !k.done) {
+        // Quantità per secondo (indipendente dagli fps). Fumo anche nel testacoda e con le ruote che slittano al via.
+        if ((k.drifting || k.slide > 0f || k.spin > 0f) && !k.done) {
             for (side in SIDES) {
                 if (rnd.nextFloat() < dt * 40f) {
                     add(SMOKE, k.x - fx * 12f - fy * 12f * side, k.y - fy * 12f + fx * 12f * side, 3f,

@@ -18,6 +18,11 @@ import it.brm4t.desktopmode.web.PartyHost
 import kotlin.math.abs
 import kotlin.math.exp
 
+/** Voci del menu di Curva, nell'ordine in cui si vedono (l'indice è la riga scelta col controller). */
+enum class KartMenuRow(val label: String) {
+    TRACK("Pista"), SPEED("Velocità"), DRIFT("Derapata"), LAPS("Giri"), BOTS("Robot"), SCREENS("Schermi"), SOUND("Suoni"),
+}
+
 /** Riga della classifica finale. */
 class KartResult(val pos: Int, val name: String, val kartIndex: Int, val time: Float, val bestLap: Float)
 
@@ -129,9 +134,32 @@ class KartGame(context: Context) : InternalGame, PartyHost {
     val fx = KartFx()
 
     fun changeGfx(row: Int, delta: Int) {
+        val before = obstacleKey()
         gfx = gfx.change(row, delta)
         DesktopSession.kartGfx = gfx.encode()
         gfxRow = row
+        // Stile o bordo pista cambiati: gli ostacoli devono essere quelli che si vedono.
+        if (obstacleKey() != before) race?.let { it.obstacles = obstaclesFor(it.track) }
+    }
+
+    /** Ostacoli in cache per pista + stile + bordo pista acceso (costruirli costa qualche millisecondo). */
+    private var obstacleCache: Pair<String, KartObstacles>? = null
+
+    private fun sceneTheme(t: KartTrack?): KartTheme? =
+        // Sotto Android 13 la vista è dall'alto e si disegnano gli alberi di prima anche coi temi.
+        if (android.os.Build.VERSION.SDK_INT >= 33) gfx.theme(t?.def?.theme) else null
+
+    private fun obstacleKey(t: KartTrack? = track): String {
+        val th = sceneTheme(t)
+        return "${System.identityHashCode(t)}_${th?.name}_${th == null || gfx.props > 0}"
+    }
+
+    private fun obstaclesFor(t: KartTrack): KartObstacles {
+        val key = obstacleKey(t)
+        obstacleCache?.let { if (it.first == key) return it.second }
+        val o = KartScenery.obstacles(t, sceneTheme(t), gfx.props > 0)
+        obstacleCache = key to o
+        return o
     }
 
     fun openGfx(open: Boolean) {
@@ -139,26 +167,14 @@ class KartGame(context: Context) : InternalGame, PartyHost {
         gfxRow = 0
     }
 
-    /** Stato di un kart al fotogramma prima: i suoni partono sui cambi. */
-    private class Heard {
-        var lap = 0
-        var item = KartItem.NONE
-        var boost = false
-        var stun = false
-        var drift = 0
-        var done = false
-    }
+    /** Regia dei suoni (KartSounds.kt). */
+    private val sound = KartSoundDirector()
 
-    private val heard = Array(KartAudio.MAX_KARTS) { Heard() }
-    private var sCd = -1
-    /** "Ultimo giro!" già annunciato (una volta sola per gara, al primo giocatore che ci arriva). */
-    private var sFinalLap = false
-
-    /** Riga scelta col controller: 0 pista, 1 velocità, 2 derapata, 3 giri, 4 robot, 5 schermi, 6 suoni, 7 Inizia. */
     /** Pulsante scelto nel menu pausa con frecce o croce: 0 Riprendi, 1 Ricomincia, 2 Menu, 3 schermo intero. */
     var pauseRow by mutableIntStateOf(0)
         private set
 
+    /** Riga scelta col controller: le voci di [KartMenuRow], poi [START_ROW] = Inizia. */
     var menuRow by mutableIntStateOf(START_ROW)
         private set
 
@@ -305,7 +321,7 @@ class KartGame(context: Context) : InternalGame, PartyHost {
             names = NAMES,
             humans = humans,
             bots = KartSettings.BOTS[botsIdx],
-        )
+        ).also { it.obstacles = obstaclesFor(t) }
     }
 
     private fun startDemo() {
@@ -325,9 +341,7 @@ class KartGame(context: Context) : InternalGame, PartyHost {
         race = r
         fx.clear()
         gfxOpen = false
-        sCd = -1
-        sFinalLap = false
-        for (i in heard.indices) heard[i] = Heard()
+        sound.reset()
         clearInput()
         finishedAt = -1f
         recordSaved = false
@@ -456,9 +470,11 @@ class KartGame(context: Context) : InternalGame, PartyHost {
 
     // ------------------------------------------------------------------ Menu
 
+    /** Cambia di [delta] la voce del menu alla riga [row] (indice di [KartMenuRow]). */
     fun changeSetting(row: Int, delta: Int) {
-        when (row) {
-            0 -> {
+        when (KartMenuRow.entries.getOrNull(row)) {
+            null -> return
+            KartMenuRow.TRACK -> {
                 // Piste in giro (dall'ultima si torna alla prima).
                 val list = tracks
                 if (list.size > 1) {
@@ -466,27 +482,27 @@ class KartGame(context: Context) : InternalGame, PartyHost {
                     selectTrack(list[(i + delta + list.size) % list.size].id)
                 }
             }
-            1 -> {
+            KartMenuRow.SPEED -> {
                 speedIdx = (speedIdx + delta).coerceIn(0, KartSettings.SPEEDS.lastIndex)
                 DesktopSession.kartSpeed = speedIdx
             }
-            2 -> {
+            KartMenuRow.DRIFT -> {
                 driftIdx = (driftIdx + delta).coerceIn(0, KartSettings.DRIFTS.lastIndex)
                 DesktopSession.kartDrift = driftIdx
             }
-            3 -> {
+            KartMenuRow.LAPS -> {
                 laps = (laps + delta).coerceIn(1, 9)
                 DesktopSession.kartLaps = laps
             }
-            4 -> {
+            KartMenuRow.BOTS -> {
                 botsIdx = (botsIdx + delta).coerceIn(0, KartSettings.BOTS.lastIndex)
                 DesktopSession.kartBots = botsIdx
             }
-            5 -> {
+            KartMenuRow.SCREENS -> {
                 screens = (screens + delta).coerceIn(1, 4)
                 DesktopSession.kartScreens = screens
             }
-            6 -> {
+            KartMenuRow.SOUND -> {
                 soundOn = !soundOn
                 DesktopSession.kartSound = soundOn
                 audio?.enabled = soundOn
@@ -606,79 +622,10 @@ class KartGame(context: Context) : InternalGame, PartyHost {
         frame++
     }
 
-    /**
-     * Suoni di tutti i kart sull'unico altoparlante, come nei giochi a schermo diviso delle console:
-     * - conto alla rovescia, via e "Ultimo giro!" una volta sola;
-     * - ogni kart seguito da un riquadro è un "ascoltatore": gli altri kart si sentono in base alla
-     *   distanza dall'ascoltatore più vicino (i robot lontani tacciono);
-     * - il kart del telefono è il più forte, gli altri un po' più bassi, e il mix si abbassa quando
-     *   si sentono più motori insieme (non gracchia);
-     * - ogni kart ha un motore col suo tono, così quattro motori uguali non fanno "uà-uà";
-     * - oggetto preso, scintille e giri solo per i giocatori veri (dei robot non interessano).
-     */
+
+    /** Suoni della gara: cosa suona e quanto forte lo decide la regia ([KartSoundDirector]). */
     private fun sounds(r: KartRace) {
-        val a = audio ?: return
-        if (r.phase == KartRace.Phase.COUNTDOWN) {
-            val cd = kotlin.math.ceil(-r.time).toInt()
-            if (cd != sCd && cd in 1..3) a.play(KartSound.BEEP)
-            sCd = cd
-        } else if (sCd > 0) {
-            a.play(KartSound.GO)
-            sCd = 0
-        }
-        val n = minOf(r.karts.size, KartAudio.MAX_KARTS)
-        val ears = views
-        // Volume di ogni kart: distanza dall'ascoltatore più vicino × peso (telefono 1, altri meno).
-        val gains = FloatArray(n)
-        var total = 0f
-        for (i in 0 until n) {
-            val k = r.karts[i]
-            var d = Float.MAX_VALUE
-            for (e in ears) {
-                if (e == i) { d = 0f; break }
-                val o = r.karts.getOrNull(e) ?: continue
-                d = minOf(d, kotlin.math.hypot(k.x - o.x, k.y - o.y))
-            }
-            val near = r.track.width * HEAR_NEAR
-            val far = r.track.width * HEAR_FAR
-            val fall = (1f - (d - near) / (far - near)).coerceIn(0f, 1f)
-            gains[i] = fall * fall * (if (i == 0) 1f else OTHER_GAIN)
-            if (!k.done) total += gains[i]
-        }
-        val mix = 1f / kotlin.math.sqrt(maxOf(1f, total))
-        for (i in 0 until n) {
-            val k = r.karts[i]
-            val h = heard[i]
-            val g = gains[i]
-            val human = i == 0 || i in racingSeats
-            if (human && k.item != KartItem.NONE && h.item == KartItem.NONE) a.play(KartSound.PICKUP, gain = g)
-            if (k.item == KartItem.NONE && h.item == KartItem.BALL && !k.done) a.play(KartSound.THROW, gain = g)
-            h.item = k.item
-            val boost = k.boost > 0f
-            if (boost && !h.boost) a.play(KartSound.BOOST, gain = g)
-            h.boost = boost
-            val stun = k.stun > 0f
-            if (stun && !h.stun) a.play(KartSound.HIT, gain = g)
-            h.stun = stun
-            // Scintille: un "ding" più acuto a ogni livello della derapata.
-            val lv = if (k.drifting) KartRace.driftLevel(k.driftT) else 0
-            if (human && lv > h.drift) a.play(KartSound.SPARK, 1f + 0.25f * lv, g)
-            h.drift = lv
-            if (k.maxLap > h.lap) {
-                if (human && k.maxLap >= 2 && !k.done) {
-                    val last = k.maxLap == r.laps && !sFinalLap
-                    if (last) sFinalLap = true
-                    a.play(if (last) KartSound.FINAL_LAP else KartSound.LAP, gain = maxOf(g, OTHER_GAIN))
-                }
-                h.lap = k.maxLap
-            }
-            if (human && k.done && !h.done) a.play(KartSound.FINISH, gain = maxOf(g, OTHER_GAIN))
-            h.done = k.done
-            // Motore: dal minimo (fermo) al massimo (turbo), col tono del kart; spento all'arrivo.
-            val sp = (abs(k.forward) / r.maxSpeed).coerceIn(0f, 1.5f)
-            val rate = if (k.done) 0f else (0.6f + 0.85f * sp) * ENGINE_TUNE[i]
-            a.setLoops(i, rate, g * mix, if (k.drifting && !k.done) g * mix else 0f)
-        }
+        audio?.let { sound.update(it, r, views, racingSeats) }
     }
 
     /** Riquadri: uno per giocatore vero (telefono + amici in gara); se "Schermi" è di più, gli altri seguono i robot. */
@@ -754,7 +701,7 @@ class KartGame(context: Context) : InternalGame, PartyHost {
                 o.put("pos", ranks.indexOf(k) + 1).put("n", r.karts.size)
                 o.put("lap", k.lap.coerceIn(1, r.laps)).put("laps", r.laps)
                 o.put("item", if (k.item == KartItem.NONE) "" else k.item.label)
-                o.put("stun", k.stun > 0f)
+                o.put("stun", k.stun > 0f || k.slide > 0f)
                 o.put("done", k.done)
                 if (r.phase == KartRace.Phase.COUNTDOWN) o.put("cd", kotlin.math.ceil(-r.time).toInt())
                 if (phase == Phase.RESULTS) {
@@ -832,15 +779,8 @@ class KartGame(context: Context) : InternalGame, PartyHost {
         const val STEER_DRAG = 0
         const val STEER_ARROWS = 1
         const val STEER_JOY = 2
-        /** Suoni: fino a questa distanza (in larghezze di strada) un kart si sente pieno… */
-        const val HEAR_NEAR = 1.5f
-        /** …e da qui in poi non si sente più. */
-        const val HEAR_FAR = 8f
-        /** Volume dei kart che non sono del telefono (amici e robot). */
-        const val OTHER_GAIN = 0.7f
-        /** Tono di base del motore di ogni kart: diversi, così più motori vicini non battono fra loro. */
-        val ENGINE_TUNE = floatArrayOf(1f, 1.1f, 0.91f, 1.2f)
-        const val START_ROW = 7
+        /** Riga del pulsante Inizia: dopo le voci del menu. */
+        val START_ROW = KartMenuRow.entries.size
         private const val DEAD = 0.12f
 
         fun formatTime(t: Float): String {
