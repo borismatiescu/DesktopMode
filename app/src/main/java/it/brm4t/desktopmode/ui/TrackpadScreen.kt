@@ -305,6 +305,23 @@ fun TrackpadScreen(
                             Icon(FdcIcons.Swap, contentDescription = "Passa all'altro schermo", tint = Color(0xFFD5D8DE), modifier = Modifier.size(15.dp))
                         }
                     }
+                    // Desktop nel browser: l'icona Trasmetti resta e apre codice e scelte del video.
+                    if (it.brm4t.desktopmode.web.WebShare.active) {
+                        Box(
+                            Modifier
+                                .size(HEADER_HEIGHT)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { it.brm4t.desktopmode.web.WebShare.dialogOpen = true },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                painterResource(R.drawable.ic_cast),
+                                contentDescription = "Impostazioni della condivisione nel browser",
+                                tint = Color(0xFFD5D8DE),
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
                     // Esci = disconnetti dal monitor/TV.
                     ExitButton("Disconnetti") {
                         if (keyboardTarget != null) closeKeyboard()

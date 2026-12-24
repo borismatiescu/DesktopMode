@@ -213,7 +213,9 @@ class MainActivity : ComponentActivity() {
                         mirroringDisplayName = display?.name,
                         mirrorOnly = false,
                         onDesktopMode = ::exitMirroring,
-                        onCast = { castChoiceOpen = true },
+                        // Condivisione nel browser già avviata (nessun browser ancora collegato):
+                        // Trasmetti riapre codice e scelte invece di chiedere di nuovo dove trasmettere.
+                        onCast = { if (WebShare.active) WebShare.openSetup(this) else castChoiceOpen = true },
                         onDisconnect = ::disconnectTv,
                         onLaunchOnPhone = {
                             startActivity(Intent(this, PhoneDesktopActivity::class.java))

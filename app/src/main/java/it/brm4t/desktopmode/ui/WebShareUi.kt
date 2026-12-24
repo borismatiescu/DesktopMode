@@ -41,6 +41,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import it.brm4t.desktopmode.kde.KdeConnect
+import it.brm4t.desktopmode.web.H264Stream
+import it.brm4t.desktopmode.web.WebFps
+import it.brm4t.desktopmode.web.WebQuality
+import it.brm4t.desktopmode.web.WebRes
 import it.brm4t.desktopmode.web.WebShare
 import it.brm4t.desktopmode.web.WebShareAuth
 
@@ -52,15 +56,11 @@ private val Link: Color get() = it.brm4t.desktopmode.ui.theme.Fdc.accent
 
 /**
  * Tasto Trasmetti: scelta fra schermo wireless (pannello Trasmetti di Android) e browser web.
- * Il lanciatore del permesso sta fuori dalla finestra: chiudendola non si perde la risposta.
+ * "Browser web" apre prima le scelte del video ([WebShareDialog]), poi si preme Avvia.
  */
 @Composable
 fun CastChoiceDialog(open: Boolean, onDismiss: () -> Unit, onWireless: () -> Unit) {
     val context = LocalContext.current
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        // Anche se rifiutato proviamo: su alcuni telefoni la rete locale funziona lo stesso.
-        WebShare.start(context)
-    }
     if (!open) return
     Dialog(onDismissRequest = onDismiss) {
         // Col vetro: la schermata dietro si sfoca (Android 12+) e il dialogo è un velo scuro.
@@ -79,11 +79,7 @@ fun CastChoiceDialog(open: Boolean, onDismiss: () -> Unit, onWireless: () -> Uni
             }
             ChoiceRow(FdcIcons.Globe, "Browser web", "PC, tablet o telefono sulla stessa rete Wi‑Fi") {
                 onDismiss()
-                if (KdeConnect.needsLocalNetworkPermission(context)) {
-                    launcher.launch(KdeConnect.LOCAL_NETWORK_PERMISSION)
-                } else {
-                    WebShare.start(context)
-                }
+                WebShare.openSetup(context)
             }
         }
     }
@@ -117,13 +113,20 @@ private fun ChoiceRow(icon: androidx.compose.ui.graphics.vector.ImageVector, tit
 }
 
 /**
- * Finestra della condivisione nel browser: indirizzo, codice, QR, browser ricordati, Ferma.
- * Si apre scegliendo "Browser web" e dalla notifica; si chiude da sola quando un browser si collega.
+ * Finestra della condivisione nel browser. Prima dell'avvio: scelte del video e dell'audio, Avvia.
+ * Durante: indirizzo, codice, QR, le stesse scelte (si applicano subito), browser ricordati, Ferma.
+ * Si apre da Trasmetti → "Browser web", dall'icona Trasmetti del trackpad e dalla notifica; si
+ * chiude da sola quando un browser si collega.
+ * Il lanciatore del permesso sta fuori dalla finestra: chiudendola non si perde la risposta.
  */
 @Composable
 fun WebShareDialog() {
-    if (!WebShare.dialogOpen) return
     val context = LocalContext.current
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        // Anche se rifiutato proviamo: su alcuni telefoni la rete locale funziona lo stesso.
+        WebShare.start(context)
+    }
+    if (!WebShare.dialogOpen) return
     LaunchedEffect(Unit) { WebShare.refreshAddress() }
     Dialog(onDismissRequest = { WebShare.dialogOpen = false }) {
         DialogGlass()
@@ -141,8 +144,16 @@ fun WebShareDialog() {
                 Action("Chiudi") { WebShare.dialogOpen = false }
             }
             if (WebShare.active) ActivePanel() else {
+                VideoSettings()
+                AudioRow()
                 WebShare.message?.let { Text(it, color = Danger, fontSize = 13.sp) }
-                Action("Avvia") { WebShare.start(context) }
+                StartButton {
+                    if (KdeConnect.needsLocalNetworkPermission(context)) {
+                        launcher.launch(KdeConnect.LOCAL_NETWORK_PERMISSION)
+                    } else {
+                        WebShare.start(context)
+                    }
+                }
             }
             BrowsersList()
         }
@@ -186,9 +197,136 @@ private fun ActivePanel() {
         color = if (WebShare.viewers > 0) Color(0xFF8BD17C) else Dim,
         fontSize = 13.sp,
     )
+    VideoSettings()
     AudioRow()
     WebShare.message?.let { Text(it, color = Danger, fontSize = 13.sp) }
     Action("Ferma la condivisione", color = Danger) { WebShare.stop() }
+}
+
+private val Experimental = Color(0xFFFFC46B)
+
+/**
+ * Scelte del video: risoluzione massima, fps e qualità. Le voci sperimentali (4K, 120 fps) sono
+ * solo per prove; quelle che l'encoder del telefono dichiara di non reggere restano grigie.
+ * Durante la condivisione si applicano subito (nuovo encoder, al massimo un attimo di nero).
+ */
+@Composable
+private fun VideoSettings() {
+    val v = WebShare.video
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(phoneColor(RowBg))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text("Video nel browser", color = Color.White, fontSize = 14.sp)
+        OptionLine(
+            title = "Risoluzione max",
+            options = WebRes.entries.map { r ->
+                Opt(r.label, r.experimental, H264Stream.supports(r.longSide, r.shortSide, 30))
+            },
+            selected = v.res.ordinal,
+        ) { WebShare.changeVideo(v.copy(res = WebRes.entries[it])) }
+        OptionLine(
+            title = "Fotogrammi al secondo",
+            options = WebFps.entries.map { f ->
+                Opt("${f.fps}", f.experimental, H264Stream.supports(v.res.longSide, v.res.shortSide, f.fps))
+            },
+            selected = v.fps.ordinal,
+        ) { WebShare.changeVideo(v.copy(fps = WebFps.entries[it])) }
+        OptionLine(
+            title = "Qualità",
+            options = WebQuality.entries.map { Opt(it.label, false, true) },
+            selected = v.quality.ordinal,
+        ) { WebShare.changeVideo(v.copy(quality = WebQuality.entries[it])) }
+        // Spiegazioni sotto, solo quando servono.
+        if (v.res.experimental || v.fps.experimental) {
+            Text(
+                "Sperimentale: solo per prove (scalda e consuma molto, non tutti i browser lo reggono)",
+                color = Experimental,
+                fontSize = 11.sp,
+            )
+        }
+        if (!H264Stream.supports(v.res.longSide, v.res.shortSide, v.fps.fps)) {
+            Text(
+                "Il telefono dichiara di non reggere ${v.res.label} a ${v.fps.fps} fps: si proverà lo stesso, al massimo scende a 30",
+                color = Danger,
+                fontSize = 11.sp,
+            )
+        }
+        if (WebShare.active && WebShare.displayRefresh in 1 until v.fps.fps) {
+            Text(
+                "Lo schermo del browser è nato a ${WebShare.displayRefresh} Hz: i ${v.fps.fps} fps valgono dal prossimo avvio",
+                color = Dim,
+                fontSize = 11.sp,
+            )
+        }
+        Text(
+            WebShare.streamInfo?.let { "Ora: $it" }
+                ?: "La risoluzione segue la finestra del browser, senza superare quella scelta",
+            color = if (WebShare.streamInfo != null) Color(0xFF8BD17C) else Dim,
+            fontSize = 11.sp,
+        )
+    }
+}
+
+private class Opt(val label: String, val experimental: Boolean, val supported: Boolean)
+
+/** Una riga di scelte a pillole (titolo sopra). */
+@Composable
+private fun OptionLine(title: String, options: List<Opt>, selected: Int, onSelect: (Int) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(title, color = Dim, fontSize = 12.sp)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            options.forEachIndexed { i, o ->
+                val on = i == selected
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(
+                            if (on) it.brm4t.desktopmode.ui.theme.Fdc.accentFill.copy(alpha = 0.55f)
+                            else Color.White.copy(alpha = 0.06f),
+                        )
+                        .clickable { onSelect(i) }
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            o.label,
+                            color = when {
+                                !o.supported -> Dim.copy(alpha = 0.6f)
+                                on -> Color.White
+                                else -> Color(0xFFD5D8DE)
+                            },
+                            fontSize = 14.sp,
+                            fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
+                        )
+                        if (o.experimental) Text("sperimentale", color = Experimental, fontSize = 9.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Tasto grande per partire (le scelte sono sopra). */
+@Composable
+private fun StartButton(onClick: () -> Unit) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(it.brm4t.desktopmode.ui.theme.Fdc.accentFill)
+            .clickable(onClick = onClick)
+            .padding(vertical = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text("Avvia la condivisione", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+    }
 }
 
 /** Interruttore "Audio nel browser": acceso chiede il consenso di Android (a ogni avvio). */

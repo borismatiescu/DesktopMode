@@ -9,6 +9,8 @@ import android.hardware.display.VirtualDisplay
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.net.wifi.WifiManager
+import android.hardware.display.VirtualDisplayConfig
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -28,7 +30,7 @@ import it.brm4t.desktopmode.desktop.DesktopKeepAliveService
  * ([H264Stream]) e va ai browser via WebSocket ([WebShareServer]).
  *
  * Lo schermo nasce quando il primo browser autorizzato si collega, con le proporzioni della sua
- * finestra (massimo 1080p). Senza nessun browser collegato l'encoder si ferma (niente consumo)
+ * finestra (al massimo la risoluzione scelta in [video], con fps e qualità scelti lì). Senza nessun browser collegato l'encoder si ferma (niente consumo)
  * ma lo schermo, con le finestre aperte, resta finché non si preme Ferma.
  */
 object WebShare {
@@ -36,6 +38,9 @@ object WebShare {
     const val DISPLAY_NAME = "Browser web"
     private const val PREFS = "web_share"
     private const val KEY_AUDIO = "audio"
+    private const val KEY_RES = "video_res"
+    private const val KEY_FPS = "video_fps"
+    private const val KEY_QUALITY = "video_quality"
 
     /** Il browser cambia misura (finestra trascinata): aspettiamo che si fermi prima di rifare lo schermo. */
     private const val RESIZE_DELAY_MS = 800L
@@ -54,6 +59,21 @@ object WebShare {
     /** Finestra con codice, indirizzo e QR sul telefono. */
     var dialogOpen by mutableStateOf(false)
     var message by mutableStateOf<String?>(null)
+
+    /** Risoluzione massima, fps e qualità (ricordati; si cambiano anche durante la condivisione). */
+    var video by mutableStateOf(WebVideoSettings())
+        private set
+
+    /** Quello che sta andando davvero ai browser (es. "1920×1080 · 30 fps · 6,2 Mbit/s"), null se fermo. */
+    var streamInfo by mutableStateOf<String?>(null)
+        private set
+
+    /**
+     * Frequenza chiesta per lo schermo virtuale quando è nato: non si cambia dopo, quindi
+     * passando a 120 fps durante la condivisione vale dal prossimo avvio.
+     */
+    var displayRefresh by mutableIntStateOf(0)
+        private set
 
     // --- Audio (facoltativo): serve il consenso "registrazione dello schermo" a ogni avvio ---
 
@@ -116,12 +136,59 @@ object WebShare {
     private fun prefs(): SharedPreferences? =
         appContext?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    fun start(context: Context) {
+    /**
+     * Tasto Trasmetti → "Browser web": la finestra con le scelte (risoluzione, fps, qualità, audio)
+     * e il tasto Avvia; se la condivisione è già attiva mostra codice e scelte.
+     */
+    fun openSetup(context: Context) {
+        loadPrefs(context)
+        if (active) refreshAddress() else message = null
+        dialogOpen = true
+    }
+
+    private fun loadPrefs(context: Context) {
         val app = context.applicationContext
         appContext = app
         WebShareAuth.init(app)
+        val p = prefs() ?: return
         // Audio acceso di default: chi non lo vuole spegne l'interruttore (e resta spento).
-        audioWanted = prefs()?.getBoolean(KEY_AUDIO, true) != false
+        audioWanted = p.getBoolean(KEY_AUDIO, true)
+        val d = WebVideoSettings()
+        video = WebVideoSettings(
+            res = WebRes.entries.firstOrNull { it.name == p.getString(KEY_RES, null) } ?: d.res,
+            fps = WebFps.entries.firstOrNull { it.name == p.getString(KEY_FPS, null) } ?: d.fps,
+            quality = WebQuality.entries.firstOrNull { it.name == p.getString(KEY_QUALITY, null) } ?: d.quality,
+        )
+    }
+
+    /** Nuove scelte del video: salvate e, se si sta trasmettendo, applicate subito. */
+    fun changeVideo(settings: WebVideoSettings) {
+        if (settings == video) return
+        video = settings
+        prefs()?.edit()
+            ?.putString(KEY_RES, settings.res.name)
+            ?.putString(KEY_FPS, settings.fps.name)
+            ?.putString(KEY_QUALITY, settings.quality.name)
+            ?.apply()
+        if (!active || virtualDisplay == null) return
+        val mainViewer = server?.mainViewer() ?: return
+        val size = WebShareVideo.sizeFor(mainViewer.width, mainViewer.height, mainViewer.cssWidth, settings.res)
+        if (size.w != curW || size.h != curH || size.dpi != curDpi) {
+            // Cambia la misura: nuovo encoder insieme al ridimensionamento (che usa già le scelte nuove).
+            scheduleResize(size.w, size.h, size.dpi)
+        } else if (stream != null) {
+            // Stessa misura, altri fps o qualità: basta cambiare encoder, lo schermo resta com'è.
+            val old = stream
+            val st = newStream(curW, curH) ?: return
+            virtualDisplay?.surface = st.surface
+            stream = st
+            old?.release()
+        }
+    }
+
+    fun start(context: Context) {
+        val app = context.applicationContext
+        loadPrefs(app)
         if (active) {
             refreshAddress()
             dialogOpen = true
@@ -163,6 +230,8 @@ object WebShare {
         runCatching { wifiLock?.release() }
         wifiLock = null
         code = ""
+        streamInfo = null
+        displayRefresh = 0
         message = reason
         if (reason == null) dialogOpen = false
         appContext?.let { DesktopKeepAliveService.update(it, false) }
@@ -294,7 +363,7 @@ object WebShare {
             return@onMain
         }
         val mainViewer = s.mainViewer() ?: return@onMain
-        val (w, h, dpi) = sizeFor(mainViewer.width, mainViewer.height, mainViewer.cssWidth)
+        val (w, h, dpi) = WebShareVideo.sizeFor(mainViewer.width, mainViewer.height, mainViewer.cssWidth, video.res)
         when {
             virtualDisplay == null -> createDisplay(w, h, dpi)
             stream == null -> resumeEncoder()
@@ -313,7 +382,21 @@ object WebShare {
         val dm = app.getSystemService(DisplayManager::class.java)
         val flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION or
             DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
-        val vd = runCatching { dm.createVirtualDisplay(DISPLAY_NAME, w, h, dpi, st.surface, flags) }
+        // Frequenza dello schermo: di serie 60; per i 120 fps (sperimentali) va chiesta alla
+        // nascita (Android 14+), dopo non si cambia più.
+        val refresh = maxOf(60, video.fps.fps)
+        val vd = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && refresh > 60) {
+                val config = VirtualDisplayConfig.Builder(DISPLAY_NAME, w, h, dpi)
+                    .setFlags(flags)
+                    .setSurface(st.surface)
+                    .setRequestedRefreshRate(refresh.toFloat())
+                    .build()
+                dm.createVirtualDisplay(config, null, null)
+            } else {
+                dm.createVirtualDisplay(DISPLAY_NAME, w, h, dpi, st.surface, flags)
+            }
+        }
             .onFailure { Log.w(TAG, "Schermo virtuale non creato", it) }
             .getOrNull()
         if (vd == null) {
@@ -322,6 +405,7 @@ object WebShare {
             return
         }
         virtualDisplay = vd
+        displayRefresh = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) refresh else 60
         stream = st
         curW = w
         curH = h
@@ -358,6 +442,7 @@ object WebShare {
         vd.surface = null
         stream?.release()
         stream = null
+        streamInfo = null
     }
 
     private fun resumeEncoder() {
@@ -367,9 +452,30 @@ object WebShare {
         stream = st
     }
 
-    private fun newStream(w: Int, h: Int): H264Stream? = H264Stream.create(
+    /**
+     * Encoder per [w]×[h] con gli fps e la qualità scelti. Se il telefono non ce la fa a quegli fps
+     * si riprova a 30 (con un avviso): meglio un'immagine più lenta che nessuna immagine.
+     */
+    private fun newStream(w: Int, h: Int): H264Stream? {
+        val wanted = video.fps.fps
+        val st = encoder(w, h, wanted) ?: if (wanted > 30) encoder(w, h, 30) else null
+        if (st == null) {
+            streamInfo = null
+            return null
+        }
+        if (st.fps < wanted) message = "Il telefono non regge $wanted fps a ${w}×$h: uso 30 fps"
+        else if (message?.contains(" fps a ") == true) message = null
+        WebShareServer.maxQueueBytes = WebShareVideo.maxQueueBytes(st.bitRate)
+        streamInfo = WebShareVideo.describe(w, h, st.fps, st.bitRate)
+        Log.i(TAG, "Encoder ${streamInfo}")
+        return st
+    }
+
+    private fun encoder(w: Int, h: Int, fps: Int): H264Stream? = H264Stream.create(
         w,
         h,
+        fps,
+        H264Stream.clampBitRate(WebShareVideo.bitRate(w, h, fps, video.quality)),
         onConfig = { st, csd ->
             // [1][larghezza 2][altezza 2][SPS/PPS in formato Annex-B]
             val msg = ByteArray(5 + csd.size)
@@ -392,23 +498,6 @@ object WebShare {
         },
     )
 
-    /**
-     * Misura dello schermo virtuale per un browser di [pw]×[ph] pixel veri ([cssW] = larghezza in
-     * pixel CSS). Massimo 1920×1080 (o 1080×1920 in verticale), multipli di 16 per l'encoder.
-     * La densità fa sì che il desktop sia largo quanto la finestra del browser (minimo 900 dp,
-     * altrimenti su un telefono non ci starebbe niente): testi della stessa misura delle pagine web.
-     */
-    private fun sizeFor(pw: Int, ph: Int, cssW: Int): Triple<Int, Int, Int> {
-        val landscape = pw >= ph
-        val maxW = if (landscape) 1920 else 1080
-        val maxH = if (landscape) 1080 else 1920
-        val scale = minOf(1f, maxW / pw.toFloat(), maxH / ph.toFloat())
-        val w = ((pw * scale).toInt() / 16 * 16).coerceAtLeast(320)
-        val h = ((ph * scale).toInt() / 16 * 16).coerceAtLeast(240)
-        val dpWidth = maxOf(cssW, 900)
-        val dpi = (160f * w / dpWidth).toInt().coerceIn(100, 320)
-        return Triple(w, h, dpi)
-    }
 }
 
 /** Tasto "Ferma" della notifica. */

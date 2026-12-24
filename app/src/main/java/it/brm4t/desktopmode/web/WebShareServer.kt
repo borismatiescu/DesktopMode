@@ -50,8 +50,8 @@ class WebShareServer private constructor(private val context: Context) : LanServ
                 if (!key) return
                 waitingKey = false
             }
-            // Più di ~1,5 MB in coda: questo browser non sta al passo. Svuotiamo e aspettiamo un fotogramma completo.
-            if (ws.queuedBytes > MAX_QUEUE) {
+            // Troppo in coda (mezzo secondo di video): questo browser non sta al passo. Svuotiamo e aspettiamo un fotogramma completo.
+            if (ws.queuedBytes > maxQueueBytes) {
                 ws.clearQueue()
                 waitingKey = !key
                 if (!key) {
@@ -64,7 +64,7 @@ class WebShareServer private constructor(private val context: Context) : LanServ
 
         /** Audio: niente fotogrammi completi da aspettare; se il browser è indietro il pacchetto si perde. */
         fun sendAudio(msg: ByteArray) {
-            if (!alive || !ready || ws.queuedBytes > MAX_QUEUE) return
+            if (!alive || !ready || ws.queuedBytes > maxQueueBytes) return
             ws.sendBinary(msg)
         }
 
@@ -197,7 +197,13 @@ class WebShareServer private constructor(private val context: Context) : LanServ
 
     companion object {
         private const val TAG = "FDC-Web"
-        private const val MAX_QUEUE = 1_500_000L
+
+        /**
+         * Byte in coda oltre i quali un browser "non sta al passo": mezzo secondo di video
+         * (min 1,5 MB), deciso da WebShare a ogni encoder nuovo. In 4K un solo fotogramma
+         * completo può superare il vecchio limite fisso.
+         */
+        @Volatile var maxQueueBytes = 1_500_000L
         private val CODE_PATH = Regex("^/[A-Za-z]{4}$")
 
         /** Porte provate in ordine: la 80 eviterebbe ":8080" nell'indirizzo, ma Android di solito non la concede. */

@@ -2,6 +2,7 @@ package it.brm4t.desktopmode.web
 
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
+import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.os.Bundle
 import android.os.Handler
@@ -22,6 +23,9 @@ import android.view.Surface
 class H264Stream(
     val width: Int,
     val height: Int,
+    val fps: Int,
+    /** Bit al secondo (già adattati a quello che l'encoder accetta). */
+    val bitRate: Int,
     private val onConfig: (H264Stream, ByteArray) -> Unit,
     private val onFrame: (ByteArray, Long, Boolean) -> Unit,
 ) {
@@ -77,11 +81,12 @@ class H264Stream(
     private fun format(baseline: Boolean): MediaFormat =
         MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-            // ~0,1 bit per pixel a 30 fps (1080p ≈ 6 Mbit/s): col desktop fermo ne usa molto meno.
-            setInteger(MediaFormat.KEY_BIT_RATE, (width * height * 3L).coerceIn(1_500_000L, 8_000_000L).toInt())
-            setInteger(MediaFormat.KEY_FRAME_RATE, FPS)
-            // Più di 30 fps non servono e consumerebbero batteria (lo schermo virtuale va a 60).
-            setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, FPS.toFloat())
+            // Velocità scelta in WebShareVideo.bitRate (risoluzione, fps e qualità).
+            setInteger(MediaFormat.KEY_BIT_RATE, bitRate)
+            setInteger(MediaFormat.KEY_FRAME_RATE, fps)
+            // Non più dei fotogrammi scelti: lo schermo virtuale ne disegna anche di più, e
+            // codificarli tutti consumerebbe batteria per niente.
+            setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, fps.toFloat())
             // Un fotogramma completo ogni 2 secondi; chi si collega lo chiede subito (requestKeyFrame).
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
             // Desktop fermo: l'encoder ripete l'ultimo fotogramma ogni 100 ms (costano pochi byte),
@@ -91,7 +96,16 @@ class H264Stream(
             setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
             if (baseline) {
                 setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline)
-                setInteger(MediaFormat.KEY_LEVEL, MediaCodecInfo.CodecProfileLevel.AVCLevel41)
+                // Il livello deve bastare per misura e fps (il 4.1 arriva solo a 1080p30).
+                setInteger(
+                    MediaFormat.KEY_LEVEL,
+                    when (WebShareVideo.avcLevel(width, height, fps)) {
+                        41 -> MediaCodecInfo.CodecProfileLevel.AVCLevel41
+                        42 -> MediaCodecInfo.CodecProfileLevel.AVCLevel42
+                        51 -> MediaCodecInfo.CodecProfileLevel.AVCLevel51
+                        else -> MediaCodecInfo.CodecProfileLevel.AVCLevel52
+                    },
+                )
             }
         }
 
@@ -116,16 +130,40 @@ class H264Stream(
 
     companion object {
         private const val TAG = "FDC-Web"
-        const val FPS = 30
+        /**
+         * Possibilità dell'encoder H.264 che usa [MediaCodec.createEncoderByType] (il primo
+         * dell'elenco, quello hardware): per sapere quali misure e fps offrire.
+         */
+        val capabilities: MediaCodecInfo.VideoCapabilities? by lazy {
+            runCatching {
+                MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
+                    .firstOrNull { it.isEncoder && it.supportedTypes.any { t -> t.equals(MediaFormat.MIMETYPE_VIDEO_AVC, true) } }
+                    ?.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)?.videoCapabilities
+            }.getOrNull()
+        }
+
+        /** L'encoder dichiara di farcela a [w]×[h] a [fps]? (Senza informazioni: si prova.) */
+        fun supports(w: Int, h: Int, fps: Int): Boolean {
+            val caps = capabilities ?: return true
+            return runCatching { caps.areSizeAndRateSupported(w, h, fps.toDouble()) }.getOrDefault(true)
+        }
+
+        /** [bitRate] dentro i limiti dell'encoder. */
+        fun clampBitRate(bitRate: Int): Int {
+            val range = capabilities?.bitrateRange ?: return bitRate
+            return bitRate.coerceIn(range.lower, range.upper)
+        }
 
         /** Crea l'encoder; null se il telefono non riesce (dimensione non supportata…). */
         fun create(
             width: Int,
             height: Int,
+            fps: Int,
+            bitRate: Int,
             onConfig: (H264Stream, ByteArray) -> Unit,
             onFrame: (ByteArray, Long, Boolean) -> Unit,
-        ): H264Stream? = runCatching { H264Stream(width, height, onConfig, onFrame) }
-            .onFailure { Log.w(TAG, "Encoder ${width}x$height non disponibile", it) }
+        ): H264Stream? = runCatching { H264Stream(width, height, fps, bitRate, onConfig, onFrame) }
+            .onFailure { Log.w(TAG, "Encoder ${width}x$height a $fps fps non disponibile", it) }
             .getOrNull()
     }
 }
