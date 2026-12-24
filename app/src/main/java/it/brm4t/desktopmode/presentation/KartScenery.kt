@@ -1,5 +1,6 @@
 package it.brm4t.desktopmode.presentation
 
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -112,6 +113,26 @@ class KartFx {
     val bounce = FloatArray(MAX_KARTS)
     private val lastSpeed = FloatArray(MAX_KARTS)
     private val lastStun = BooleanArray(MAX_KARTS)
+    /** Muso disegnato: segue quello della fisica ammorbidito (all'uscita dalla derapata il muso gira di colpo). */
+    val yaw = FloatArray(MAX_KARTS)
+    private val yawSet = BooleanArray(MAX_KARTS)
+    /** Secondi dall'inizio dell'ultima derapata (saltino e girata) e suo lato. */
+    private val hopT = FloatArray(MAX_KARTS) { 10f }
+    private val hopDir = FloatArray(MAX_KARTS)
+    private val lastDrift = BooleanArray(MAX_KARTS)
+
+    /** Altezza del saltino a inizio derapata (unità del mondo). */
+    fun hopHeight(i: Int): Float {
+        val t = hopT[i]
+        return if (t < HOP_TIME) sin(PI.toFloat() * t / HOP_TIME) * HOP_HEIGHT else 0f
+    }
+
+    /** Girata in più verso il lato della derapata durante il saltino (radianti), poi resta la scivolata vera. */
+    fun hopYaw(i: Int): Float {
+        val t = hopT[i]
+        val env = if (t < HOP_KICK_IN) t / HOP_KICK_IN else maxOf(0f, 1f - (t - HOP_KICK_IN) / HOP_KICK_OUT)
+        return hopDir[i] * HOP_YAW * env
+    }
 
     // Particelle (array paralleli: niente oggetti a ogni fotogramma).
     val px = FloatArray(CAP)
@@ -136,6 +157,9 @@ class KartFx {
         shake.fill(0f)
         lastSpeed.fill(0f)
         lastStun.fill(false)
+        yawSet.fill(false)
+        hopT.fill(10f)
+        lastDrift.fill(false)
     }
 
     fun update(r: KartRace, dt: Float, particles: Boolean) {
@@ -155,6 +179,21 @@ class KartFx {
             if (stun && !lastStun[i]) shake[i] = maxOf(shake[i], 0.3f)
             lastStun[i] = stun
             shake[i] = maxOf(0f, shake[i] - dt)
+            if (!yawSet[i]) {
+                yaw[i] = k.a
+                yawSet[i] = true
+            }
+            var d = (k.a - yaw[i]) % TAU
+            if (d > PI) d -= TAU
+            if (d < -PI) d += TAU
+            yaw[i] += d * min(1f, dt * 14f)
+            if (k.drifting && !lastDrift[i]) {
+                hopT[i] = 0f
+                hopDir[i] = k.driftDir
+            } else {
+                hopT[i] = min(10f, hopT[i] + dt)
+            }
+            lastDrift[i] = k.drifting
             if (particles) emit(k, dt)
         }
         // Avanti le particelle; quelle finite prendono il posto dell'ultima.
@@ -243,6 +282,14 @@ class KartFx {
         const val DUST = 2
         /** Cambio di velocità in un fotogramma che conta come urto. */
         const val BUMP = 70f
+        /** Saltino a inizio derapata: durata (s) e altezza (unità del mondo). */
+        const val HOP_TIME = 0.28f
+        const val HOP_HEIGHT = 7f
+        /** Girata del saltino: quanto (radianti), in quanto arriva e in quanto lascia il posto alla scivolata. */
+        const val HOP_YAW = 0.3f
+        const val HOP_KICK_IN = 0.12f
+        const val HOP_KICK_OUT = 0.4f
+        private const val TAU = (2 * PI).toFloat()
         private val SIDES = floatArrayOf(-1f, 1f)
     }
 }

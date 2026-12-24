@@ -130,6 +130,17 @@ data class KartGfx(
 }
 
 /**
+ * Sterzo del touchpad (telefono; lo stesso conto è in kart.html per gli amici): spostamento orizzontale
+ * dal punto d'appoggio diviso per [full] (trascinamento per sterzare tutto), lineare, con un filo di
+ * zona morta per i tremolii del dito.
+ */
+internal fun steerFromDrag(dx: Float, full: Float): Float {
+    val v = (dx / full).coerceIn(-1f, 1f)
+    val dead = 0.04f
+    return if (kotlin.math.abs(v) < dead) 0f else (v - dead * kotlin.math.sign(v)) / (1f - dead)
+}
+
+/**
  * Tema della scena (colori ARGB): cielo, nebbia, terreno, pista, bordo pista. [veg] dice che
  * vegetazione cresce attorno alla pista (alberi, pini, cactus…), [lamps] quanto sono accesi i lampioni.
  */

@@ -44,7 +44,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.drawText
@@ -575,11 +574,17 @@ private fun KartPhoneMenu(game: KartGame, accent: Color, modifier: Modifier) {
     }
 }
 
-/** Zona da trascinare: lo sterzo è lo spostamento orizzontale dal punto in cui si appoggia il dito. */
+/**
+ * Touchpad dello sterzo: si appoggia il dito dove si vuole e si trascina; più ci si allontana dal
+ * punto d'appoggio (a destra o a sinistra) più si sterza, fino in fondo a [STEER_FULL] della
+ * larghezza della zona (meno con più sensibilità). Disegna il punto d'appoggio, il dito e la sterzata.
+ */
 @Composable
 private fun SteerZone(game: KartGame, accent: Color, modifier: Modifier) {
-    var angle by remember { mutableFloatStateOf(0f) }
-    val full = with(LocalDensity.current) { 80.dp.toPx() }
+    var start by remember { mutableStateOf<Offset?>(null) }
+    var finger by remember { mutableStateOf(Offset.Zero) }
+    var steer by remember { mutableFloatStateOf(0f) }
+    val minFull = with(LocalDensity.current) { 90.dp.toPx() }
     Box(
         modifier
             .clip(Fdc.R20)
@@ -590,37 +595,51 @@ private fun SteerZone(game: KartGame, accent: Color, modifier: Modifier) {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val id = down.id
                     val x0 = down.position.x
+                    start = down.position
+                    finger = down.position
                     down.consume()
+                    // Trascinamento per sterzare tutto: una parte della zona (con sensibilità 2 metà strada).
+                    val full = maxOf(minFull, size.width * STEER_FULL) / game.steerSens
                     while (true) {
                         val ev = awaitPointerEvent()
                         val ch = ev.changes.firstOrNull { it.id == id } ?: break
                         if (!ch.pressed) break
-                        // Sensibilità: con 2 basta metà del trascinamento per sterzare tutto.
-                        val v = ((ch.position.x - x0) * game.steerSens / full).coerceIn(-1f, 1f)
-                        game.phoneSteer = v
-                        angle = v * 90f
+                        finger = ch.position
+                        steer = steerFromDrag(ch.position.x - x0, full)
+                        game.phoneSteer = steer
                         ch.consume()
                     }
                     game.phoneSteer = 0f
-                    angle = 0f
+                    steer = 0f
+                    start = null
                 }
             },
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.size(130.dp)) {
-            rotate(angle) {
-                drawCircle(accent.copy(alpha = 0.7f), size.minDimension / 2 - 8.dp.toPx(), style = Stroke(12.dp.toPx()))
-                drawRoundRect(
-                    Color.White,
-                    topLeft = Offset(size.width / 2 - 4.dp.toPx(), 0f),
-                    size = androidx.compose.ui.geometry.Size(8.dp.toPx(), 22.dp.toPx()),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()),
-                )
+        val s0 = start
+        if (s0 == null) {
+            Text("tocca ovunque e trascina  ◀ ▶", color = Fdc.Text3, fontSize = 14.sp)
+        } else {
+            Canvas(Modifier.fillMaxSize()) {
+                val r = 10.dp.toPx()
+                // Barra della sterzata dal punto d'appoggio verso il dito: più lunga e piena = più sterzo.
+                val y = s0.y
+                drawLine(Color.White.copy(alpha = 0.15f), Offset(0f, y), Offset(size.width, y), strokeWidth = 2.dp.toPx())
+                drawLine(accent.copy(alpha = 0.35f + 0.65f * kotlin.math.abs(steer)), s0, Offset(finger.x, y), strokeWidth = 14.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                drawCircle(Color.White.copy(alpha = 0.5f), r, s0, style = Stroke(2.dp.toPx()))
+                drawCircle(Color.White, r * 1.6f, Offset(finger.x, y))
             }
+            Text(
+                "${(kotlin.math.abs(steer) * 100).toInt()}%  " + if (steer < 0f) "◀" else if (steer > 0f) "▶" else "",
+                color = Fdc.Text2, fontSize = 13.sp, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
+            )
         }
-        Text("trascina per sterzare", color = Fdc.Text3, fontSize = 12.sp, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp))
     }
 }
+
+/** Parte della larghezza della zona da trascinare per sterzare tutto (sensibilità 1). */
+private const val STEER_FULL = 0.38f
+
 
 /** ⚙ del telefono: come si sterza e quanto è sensibile (vale solo su questo telefono). */
 @Composable

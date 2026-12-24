@@ -380,7 +380,9 @@ class KartRace(
         if (racing && inp.gas && !inp.brake && !inp.reverse) {
             s += accel * dt * (if (k.boost > 0f) 1.8f else 1f) * max(0f, 1f - s / vmax)
         }
-        if (s > vmax) s += (vmax - s) * min(1f, dt * 3f)
+        // In derapata parte della velocità va di lato: il limite vale per la velocità totale (scivolare non fa andare più forte).
+        val vlim = if (k.drifting && s > 1f) vmax * cos(atan2(abs(lat), s)) else vmax
+        if (s > vlim) s += (vlim - s) * min(1f, dt * 3f)
         if (inp.brake) s = sign(s) * max(0f, abs(s) - BRAKE * dt)
         if (racing && inp.reverse) s = if (s > 0f) max(0f, s - BRAKE * dt) else max(-REVERSE_MAX, s - 380f * dt)
         if (k.done && !k.bot) s *= exp(-dt * 1.2f)
@@ -396,7 +398,8 @@ class KartRace(
                 if (s > 0f) {
                     val turn = atan2(lat, s)
                     k.a += turn
-                    k.camLag -= turn
+                    // La camera in derapata guardava già in parte dove si andava (CAM_SLIP): resta ferma.
+                    k.camLag -= turn * (1f - CAM_SLIP)
                     s = hypot(s, lat)
                     lat = 0f
                 }
@@ -433,8 +436,17 @@ class KartRace(
             k.steer
         }
         k.a += turn * TURN * dt * (s / 220f).coerceIn(-1f, 1f)
-        lat *= exp(-dt * (if (k.drifting) 2.2f / driftSens else 11f))
-        if (k.drifting) lat -= k.driftDir * s * 0.5f * driftSens * dt
+        if (k.drifting && s > 0f) {
+            // Scivolata vera: il muso punta verso l'interno e il kart va un po' di lato, verso l'esterno.
+            // Più sterzo verso l'interno = più di traverso; al contrario meno, ma sempre dal lato d'inizio.
+            val inward = (k.steer * k.driftDir).coerceIn(-1f, 1f)
+            val slip = (if (inward >= 0f) SLIP_MID + (SLIP_MAX - SLIP_MID) * inward else SLIP_MID + (SLIP_MID - SLIP_MIN) * inward) *
+                (0.6f + 1.6f * driftSens)
+            val target = -k.driftDir * s * kotlin.math.tan(slip)
+            lat += (target - lat) * min(1f, dt * SLIP_RATE)
+        } else {
+            lat *= exp(-dt * 11f)
+        }
 
         // Frecce turbo sull'asfalto.
         for (ti in track.turboIdx) {
@@ -552,6 +564,16 @@ class KartRace(
         /** Dopo la derapata: secondi dritti (lo sterzo non conta), poi secondi in cui lo sterzo torna del tutto. */
         const val DRIFT_EXIT_HOLD = 0.5f
         const val DRIFT_EXIT_RAMP = 0.5f
+        /**
+         * Scivolata in derapata (radianti fra muso e direzione di moto, con la derapata Media): sterzo al
+         * contrario, neutro, verso l'interno. Si raggiunge in circa 1/[SLIP_RATE] secondi.
+         */
+        const val SLIP_MIN = 0.15f
+        const val SLIP_MID = 0.3f
+        const val SLIP_MAX = 0.42f
+        const val SLIP_RATE = 5f
+        /** Quanto della scivolata segue la camera in derapata (il resto si vede: il kart di traverso). */
+        const val CAM_SLIP = 0.75f
         /** Spinta dei turbo delle frecce e dell'oggetto. */
         const val BOOST_MUL = 1.3f
 

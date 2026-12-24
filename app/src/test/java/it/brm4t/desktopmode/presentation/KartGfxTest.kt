@@ -78,6 +78,78 @@ class KartGfxTest {
     }
 
     @Test
+    fun sterzoTouchpad_piuLontanoPiuSterza() {
+        assertEquals(0f, steerFromDrag(3f, 120f), 0f) // tremolio del dito
+        val a = steerFromDrag(30f, 120f)
+        val b = steerFromDrag(60f, 120f)
+        assertTrue("più lontano più sterza: $a < $b", a > 0f && b > a)
+        assertEquals(1f, steerFromDrag(500f, 120f), 0f)
+        assertEquals(-steerFromDrag(60f, 120f), steerFromDrag(-60f, 120f), 1e-6f)
+    }
+
+    /** Kart lanciato sul traguardo in derapata a destra per [secs] secondi con lo sterzo [steer] (Media). */
+    private fun drift(steer: Float, secs: Float): KartRace {
+        val race = KartRace(anello(), 600f, KartSettings.DRIFTS[2].second, 3, listOf("Tu"), humans = 1, seed = 1)
+        val k = race.karts[0]
+        repeat(((KartRace.COUNTDOWN + 0.1f) / KartRace.STEP).toInt()) { race.step(KartRace.STEP) }
+        val t = race.track
+        k.x = t.x[0]; k.y = t.y[0]; k.idx = 0; k.prevIdx = 0
+        k.a = kotlin.math.atan2(t.ty[0], t.tx[0])
+        k.vx = t.tx[0] * 500f
+        k.vy = t.ty[0] * 500f
+        val inp = race.inputs[0]
+        inp.steer = 1f
+        inp.drift = true
+        repeat((0.15f / KartRace.STEP).toInt()) { race.step(KartRace.STEP) }
+        inp.steer = steer
+        repeat((secs / KartRace.STEP).toInt()) { race.step(KartRace.STEP) }
+        return race
+    }
+
+    /** Angolo fra muso e direzione di moto (positivo = il kart va a destra del muso). */
+    private fun slip(k: Kart): Float {
+        var d = kotlin.math.atan2(k.vy, k.vx) - k.a
+        while (d > Math.PI) d -= (2 * Math.PI).toFloat()
+        while (d < -Math.PI) d += (2 * Math.PI).toFloat()
+        return d
+    }
+
+    @Test
+    fun derapata_scivolaDavvero_dalLatoDInizio() {
+        val inward = drift(1f, 0.6f).karts[0]
+        val neutral = drift(0f, 0.6f).karts[0]
+        val counter = drift(-1f, 0.6f).karts[0]
+        assertTrue("ancora in derapata a destra", inward.drifting && counter.drifting && counter.driftDir == 1f)
+        // Derapata a destra: il muso guarda a destra, il kart va a sinistra del muso (verso l'esterno).
+        val sIn = -slip(inward)
+        val sNe = -slip(neutral)
+        val sCo = -slip(counter)
+        assertTrue("di traverso verso l'interno: $sIn", sIn > 0.3f && sIn < 0.6f)
+        assertTrue("neutro: $sNe", sNe > 0.2f && sNe < sIn)
+        assertTrue("al contrario meno di traverso ma dallo stesso lato: $sCo", sCo > 0.08f && sCo < sNe)
+        // Scivolare non fa andare più forte.
+        assertTrue("velocità ${inward.speed}", inward.speed <= 600f * 1.02f)
+    }
+
+    @Test
+    fun saltinoEGirata_aInizioDerapata() {
+        val race = drift(1f, 0f)
+        val fx = KartFx()
+        val k = race.karts[0]
+        k.drifting = false
+        fx.update(race, 1f / 60, particles = false)
+        k.drifting = true
+        k.driftDir = 1f
+        fx.update(race, 1f / 60, particles = false)
+        repeat(8) { fx.update(race, 1f / 60, particles = false) }
+        assertTrue("in aria: ${fx.hopHeight(0)}", fx.hopHeight(0) > 3f)
+        assertTrue("girato verso destra: ${fx.hopYaw(0)}", fx.hopYaw(0) > 0.1f)
+        repeat(60) { fx.update(race, 1f / 60, particles = false) }
+        assertEquals("di nuovo a terra", 0f, fx.hopHeight(0), 0f)
+        assertEquals("resta solo la scivolata vera", 0f, fx.hopYaw(0), 0f)
+    }
+
+    @Test
     fun effetti_fumoInDerapata_campoVisivo_scossa() {
         val t = anello()
         val race = KartRace(t, 600f, 1f, 3, listOf("Tu"), humans = 1, seed = 2)

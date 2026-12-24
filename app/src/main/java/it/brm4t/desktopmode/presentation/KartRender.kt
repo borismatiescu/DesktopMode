@@ -283,7 +283,9 @@ internal class KartCam {
         // Il kart sta all'80% dell'altezza qualunque sia la forma del riquadro.
         h = (vh * 0.8f - hor) * DIST / f
         // La camera segue lo sterzo con un filo di ritardo (e il muso con [Kart.camLag] dopo una derapata).
-        a = if (top) k.a else k.a + k.camLag - k.steer * 0.06f
+        // In derapata guarda in buona parte dove il kart va davvero: così il kart si vede di traverso.
+        val slip = if (k.drifting && k.speed > 50f) wrapPi(atan2(k.vy, k.vx) - k.a) * KartRace.CAM_SLIP else 0f
+        a = if (top) k.a else k.a + k.camLag - k.steer * 0.06f + slip
         x = k.x - cos(a) * DIST
         y = k.y - sin(a) * DIST
         zoom = vh / 620f
@@ -695,9 +697,16 @@ internal class KartRenderer(private val art: KartArt) {
                 KIND_BALL -> race.balls.getOrNull(sp.ref)?.let { drawBall(sp, colors[it.owner]) }
                 else -> {
                     val k = race.karts[sp.ref]
-                    val bounce = if (fx != null && sp.ref < KartFx.MAX_KARTS && !cam.top) abs(sin(fx.bounce[sp.ref])) * (if (k.off) 2.2f else 0.6f) * sp.s else 0f
-                    if (gfx.kart3d && !cam.top) drawKart3d(sp, k, bounce, art.theme?.shadow ?: 0.4f)
-                    else drawKart(sp, k, colors[sp.ref], accent, drift = !parts)
+                    val fxOk = fx != null && sp.ref < KartFx.MAX_KARTS && !cam.top
+                    // Rimbalzo sulla strada + saltino all'inizio della derapata.
+                    val bounce = if (fxOk) (abs(sin(fx!!.bounce[sp.ref])) * (if (k.off) 2.2f else 0.6f) + fx.hopHeight(sp.ref)) * sp.s else 0f
+                    if (gfx.kart3d && !cam.top) {
+                        // Muso disegnato: segue la fisica ammorbidito, più la girata del saltino.
+                        val yaw = if (fxOk) fx!!.yaw[sp.ref] + fx.hopYaw(sp.ref) else k.a
+                        drawKart3d(sp, k, bounce, art.theme?.shadow ?: 0.4f, yaw)
+                    } else {
+                        drawKart(sp, k, colors[sp.ref], accent, drift = !parts, hop = bounce)
+                    }
                     if (gfx.kart3d && !cam.top && k.drifting && !parts) drawDriftFx(sp.sx, sp.sy, 24f * sp.s, 15f * sp.s, sp.s, k, accent)
                 }
             }
@@ -815,10 +824,10 @@ internal class KartRenderer(private val art: KartArt) {
      * Kart visto dal lato giusto: l'immagine dell'angolo più vicino fra quelle preparate, inclinata
      * un poco in curva e col rimbalzo; col turbo una fiamma dietro.
      */
-    private fun DrawScope.drawKart3d(sp: Spr, k: Kart, bounce: Float, shadow: Float) {
+    private fun DrawScope.drawKart3d(sp: Spr, k: Kart, bounce: Float, shadow: Float, yaw: Float) {
         val s = sp.s
         drawOval(Color.Black.copy(alpha = shadow), Offset(sp.sx - 18f * s, sp.sy - 5f * s), Size(36f * s, 10f * s))
-        val rel = k.a - atan2(k.y - cam.y, k.x - cam.x)
+        val rel = yaw - atan2(k.y - cam.y, k.x - cam.x)
         val f = KartAtlas.frame(rel)
         val cell = KartAtlas.CELL
         val dw = cell * s / KartAtlas.PXU
@@ -853,10 +862,10 @@ internal class KartRenderer(private val art: KartArt) {
     }
 
     /** Kart da dietro (o dall'alto): ombra, ruote, scocca, alettone, casco. Sagome semplici, niente immagini. */
-    private fun DrawScope.drawKart(sp: Spr, k: Kart, color: Color, accent: Color, drift: Boolean = true) {
+    private fun DrawScope.drawKart(sp: Spr, k: Kart, color: Color, accent: Color, drift: Boolean = true, hop: Float = 0f) {
         val s = sp.s
         val x = sp.sx
-        val y = sp.sy
+        val y = sp.sy - hop
         if (cam.top) {
             withTransform({
                 translate(x, y)

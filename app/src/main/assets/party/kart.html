@@ -39,9 +39,13 @@
   #bar .small { background: #1d2029; border-radius: 10px; height: 100%; padding: 0 14px; font-size: 15px; }
   #controls { flex: 1; display: flex; gap: 10px; min-height: 0; }
   #steer { flex: 1.25; position: relative; border-radius: 20px; background: #12141b; border: 1px solid #1f222b; display: flex; align-items: center; justify-content: center; overflow: hidden; }
-  #wheel { width: 130px; height: 130px; border-radius: 50%; border: 12px solid var(--c, #3d7be0); opacity: .75; position: relative; transition: transform 40ms linear; }
-  #wheel::after { content: ''; position: absolute; left: 50%; top: -12px; width: 8px; height: 22px; margin-left: -4px; border-radius: 4px; background: #fff; }
-  #steer .hint { position: absolute; bottom: 8px; font-size: 12px; color: #6b7079; }
+  /* Touchpad dello sterzo: punto d'appoggio, barra fino al dito, dito. */
+  #steer .bar { position: absolute; height: 14px; margin-top: -7px; border-radius: 7px; background: var(--c, #3d7be0); display: none; }
+  #steer .dot { position: absolute; width: 20px; height: 20px; margin: -10px 0 0 -10px; border-radius: 50%; border: 2px solid rgba(255,255,255,.5); display: none; }
+  #steer .finger { position: absolute; width: 32px; height: 32px; margin: -16px 0 0 -16px; border-radius: 50%; background: #fff; display: none; }
+  #steer.on .bar, #steer.on .dot, #steer.on .finger { display: block; }
+  #steer.on .hint { display: none; }
+  #steer .hint { font-size: 14px; color: #6b7079; }
   #arrows { flex: 1.25; display: flex; gap: 10px; }
   .pb { flex: 1; border-radius: 20px; background: #12141b; border: 2px solid var(--b, #444); color: var(--b, #ccc);
     font-size: 17px; font-weight: 700; display: flex; align-items: center; justify-content: center; text-align: center; white-space: pre-line; }
@@ -86,7 +90,7 @@
     <button class="small" id="setBtn2">⚙</button>
   </div>
   <div id="controls">
-    <div id="steer"><div id="wheel"></div><div class="hint">trascina per sterzare</div></div>
+    <div id="steer"><div class="bar" id="sBar"></div><div class="dot" id="sDot"></div><div class="finger" id="sFinger"></div><div class="hint">tocca ovunque e trascina ◀ ▶</div></div>
     <div id="arrows" class="hidden">
       <div class="pb big" id="left" style="--b:var(--c)">◀</div>
       <div class="pb big" id="right" style="--b:var(--c)">▶</div>
@@ -267,26 +271,40 @@ hold($('left'), () => dirL = true, () => dirL = false);
 hold($('right'), () => dirR = true, () => dirR = false);
 hold($('use'), () => { input.use = (input.use + 1) & 0xff; }, () => {});
 
-// Zona da trascinare: lo sterzo è lo spostamento orizzontale dal punto in cui si appoggia il dito.
+// Touchpad dello sterzo: si appoggia il dito dove si vuole e si trascina; più ci si allontana dal punto
+// d'appoggio (a destra o a sinistra) più si sterza, fino in fondo al 38% della larghezza (meno con più sensibilità).
 (() => {
-  const zone = $('steer'), wheel = $('wheel');
-  let id = null, x0 = 0;
-  const full = 80; // px CSS per sterzare tutto con sensibilità 1
+  const zone = $('steer'), bar = $('sBar'), dot = $('sDot'), finger = $('sFinger');
+  let id = null, x0 = 0, y0 = 0, full = 120;
+  const show = x => {
+    const l = Math.min(x0, x), w = Math.abs(x - x0);
+    bar.style.left = l + 'px'; bar.style.width = w + 'px'; bar.style.top = y0 + 'px';
+    bar.style.opacity = (0.35 + 0.65 * Math.abs(dragSteer)).toFixed(2);
+    finger.style.left = x + 'px'; finger.style.top = y0 + 'px';
+  };
   zone.addEventListener('pointerdown', e => {
     e.preventDefault();
     if (id !== null) return;
-    id = e.pointerId; x0 = e.clientX;
+    const r = zone.getBoundingClientRect();
+    id = e.pointerId; x0 = e.clientX - r.left; y0 = e.clientY - r.top;
+    full = Math.max(90, r.width * 0.38) / store.sens;
+    dot.style.left = x0 + 'px'; dot.style.top = y0 + 'px';
+    zone.classList.add('on');
+    show(x0);
     try { zone.setPointerCapture(id); } catch (_) {}
   });
   zone.addEventListener('pointermove', e => {
     if (e.pointerId !== id) return;
-    dragSteer = Math.max(-1, Math.min(1, (e.clientX - x0) * store.sens / full));
-    wheel.style.transform = 'rotate(' + (dragSteer * 90) + 'deg)';
+    const x = e.clientX - zone.getBoundingClientRect().left;
+    // Lineare, con un filo di zona morta per i tremolii del dito (come sul telefono che ospita).
+    const v = Math.max(-1, Math.min(1, (x - x0) / full)), dead = 0.04;
+    dragSteer = Math.abs(v) < dead ? 0 : (v - dead * Math.sign(v)) / (1 - dead);
+    show(x);
   });
   const end = e => {
     if (e.pointerId !== id) return;
     id = null; dragSteer = 0;
-    wheel.style.transform = '';
+    zone.classList.remove('on');
     send(true);
   };
   zone.addEventListener('pointerup', end);
