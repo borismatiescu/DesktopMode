@@ -13,8 +13,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 
-/** Un giocatore per l'interfaccia (istantanea che non cambia: Compose la confronta). */
-data class PartyPlayer(val seat: Int, val name: String, val connected: Boolean, val rtt: Int)
+/**
+ * Un giocatore per l'interfaccia (istantanea che non cambia: Compose la confronta).
+ * [phone] = è il pad aperto sul telefono stesso: chi ha il telefono gioca da quel posto.
+ */
+data class PartyPlayer(val seat: Int, val name: String, val connected: Boolean, val rtt: Int, val phone: Boolean = false)
 
 /**
  * Il gioco che ospita la festa. I metodi "on…" senza nota arrivano dai thread del server: devono
@@ -86,6 +89,11 @@ object Party {
     /** Indirizzo completo col codice (per il QR): chi lo inquadra entra senza scrivere nulla. */
     val qrUrl: String? get() = address?.let { "http://$it/$code" }
     val shortUrl: String? get() = address?.let { "http://$it" }
+    /**
+     * Indirizzo del pad per il telefono stesso («Gioca col pad»): 127.0.0.1 invece dell'IP della rete,
+     * così va anche senza Wi‑Fi e la pagina è "sicura" per il browser (sensori di movimento senza https).
+     */
+    val localUrl: String? get() = server?.let { "http://127.0.0.1:${it.port}/$code" }
 
     private val main = Handler(Looper.getMainLooper())
     val auth = LanAuth(COOKIE, "party", 24L * 3600) { onMain(it) }
@@ -328,7 +336,11 @@ internal class PartyServer private constructor(
             old.sendText("""{"t":"replaced"}""")
             lan.later(200) { old.close() }
         }
-        val seat = synchronized(lock) { seats.join(c.hash, name) }
+        // Il pad aperto sul telefono stesso arriva da 127.0.0.1: è chi ha il telefono.
+        val phone = ws.request.ip == "127.0.0.1" || ws.request.ip == "::1"
+        val seat = synchronized(lock) {
+            seats.join(c.hash, if (phone && name.isEmpty()) "Tu (telefono)" else name)?.also { it.phone = phone }
+        }
         greet(ws, c, seat)
         publish()
     }
@@ -412,7 +424,7 @@ internal class PartyServer private constructor(
     private fun publish(freed: List<Int> = emptyList()) {
         val h = host()
         val (list, waitingCount) = synchronized(lock) {
-            seats.all().sortedBy { it.seat }.map { PartyPlayer(it.seat, it.name, it.connected, it.rtt) } to
+            seats.all().sortedBy { it.seat }.map { PartyPlayer(it.seat, it.name, it.connected, it.rtt, it.phone) } to
                 byHash.values.count { (it.tag as? Conn)?.let { c -> c.hello && c.seat == 0 } == true }
         }
         Party.publish(list, waitingCount, freed)
@@ -421,7 +433,7 @@ internal class PartyServer private constructor(
         list.forEach { p ->
             arr.put(
                 JSONObject().put("seat", p.seat).put("name", p.name).put("color", h?.seatColor(p.seat) ?: "#888888")
-                    .put("on", p.connected).put("rtt", p.rtt),
+                    .put("on", p.connected).put("rtt", p.rtt).put("phone", p.phone),
             )
         }
         broadcast(JSONObject().put("t", "lobby").put("players", arr).put("waiting", waitingCount).toString())

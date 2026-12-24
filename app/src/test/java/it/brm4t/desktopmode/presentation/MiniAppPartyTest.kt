@@ -189,6 +189,16 @@ class MiniAppPartyTest {
         assertEquals("#ff0000", j.getString("color"))
         assertEquals(4, JSONObject(PartyEvents.leave(4)).getInt("seat"))
         assertFalse(JSONObject(PartyEvents.player(2, "Bo", false)).getBoolean("connected"))
+        assertFalse(j.getBoolean("phone"))
+        assertTrue(JSONObject(PartyEvents.join(3, "Tu (telefono)", "#00ff00", phone = true)).getBoolean("phone"))
+    }
+
+    @Test
+    fun evento_host_col_pad() {
+        val on = JSONObject(PartyEvents.host(3))
+        assertEquals("host", on.getString("type"))
+        assertEquals(3, on.getInt("pad"))
+        assertTrue(JSONObject(PartyEvents.host(null)).isNull("pad"))
     }
 
     // ------------------------------------------------------------------ Pagina e file del pad

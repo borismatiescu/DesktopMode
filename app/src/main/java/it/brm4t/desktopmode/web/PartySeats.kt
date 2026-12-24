@@ -7,6 +7,8 @@ class PartySeat(val seat: Int, val hash: String, var name: String) {
     var lostAt = 0L
     /** Ultimo tempo di andata e ritorno misurato dalla pagina (ms, -1 = non ancora). */
     var rtt = -1
+    /** Il pad aperto sul telefono stesso («Gioca col pad»): è chi ha il telefono, non un amico. */
+    var phone = false
 }
 
 /**

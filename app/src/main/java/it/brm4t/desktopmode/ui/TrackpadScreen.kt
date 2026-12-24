@@ -348,6 +348,18 @@ fun TrackpadScreen(
                 )
             }
             val extras: @Composable () -> Unit = {
+                // Festa di una mini-app: chi ha il telefono può giocare con lo stesso pad degli amici.
+                if (PhonePartyPad.available) {
+                    Text(
+                        "🎮 Gioca anche tu col pad della festa",
+                        color = Color.White,
+                        fontSize = 14.sp,
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                            .background(it.brm4t.desktopmode.ui.theme.Fdc.accentFill)
+                            .clickable { PhonePartyPad.open = true }
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                    )
+                }
                 if (!pcKeyboardOpen) {
                     keyboardTarget?.let { target -> KeyboardPanel(target, onClose = ::closeKeyboard, showRequest = showImeRequest) }
                 }
@@ -587,6 +599,10 @@ fun TrackpadScreen(
     // Pad di navigazione (fuori dai giochi): se parte un gioco lascia il posto ai suoi comandi.
     if (navPad && activeGame == null && presentation != null && !screenLocked) {
         it.brm4t.desktopmode.presentation.NavPad(onClose = { navPad = false })
+    }
+    // «Gioca col pad»: il pad della festa al posto del touchpad, sopra a tutto tranne il lucchetto.
+    if (PhonePartyPad.open && !screenLocked) {
+        PhonePartyPadScreen(onClose = { PhonePartyPad.open = false })
     }
     if (keyboardChooser) {
         KeyboardChooserDialog(

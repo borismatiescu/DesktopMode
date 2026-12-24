@@ -157,14 +157,18 @@ Esempio minimo:
 
 Una mini-app «party» è un gioco sul monitor a cui gli amici partecipano **dal browser del loro telefono**:
 inquadrano il QR che il sistema mostra sopra la finestra (o aprono l'indirizzo e scrivono il codice di 4
-lettere), e il loro browser diventa un pad. Niente da installare per loro; serve la stessa rete Wi‑Fi (o
+lettere, o aprono il link che «Copia link» del riquadro mette negli appunti per mandarlo in chat), e il
+loro browser diventa un pad. Niente da installare per loro; serve la stessa rete Wi‑Fi (o
 l'hotspot del telefono). È lo stesso collegamento di Curva: **un solo gioco party alla volta**.
 
 **Chi gioca:**
 - **posto 0** = chi ha il telefono collegato al monitor. Tutto quello che ha (tastiera, controller, pad del
   telefono) è **un solo giocatore**: la pagina lo legge come tastiera normale (frecce, WASD, Spazio…) e con la
   Gamepad API (il pad del telefono, nella modalità gioco del browser, manda le frecce);
-- **posti 1–7** = gli amici dal browser (di serie 3: `seats`);
+- **posti 1–7** = gli amici dal browser (di serie 3: `seats`). Anche chi ha il telefono può prendere uno di
+  questi posti con **«Gioca col pad»** (pulsante sul touchpad del telefono durante la festa): usa lo stesso pad
+  degli amici, utile quando il pad ha comandi che tastiera e controller non hanno (disegnare, scrivere,
+  scegliere in segreto). Quel posto ha `phone: true` e arriva l'evento `host` (vedi la regola 8);
 - **controller esterni** (fino a 3, scelti dall'utente nel ⚙ del telefono): non passano dalla festa ma dalla
   Gamepad API, come `navigator.getGamepads()[1..3]` con `id` che comincia con `"Controller esterno"`. Sono
   giocatori in più seduti davanti al monitor: falli entrare da soli in sala d'attesa («Controller 1»…) e
@@ -186,6 +190,10 @@ l'hotspot del telefono). È lo stesso collegamento di Curva: **un solo gioco par
 7. Per sterzare **inclinando il telefono** (giochi di guida): nel pad un pulsante che chiama
    `fdc.pad.motion.start()` (serve un tocco; da http il pad passa da solo all'https) e sul monitor
    `fdc.party.input(posto).tilt` (`null` se l'amico non l'ha acceso). Lascia sempre anche i pulsanti.
+8. Quando arriva l'evento `host` con `pad` = un posto, chi ha il telefono gioca **da quel posto** col pad: togli
+   il giocatore del posto 0 (non deve giocare due volte); con `pad: null` rimettilo. All'avvio guarda anche
+   `players()[0].pad`. Il posto del telefono è un amico come gli altri: può anche fare il turno di chi
+   disegna, scrive o sceglie.
 
 ### Sul monitor: `fdc.party`
 
@@ -197,13 +205,14 @@ l'hotspot del telefono). È lo stesso collegamento di Curva: **un solo gioco par
 | `fdc.party.input(posto)` | ultimo comando del posto, subito (non è una Promise): `{ x, y, a, b, c, d, start, tilt }` (`tilt` = `{ x, y }` da −1 a 1 se l'amico ha acceso l'inclinazione, altrimenti `null`) |
 | `fdc.party.send(posto, dati)` | manda `dati` (qualsiasi valore JSON, fino a 16 KB) al pad di quel posto |
 | `fdc.party.broadcast(dati)` | a tutti i pad |
-| `fdc.party.players()` | `[{ seat, name, color, connected, rtt, host }]`, compreso il posto 0 (`host: true`) |
+| `fdc.party.players()` | `[{ seat, name, color, connected, rtt, host, phone }]`, compreso il posto 0 (`host: true`, `pad` = posto da cui gioca col pad o `null`) |
 | `fdc.party.info()` | come la risposta di `start` |
 | `fdc.party.panel(modo)` | riquadro Amici: `'full'` (QR e posti), `'mini'` (etichetta «Amici 2/3 · CODICE»), `'hidden'` |
 
 | Evento | Contenuto |
 |---|---|
-| `join` | `{ seat, name, color }`: un amico ha preso un posto |
+| `join` | `{ seat, name, color, phone }`: un amico ha preso un posto (`phone: true` = è chi ha il telefono, col pad) |
+| `host` | `{ pad }`: chi ha il telefono gioca col pad dal posto `pad` (`null` = di nuovo dal posto 0) |
 | `leave` | `{ seat }`: posto liberato (uscito, tolto, o scollegato da più di un minuto) |
 | `player` | `{ seat, name, connected }`: nome cambiato o collegamento perso/ritrovato |
 | `input` | `{ seat, x, y, a, b, c, d, start, tilt }`: comandi cambiati (x e y da −1 a 1, y positivo = giù) |

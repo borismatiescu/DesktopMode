@@ -1,0 +1,96 @@
+package it.brm4t.desktopmode.ui
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.pm.ActivityInfo
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import it.brm4t.desktopmode.desktop.DesktopSession
+import it.brm4t.desktopmode.presentation.MiniAppParty
+import it.brm4t.desktopmode.web.Party
+
+/**
+ * «Gioca col pad» (feste delle mini-app): chi ha il telefono usa lo stesso pad degli amici, sul
+ * telefono, al posto del touchpad. Serve quando il pad ha comandi che tastiera e controller non
+ * hanno (disegnare, scrivere, scegliere in segreto…).
+ *
+ * È la stessa pagina che vedono gli amici, aperta in un WebView su 127.0.0.1 col codice della festa:
+ * prende un posto come un amico, segnato come "telefono" (la mini-app lo sa: evento `host`,
+ * `players()[0].pad`). Da 127.0.0.1 la pagina è sicura per il browser: l'inclinazione va senza https.
+ */
+object PhonePartyPad {
+    /** Pad aperto sul telefono. */
+    var open by mutableStateOf(false)
+
+    /** C'è una festa di una mini-app a cui unirsi col pad. */
+    val available: Boolean get() = MiniAppParty.appId != null && Party.active && Party.localUrl != null
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+internal fun PhonePartyPadScreen(onClose: () -> Unit) {
+    val context = LocalContext.current
+    val url = remember { Party.localUrl }
+    // La festa finisce (o passa a Curva): si torna al touchpad.
+    LaunchedEffect(PhonePartyPad.available) { if (!PhonePartyPad.available) onClose() }
+    BackHandler(onBack = onClose)
+    // I pad si usano in orizzontale: finché è aperto il telefono gira da solo.
+    DisposableEffect(Unit) {
+        val activity = context as? Activity
+        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        onDispose { activity?.requestedOrientation = DesktopSession.orientation }
+    }
+    Box(Modifier.fillMaxSize().background(Color(0xFF07080B))) {
+        if (url != null) {
+            AndroidView(
+                factory = { ctx ->
+                    WebView(ctx).apply {
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.mediaPlaybackRequiresUserGesture = false
+                        webViewClient = WebViewClient()
+                        webChromeClient = WebChromeClient()
+                        setBackgroundColor(android.graphics.Color.rgb(7, 8, 11))
+                        loadUrl(url)
+                    }
+                },
+                onRelease = { it.destroy() },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        // In alto al centro, piccolo: le pagine dei pad hanno i loro pulsanti ai lati.
+        Text(
+            "✕ Touchpad",
+            color = Color.White,
+            fontSize = 12.sp,
+            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 2.dp)
+                .clip(RoundedCornerShape(10.dp)).background(Color(0x99000000))
+                .clickable(onClick = onClose).padding(horizontal = 10.dp, vertical = 4.dp),
+        )
+    }
+}

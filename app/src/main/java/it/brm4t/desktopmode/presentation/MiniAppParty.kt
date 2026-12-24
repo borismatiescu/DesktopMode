@@ -92,6 +92,9 @@ object MiniAppParty {
         private val last = arrayOfNulls<PadInput.State>(Party.MAX_SEATS + 1)
         /** Posti noti alla pagina: nome e collegamento (solo thread principale). */
         private val known = HashMap<Int, PartyPlayer>()
+        /** Posto del pad aperto sul telefono stesso (null = chi ha il telefono gioca dal posto 0). */
+        var phoneSeat: Int? = null
+            private set
 
         override fun seatColor(seat: Int): String = colors[seat % colors.size]
 
@@ -133,11 +136,17 @@ object MiniAppParty {
             for (p in players) {
                 val k = known[p.seat]
                 if (k == null) {
-                    queue.add(PartyEvents.join(p.seat, p.name, seatColor(p.seat)))
+                    queue.add(PartyEvents.join(p.seat, p.name, seatColor(p.seat), p.phone))
                 } else if (k.name != p.name || k.connected != p.connected) {
                     queue.add(PartyEvents.player(p.seat, p.name, p.connected))
                 }
                 known[p.seat] = p
+            }
+            // Chi ha il telefono è passato al pad (o ne è uscito): la pagina lo sa con l'evento "host".
+            val ps = players.firstOrNull { it.phone }?.seat
+            if (ps != phoneSeat) {
+                phoneSeat = ps
+                queue.add(PartyEvents.host(ps))
             }
         }
     }
@@ -265,11 +274,15 @@ object MiniAppParty {
     /** Posti occupati, compreso lo 0 (chi gioca col telefono). */
     private fun players(h: Host): JSONArray {
         val arr = JSONArray()
-        arr.put(JSONObject().put("seat", 0).put("name", h.hostName).put("color", h.seatColor(0)).put("connected", true).put("rtt", 0).put("host", true))
+        // "pad" = posto da cui chi ha il telefono gioca col pad (null = gioca dal posto 0 con tastiera e controller).
+        arr.put(
+            JSONObject().put("seat", 0).put("name", h.hostName).put("color", h.seatColor(0)).put("connected", true).put("rtt", 0)
+                .put("host", true).put("pad", h.phoneSeat ?: JSONObject.NULL),
+        )
         Party.playersOf(h).forEach { p ->
             arr.put(
                 JSONObject().put("seat", p.seat).put("name", p.name).put("color", h.seatColor(p.seat))
-                    .put("connected", p.connected).put("rtt", p.rtt).put("host", false),
+                    .put("connected", p.connected).put("rtt", p.rtt).put("host", false).put("phone", p.phone),
             )
         }
         return arr

@@ -289,13 +289,24 @@ if (party) {
     if (e.data === 'via') return next();
     if (e.data && typeof e.data.a === 'number') answer(bySeat(e.seat), e.data.a);
   });
+  // Chi ha il telefono gioca col pad («Gioca col pad»): è già un posto degli amici, il posto 0 sparisce.
+  party.on('host', e => setHostPad(e.pad));
   party.start({ seats: 7, name: 'Quiz lampo' }).then(r => {
     const me = (r.players || []).find(p => p.seat === 0);
-    if (me) players[0].col = me.color;
+    if (me && bySeat(0)) bySeat(0).col = me.color;
+    if (me && me.pad != null) setHostPad(me.pad);
     (r.players || []).filter(p => p.seat > 0 && !bySeat(p.seat)).forEach(p =>
       players.push({ seat: p.seat, name: p.name, col: p.color, score: 0 }));
     render();
   }).catch(e => { partyError = e.message || String(e); render(); });
+}
+
+let hostCol = '#a78bfa';
+function setHostPad(pad) {
+  const me = bySeat(0);
+  if (pad != null && me) { hostCol = me.col; players = players.filter(p => p !== me); }
+  else if (pad == null && !me) players.unshift({ seat: 0, name: 'Tu', col: hostCol, score: 0 });
+  render(); maybeAllAnswered();
 }
 
 // ------------------------------------------------------------------ Partita
@@ -369,7 +380,7 @@ function end() {
 addEventListener('keydown', e => {
   if (e.repeat) return;
   const n = '1234'.indexOf(e.key);
-  if (n >= 0) answer(players[0], n);
+  if (n >= 0) answer(bySeat(0), n);
   else if (e.key === ' ' || e.key === 'Enter') next();
   else return;
   e.preventDefault();
@@ -397,7 +408,7 @@ function pollPad() {
   const list = Array.from(navigator.getGamepads ? navigator.getGamepads() : []).filter(Boolean);
   const host = [];
   list.filter(g => !isExt(g)).forEach(g => pressed(g, host));
-  handle('host', host, players[0]);
+  handle('host', host, bySeat(0));
   const free = phase === 'lobby' || phase === 'end';
   for (const g of list.filter(isExt)) {
     let p = bySeat(100 + g.index);

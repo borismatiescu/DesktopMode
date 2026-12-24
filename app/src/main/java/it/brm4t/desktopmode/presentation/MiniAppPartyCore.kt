@@ -125,8 +125,12 @@ object PartyEvents {
             """"start":${s.buttons and PadInput.START != 0},""" +
             """"tilt":${if (s.tiltX == null) "null" else """{"x":${num(s.tiltX)},"y":${num(s.tiltY ?: 0f)}}"""}}"""
 
-    fun join(seat: Int, name: String, color: String): String =
-        JSONObject().put("type", "join").put("seat", seat).put("name", name).put("color", color).toString()
+    /** [phone] = è il pad aperto sul telefono stesso (chi ha il telefono gioca da questo posto). */
+    fun join(seat: Int, name: String, color: String, phone: Boolean = false): String =
+        JSONObject().put("type", "join").put("seat", seat).put("name", name).put("color", color).put("phone", phone).toString()
+
+    /** Chi ha il telefono gioca col pad dal posto [pad] (null = di nuovo con tastiera e controller, posto 0). */
+    fun host(pad: Int?): String = """{"type":"host","pad":${pad ?: "null"}}"""
 
     fun leave(seat: Int): String = """{"type":"leave","seat":$seat}"""
 
