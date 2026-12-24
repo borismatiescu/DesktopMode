@@ -36,6 +36,8 @@ import androidx.compose.ui.window.Dialog
 import it.brm4t.desktopmode.car.CarLauncher
 import it.brm4t.desktopmode.desktop.DesktopSession
 import it.brm4t.desktopmode.desktop.DisplaySettings
+import it.brm4t.desktopmode.desktop.PadDevices
+import it.brm4t.desktopmode.desktop.PadMapping
 import it.brm4t.desktopmode.desktop.PhoneTouchpad
 import it.brm4t.desktopmode.desktop.SimulatedDisplay
 import kotlinx.coroutines.launch
@@ -46,6 +48,9 @@ import it.brm4t.desktopmode.presentation.hasFilesAccess
 import it.brm4t.desktopmode.presentation.requestFilesAccess
 import kotlin.math.roundToInt
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -287,6 +292,8 @@ internal fun PhoneSettingsDialog(onOrientationChanged: () -> Unit, onDismiss: ()
                 }
             }
 
+            ControllersSection()
+
             // In fondo: si usa di rado. Icona "Desktop Auto" (serve ad Android Auto per mostrare
             // l'app nell'auto; sul telefono apre le impostazioni di Android Auto).
             Section("Android Auto")
@@ -306,6 +313,93 @@ internal fun PhoneSettingsDialog(onOrientationChanged: () -> Unit, onDismiss: ()
 
             // Proprio in fondo: facile da trovare scorrendo fino alla fine.
             BackupSection()
+        }
+    }
+}
+
+/**
+ * Controller collegati: per ognuno si sceglie "Interno" (muove il desktop, è il tuo controller nei
+ * giochi, come sempre) o "Esterno" (un giocatore in più nelle pagine, vedi PadDevices).
+ * "Quale controller è?" apre il riconoscimento: si preme un tasto sul controller e la sua riga si
+ * illumina. Mentre è aperto i tasti dei controller servono solo a questo (li prende il dialogo).
+ */
+@Composable
+private fun ControllersSection() {
+    var devices by remember { mutableStateOf(PadDevices.connected()) }
+    var identifying by remember { mutableStateOf(false) }
+    var pressed by remember { mutableStateOf<String?>(null) }
+    remember { DesktopSession.loadExternalPads() }
+    val external = DesktopSession.externalPads
+    // Controller che si collegano o si scollegano mentre il dialogo è aperto.
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(1500)
+            devices = PadDevices.connected()
+        }
+    }
+    Section("Controller")
+    Text(
+        "Interno: muove il desktop ed è il tuo controller nei giochi. Esterno: un giocatore in più nelle " +
+            "pagine e nelle mini-app (per esempio Scia e Quiz), senza toccare il desktop. Curva per ora " +
+            "prende i giocatori in più solo dal browser degli amici.",
+        color = Dim,
+        fontSize = 11.sp,
+    )
+    if (devices.isEmpty()) Text("Nessun controller collegato.", color = Color.White, fontSize = 13.sp)
+    val externalIds = devices.filter { it.descriptor in external }.map { it.id }
+    devices.forEach { d ->
+        val ext = d.descriptor in external
+        val slot = if (ext) PadMapping.slot(externalIds, d.id) else 0
+        val lit = pressed == d.descriptor
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                .border(if (lit) 2.dp else 0.dp, if (lit) it.brm4t.desktopmode.ui.theme.Fdc.accent else Color.Transparent, RoundedCornerShape(12.dp))
+                .padding(if (lit) 6.dp else 0.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(d.name + if (lit) "  ← questo" else "", color = Color.White, fontSize = 13.sp)
+            Grid(
+                listOf("Interno", if (slot > 0) "Esterno · giocatore +$slot" else if (ext) "Esterno (oltre il 3°: ignorato)" else "Esterno"),
+                selected = if (ext) 1 else 0,
+            ) { i -> PadDevices.setExternal(d.descriptor, i == 1) }
+        }
+    }
+    if (!identifying) {
+        if (devices.isNotEmpty()) {
+            Grid(listOf("Quale controller è?"), selected = -1, columns = 1) {
+                pressed = null
+                identifying = true
+            }
+        }
+    } else {
+        val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+        androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+        Box(
+            Modifier.fillMaxWidth()
+                .phoneSurface(RoundedCornerShape(10.dp), Cell)
+                .focusRequester(focus)
+                .onPreviewKeyEvent { ev ->
+                    val dev = ev.nativeKeyEvent.device
+                    if (dev != null && PadDevices.isController(dev)) {
+                        pressed = dev.descriptor
+                        true
+                    } else {
+                        false
+                    }
+                }
+                .focusable()
+                .padding(12.dp),
+        ) {
+            Text(
+                if (pressed == null) "Premi un tasto sul controller che vuoi riconoscere…"
+                else "Ecco quale è: la sua riga è evidenziata. Puoi premere un tasto su un altro.",
+                color = Color.White,
+                fontSize = 13.sp,
+            )
+        }
+        Grid(listOf("Fine"), selected = -1, columns = 1) {
+            identifying = false
+            pressed = null
         }
     }
 }

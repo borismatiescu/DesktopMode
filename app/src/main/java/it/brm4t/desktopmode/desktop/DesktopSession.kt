@@ -690,6 +690,32 @@ object DesktopSession {
 
     private const val KEY_GAME_SITES = "browser_game_sites"
 
+    // --- Controller "esterni": giocatori a parte nelle pagine (vedi PadDevices) ---
+
+    /**
+     * Descrittori ([android.view.InputDevice.getDescriptor], stabili fra un collegamento e l'altro)
+     * dei controller scelti come giocatori esterni nel ⚙ del telefono. Gli altri sono "interni".
+     */
+    var externalPads by mutableStateOf<Set<String>>(emptySet())
+        private set
+    private var externalPadsLoaded = false
+
+    fun loadExternalPads(): Set<String> {
+        if (!externalPadsLoaded) {
+            externalPadsLoaded = true
+            externalPads = prefs?.getStringSet(KEY_EXTERNAL_PADS, emptySet()).orEmpty().toSet()
+        }
+        return externalPads
+    }
+
+    fun setExternalPad(descriptor: String, external: Boolean) {
+        val s = if (external) loadExternalPads() + descriptor else loadExternalPads() - descriptor
+        externalPads = s
+        prefs?.edit()?.putStringSet(KEY_EXTERNAL_PADS, s)?.apply()
+    }
+
+    private const val KEY_EXTERNAL_PADS = "external_pads"
+
     fun setSiteZoom(host: String?, zoom: Float) {
         if (host == null) return
         val map = zooms()

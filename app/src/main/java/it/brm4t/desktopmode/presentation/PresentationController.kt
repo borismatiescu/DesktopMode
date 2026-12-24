@@ -273,6 +273,12 @@ class PresentationController(private val context: Context) : PresentationHost, S
     /** Finestra in primo piano (non ridotta) sullo schermo del cursore. */
     val topWindow: InternalWindow? get() = topWindowOn(activeScreen?.key)
 
+    /**
+     * Pagina che riceve i controller esterni (PadDevices): la scheda attiva della finestra del browser
+     * o della mini-app in primo piano, anche fuori dalla modalità gioco. null = nessuna.
+     */
+    fun externalPadTab(): FireTab? = (topWindow?.state as? FireState)?.active
+
     /** Gioco in primo piano (senza menu o notifiche sopra): riceve controller e comandi del telefono. */
     val activeGame: InternalGame?
         get() {

@@ -55,18 +55,23 @@
   let vpadTs = 0;
   let announced = false;
   let polled = false;
+  // Controller "esterni" (scelti nel ⚙ del telefono): giocatori a parte, pad 1..3. Stesso formato + ts.
+  const xpads = [null, null, null, null];
 
-  function padObject() {
+  function padObject(p, index) {
+    p = p || vpad;
+    index = index || 0;
     return {
       // Nome usato da Chrome per i pad Xbox: i motori di gioco che scelgono la mappatura dal nome
-      // lo riconoscono come controller "standard" (levetta destra = assi 2 e 3).
-      id: "Xbox 360 Controller (XInput STANDARD GAMEPAD)",
-      index: 0,
+      // lo riconoscono come controller "standard" (levetta destra = assi 2 e 3). Gli esterni hanno un
+      // nome loro, così una pagina sa che sono giocatori in più (non chi ha il telefono).
+      id: index ? "Controller esterno " + index + " (STANDARD GAMEPAD)" : "Xbox 360 Controller (XInput STANDARD GAMEPAD)",
+      index: index,
       connected: true,
       mapping: "standard",
-      timestamp: vpadTs,
-      axes: vpad.a.slice(0, 4),
-      buttons: vpad.b.map((v) => ({ pressed: v > 0.5, touched: v > 0.05, value: v })),
+      timestamp: index ? p.ts : vpadTs,
+      axes: p.a.slice(0, 4),
+      buttons: p.b.map((v) => ({ pressed: v > 0.5, touched: v > 0.05, value: v })),
       hapticActuators: [],
     };
   }
@@ -79,10 +84,10 @@
     } catch (e) {}
   }
 
-  function announce(type) {
+  function announce(type, pad) {
     try {
       const ev = new pageWin.Event(type);
-      pageWin.Object.defineProperty(ev, "gamepad", cloneInto({ value: padObject(), enumerable: true }, pageWin));
+      pageWin.Object.defineProperty(ev, "gamepad", cloneInto({ value: pad || padObject(), enumerable: true }, pageWin));
       pageWin.dispatchEvent(ev);
     } catch (e) {}
   }
@@ -94,7 +99,11 @@
       function () {
         // La pagina cerca un controller: l'app può passare il pad in modalità controller.
         tellPolled();
-        if (vpad) return cloneInto([padObject(), null, null, null], pageWin);
+        if (vpad || xpads.some(Boolean)) {
+          const list = [vpad ? padObject() : null];
+          for (let i = 1; i < 4; i++) list.push(xpads[i] ? padObject(xpads[i], i) : null);
+          return cloneInto(list, pageWin);
+        }
         try {
           return original.call(nav);
         } catch (e) {
@@ -240,6 +249,21 @@
           announce("gamepaddisconnected");
           vpad = null;
           announced = false;
+        }
+      }
+      // Controller esterno i (1..3): stato, oppure off = scollegato.
+      if (msg && msg.gpx && msg.gpx.i >= 1 && msg.gpx.i <= 3) {
+        const i = msg.gpx.i;
+        if (msg.gpx.off) {
+          if (xpads[i]) {
+            const gone = padObject(xpads[i], i);
+            xpads[i] = null;
+            announce("gamepaddisconnected", gone);
+          }
+        } else {
+          const isNew = !xpads[i];
+          xpads[i] = { b: msg.gpx.b, a: msg.gpx.a, ts: performance.now() };
+          if (isNew) announce("gamepadconnected", padObject(xpads[i], i));
         }
       }
       // Mouse bloccato: spostamenti, tasti e rotella dall'app; "unlock" = Esc, cambio finestra…

@@ -92,9 +92,19 @@ class GamepadInput(
     private val host: PresentationHost?
         get() = hostOf()
 
+    /** Scheda che riceve i controller esterni (pagina in primo piano), null = nessuna. */
+    private fun externalTab() = (host as? PresentationController)?.externalPadTab()
+
     /** Tasto dal controller. true = consumato. */
     fun onKey(e: KeyEvent): Boolean {
-        if (!isGamepad(e.source, e.device, e.keyCode) || host == null) return false
+        if (!isGamepad(e.source, e.device, e.keyCode)) return false
+        // Controller esterno (⚙ del telefono): solo un pad in più della pagina, mai il desktop.
+        if (PadDevices.isExternal(e.device)) {
+            val slot = PadDevices.slotOf(e.device)
+            if (slot > 0) ExternalPads.onKey(slot, e, externalTab())
+            return true
+        }
+        if (host == null) return false
         activeGame()?.let { g -> return if (g is BrowserGamePad) browserKey(g, e) else gameKey(g, e) }
         val down = e.action == KeyEvent.ACTION_DOWN
         val up = e.action == KeyEvent.ACTION_UP
@@ -130,7 +140,13 @@ class GamepadInput(
     /** Levette, grilletti e croce "hat". true = consumato. */
     fun onMotion(e: MotionEvent): Boolean {
         if (e.actionMasked != MotionEvent.ACTION_MOVE) return false
-        if (!e.isFromSource(InputDevice.SOURCE_JOYSTICK) || host == null) return false
+        if (!e.isFromSource(InputDevice.SOURCE_JOYSTICK)) return false
+        if (PadDevices.isExternal(e.device)) {
+            val slot = PadDevices.slotOf(e.device)
+            if (slot > 0) ExternalPads.onMotion(slot, e, externalTab()) { gameAxis(e, it) }
+            return true
+        }
+        if (host == null) return false
         activeGame()?.let { g ->
             if (g is BrowserGamePad) browserMotion(g, e) else gameMotion(g, e)
             return true
@@ -490,26 +506,7 @@ class GamepadInput(
         val up = e.action == KeyEvent.ACTION_UP
         // Il sito riceve un controller: ogni tasto va al pulsante corrispondente del controller virtuale.
         if (g.gamepadMode) {
-            val index = when (e.keyCode) {
-                KeyEvent.KEYCODE_BUTTON_A -> 0
-                KeyEvent.KEYCODE_BUTTON_B -> 1
-                KeyEvent.KEYCODE_BUTTON_X -> 2
-                KeyEvent.KEYCODE_BUTTON_Y -> 3
-                KeyEvent.KEYCODE_BUTTON_L1 -> 4
-                KeyEvent.KEYCODE_BUTTON_R1 -> 5
-                KeyEvent.KEYCODE_BUTTON_L2 -> 6
-                KeyEvent.KEYCODE_BUTTON_R2 -> 7
-                KeyEvent.KEYCODE_BUTTON_SELECT -> 8
-                KeyEvent.KEYCODE_BUTTON_START -> 9
-                KeyEvent.KEYCODE_BUTTON_THUMBL -> 10
-                KeyEvent.KEYCODE_BUTTON_THUMBR -> 11
-                KeyEvent.KEYCODE_DPAD_UP -> 12
-                KeyEvent.KEYCODE_DPAD_DOWN -> 13
-                KeyEvent.KEYCODE_DPAD_LEFT -> 14
-                KeyEvent.KEYCODE_DPAD_RIGHT -> 15
-                KeyEvent.KEYCODE_BUTTON_MODE -> 16
-                else -> -1
-            }
+            val index = PadMapping.standardButton(e.keyCode)
             if (index < 0) return false
             // Select tenuto premuto esce comunque dalla modalità gioco.
             if (e.keyCode == KeyEvent.KEYCODE_BUTTON_SELECT) {
