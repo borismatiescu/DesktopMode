@@ -1,19 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Icona FireBrowser (stile comune delle app interne, vedi ic_app_files). -->
+<!-- Icona "FireBrowser", stile Vetro. GENERATA da tools/icons/icone.mjs: non modificarla a mano,
+     cambiare lo script e rilanciare "node tools/icons/icone.mjs xml". -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="48dp"
     android:height="48dp"
     android:viewportWidth="48"
     android:viewportHeight="48">
-    <path android:pathData="M15,3 H33 A12,12 0 0 1 45,15 V33 A12,12 0 0 1 33,45 H15 A12,12 0 0 1 3,33 V15 A12,12 0 0 1 15,3 Z">
+    <path android:fillAlpha="0.92" android:pathData="M15,3H33A12,12 0 0 1 45,15V33A12,12 0 0 1 33,45H15A12,12 0 0 1 3,33V15A12,12 0 0 1 15,3Z">
         <aapt:attr name="android:fillColor">
-            <gradient android:type="linear" android:startX="3" android:startY="3" android:endX="45" android:endY="45"
-                android:startColor="#FF9A4D" android:endColor="#E8384F" />
+            <gradient android:type="linear" android:startX="3" android:startY="3" android:endX="3" android:endY="45"
+                android:startColor="#3A3E4A" android:endColor="#1A1C22" />
         </aapt:attr>
     </path>
+    <path android:strokeColor="#FF9A4D" android:strokeAlpha="0.55" android:strokeWidth="1.2" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M15,3.6H33A11.4,11.4 0 0 1 44.4,15V33A11.4,11.4 0 0 1 33,44.4H15A11.4,11.4 0 0 1 3.6,33V15A11.4,11.4 0 0 1 15,3.6Z" />
+    <path android:fillColor="#FFFFFF" android:fillAlpha="0.05" android:pathData="M15,3.6H33A11.4,11.4 0 0 1 44.4,15V20C34,23 14,23 3.6,20V15A11.4,11.4 0 0 1 15,3.6Z" />
     <group android:translateX="10.2" android:translateY="10.2" android:scaleX="1.15" android:scaleY="1.15">
-        <path android:strokeColor="#FFFFFF" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round"
-            android:pathData="M3.5,12a8.5,8.5 0 1 0 17,0a8.5,8.5 0 1 0 -17,0z M3.5,12h17 M12,3.5c2.5,2.5 3.5,5.5 3.5,8.5s-1,6 -3.5,8.5c-2.5,-2.5 -3.5,-5.5 -3.5,-8.5s1,-6 3.5,-8.5z" />
+    <path android:pathData="M3,12a9,9 0 1 0 18,0a9,9 0 1 0 -18,0z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="3" android:startY="3" android:endX="21" android:endY="21"
+                android:startColor="#FFA968" android:endColor="#F2644E" />
+        </aapt:attr>
+    </path>
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="1.7" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M3,12h18 M12,3c2.5,2.5 3.6,5.6 3.6,9s-1.1,6.5 -3.6,9c-2.5,-2.5 -3.6,-5.6 -3.6,-9s1.1,-6.5 3.6,-9z" />
     </group>
 </vector>

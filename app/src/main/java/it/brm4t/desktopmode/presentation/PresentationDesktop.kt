@@ -421,6 +421,8 @@ fun PresentationDesktop(
 
             DesktopShell(
                 apps = controller.apps,
+                // Anche i visualizzatori (Foto, Lettore, Installa app...): senza, i loro pulsanti restavano senza icona.
+                windowApps = controller.taskbarApps,
                 openWindows = controller.taskbarEntries(screenKey),
                 // Nessuna finestra in primo piano (tutte ridotte): un pulsante che non corrisponde a niente.
                 activeWindow = controller.taskbarActive(screenKey) ?: it.brm4t.desktopmode.desktop.OpenWindow("", ""),

@@ -144,6 +144,11 @@ fun DesktopShell(
      * esterne); le App interne passano la loro, così i pulsanti restano in ordine di apertura.
      */
     activeWindow: OpenWindow? = null,
+    /**
+     * App in cui cercare l'icona dei pulsanti delle finestre. Di solito le stesse del menu, ma le App
+     * interne hanno anche i visualizzatori (Foto, Lettore, PDF...) che nel menu non ci sono.
+     */
+    windowApps: List<AppInfo> = apps,
 ) {
     // Finestra sotto il cursore nella taskbar (con il centro del pulsante, in px) e anteprima dopo un attimo.
     var hovered by remember { mutableStateOf<Pair<OpenWindow, Float>?>(null) }
@@ -270,7 +275,7 @@ fun DesktopShell(
             exit = slideOutVertically { it } + fadeOut(),
         ) {
             Taskbar(
-                apps = apps,
+                apps = windowApps,
                 openWindows = openWindows,
                 activeWindow = activeWindow ?: openWindows.firstOrNull(),
                 drawerOpen = drawerOpen,
