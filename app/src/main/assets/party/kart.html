@@ -121,6 +121,8 @@
     <button class="chip" id="mDrag">Touchpad</button><button class="chip" id="mArrows">Due frecce</button><button class="chip" id="mJoy">Joystick</button></div>
   <div class="row"><span class="muted" style="width:110px">Sensibilità</span>
     <input type="range" id="sens" min="0.5" max="2" step="0.1"><span id="sensV" style="width:40px;text-align:right">1.0</span></div>
+  <div class="row"><span class="muted" style="width:110px">Tastiera</span>
+    <span class="muted" style="font-size:13px">← → o A D sterzo · Spazio derapata · ↓ o S freno · X o Q retro · Shift o E usa</span></div>
   <div class="row"><span class="muted" style="width:110px">Vibrazione</span>
     <button class="chip" id="vOn">Sì</button><button class="chip" id="vOff">No</button></div>
   <div style="flex:1"></div>
@@ -255,6 +257,11 @@ setInterval(() => {
   } else {
     input.steer = dragSteer;
   }
+  // Tastiera: sale gradualmente come sul telefono che ospita; vince il comando più deciso.
+  const kd = (kR ? 1 : 0) - (kL ? 1 : 0);
+  keySteer = kd ? Math.max(-1, Math.min(1, keySteer + kd * dt * 5 * store.sens)) : keySteer * Math.exp(-dt * 14);
+  if (Math.abs(keySteer) < 0.01) keySteer = 0;
+  if (Math.abs(keySteer) > Math.abs(input.steer)) input.steer = keySteer;
   if (!$('pad').classList.contains('hidden')) send(false);
 }, 16);
 
@@ -340,10 +347,39 @@ hold($('use'), () => { input.use = (input.use + 1) & 0xff; }, () => {});
   zone.addEventListener('pointercancel', end);
 })();
 
+// Tastiera (amico al PC, o tastiera collegata al telefono): ←→ o A D sterzo, Spazio derapata,
+// ↓ o S freno, X o Q retro, Shift o E usa l'oggetto. Si usa insieme al pad sullo schermo.
+let kL = false, kR = false, keySteer = 0;
+function setKey(name, down) {
+  if (input[name] === down) return;
+  input[name] = down;
+  $(name).classList.toggle('on', down);
+  send(true);
+}
+function onKeyChange(e, down) {
+  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+  if (!$('settings').classList.contains('hidden')) return;
+  const k = e.key.toLowerCase();
+  let used = true;
+  if (k === 'arrowleft' || k === 'a') kL = down;
+  else if (k === 'arrowright' || k === 'd') kR = down;
+  else if (k === ' ' || k === 'spacebar') setKey('drift', down);
+  else if (k === 'arrowdown' || k === 's') setKey('brake', down);
+  else if (k === 'x' || k === 'q') setKey('reverse', down);
+  else if (k === 'shift' || k === 'e') { if (down && !e.repeat) { input.use = (input.use + 1) & 0xff; send(true); } }
+  else used = false;
+  if (used) e.preventDefault();
+}
+addEventListener('keydown', e => onKeyChange(e, true));
+addEventListener('keyup', e => onKeyChange(e, false));
+// Finestra che perde il focus (Alt+Tab sul PC): i tasti tenuti non arriverebbero mai "su".
+addEventListener('blur', () => releaseAll());
+
 function releaseAll() {
-  if (!input.drift && !input.brake && !input.reverse && !dirL && !dirR && dragSteer === 0) return;
+  if (!input.drift && !input.brake && !input.reverse && !dirL && !dirR && dragSteer === 0 && !kL && !kR && keySteer === 0) return;
   input.drift = input.brake = input.reverse = false;
   dirL = dirR = false; dragSteer = 0; arrowSteer = 0;
+  kL = kR = false; keySteer = 0;
   document.querySelectorAll('.pb.on').forEach(el => el.classList.remove('on'));
   send(true);
 }
