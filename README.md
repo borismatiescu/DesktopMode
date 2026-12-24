@@ -65,6 +65,14 @@ Una mini-app di DesktopMode è **un solo file `.html`** (fino a 20 MB) che l'ute
    all'installazione, e senza quel permesso non si caricano. Se servono, metti gli indirizzi completi `https://…`
    nel codice: l'installatore li mostra all'utente.
 3. **Metti un `<title>`**: diventa il nome dell'app sul desktop.
+   **Metti un'icona** nell'`<head>`: l'installatore la mostra e la usa come icona dell'app (si può sempre
+   cambiare con una della lista). Deve essere un `data:` URL, in uno di questi due modi:
+   - un'immagine PNG/JPEG/WebP in base64 (128–256 px, meglio se quadrata e piena fino agli angoli: riempie
+     il cerchio; con lo sfondo trasparente va su un cerchio bianco con margine):
+     `<link rel="icon" href="data:image/png;base64,iVBORw0…">`;
+   - un'emoji dentro un SVG, disegnata sul colore di `<meta name="theme-color">`:
+     `<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐍</text></svg>">`.
+   Altri SVG non si possono usare come icona (Android non li disegna). `apple-touch-icon` vince su `icon`.
 4. **Interfaccia adattabile**: la finestra può essere piccola o a schermo intero su un monitor 2560×1440.
    Si usa con **mouse e tastiera** (anche il touchpad del telefono); prevedi scorciatoie da tastiera.
 5. **Controller**: in modalità gioco la Gamepad API del browser riceve il controller o il pad del telefono.
@@ -149,7 +157,8 @@ l'hotspot del telefono). È lo stesso collegamento di Curva: **un solo gioco par
 - **posti 1–7** = gli amici dal browser (di serie 3: `seats`).
 
 **Regole per l'AI** (oltre a quelle delle mini-app):
-1. Nel `<head>`: `<meta name="fdc-permissions" content="party">`.
+1. Nel `<head>`: `<meta name="fdc-permissions" content="party">` e un'icona del gioco (vedi la regola 3 delle
+   mini-app).
 2. Chiama `fdc.party.start()` all'avvio e registra gli eventi **prima** (con `on`). Se `window.fdc` o
    `fdc.party` non ci sono (pagina aperta fuori dall'app) il gioco deve funzionare lo stesso da solo.
 3. QR, indirizzo, codice e lista dei posti li mostra il **sistema** nel riquadro «Amici» in alto a destra della

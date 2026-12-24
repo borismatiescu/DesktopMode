@@ -73,6 +73,8 @@ object MiniApps {
         val size: Long,
         /** Permessi del ponte `window.fdc` dichiarati nella pagina ([MiniAppBridge.PERMS]). */
         val permissions: List<String> = emptyList(),
+        /** Icona dichiarata dalla pagina ([MiniAppMeta.icon]), già nel cerchio; null = nessuna usabile. */
+        val icon: android.graphics.Bitmap? = null,
     )
 
     private val TITLE_RE = Regex("<title[^>]*>(.*?)</title>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
@@ -92,7 +94,7 @@ object MiniApps {
                 .mapNotNull { runCatching { java.net.URI(it.groupValues[1]).host }.getOrNull()?.lowercase() }
                 .distinct()
                 .toList()
-            Info(title, hosts, size, MiniAppBridge.declared(text))
+            Info(title, hosts, size, MiniAppBridge.declared(text), MiniAppMeta.icon(text)?.let(WebAppIcons::fromPage))
         }.onFailure { Log.w(TAG, "File non letto", it) }.getOrNull()
     }
 
@@ -106,7 +108,18 @@ object MiniApps {
             ?: title?.let { t -> WebApps.list.firstOrNull { it.local && it.name.equals(t, ignoreCase = true) } }
 
     /** Installa una nuova mini-app; null se non riesce. */
-    suspend fun install(context: Context, file: File, name: String, allowNet: Boolean, permissions: Set<String>): WebApp? {
+    /**
+     * Installa una nuova mini-app; null se non riesce. [icon] = icona della pagina: se c'è diventa
+     * subito quella della mini-app (nella finestra che segue resta "Attuale" e si può cambiare).
+     */
+    suspend fun install(
+        context: Context,
+        file: File,
+        name: String,
+        allowNet: Boolean,
+        permissions: Set<String>,
+        icon: android.graphics.Bitmap? = null,
+    ): WebApp? {
         val ctx = context.applicationContext
         val app = withContext(Dispatchers.IO) {
             runCatching {
@@ -125,7 +138,7 @@ object MiniApps {
                     name = name,
                     startUrl = url(port),
                     scopeHost = LOOPBACK,
-                    iconPreset = WebAppIcons.DEFAULT,
+                    iconPreset = if (icon != null) null else WebAppIcons.DEFAULT,
                     local = true,
                     port = port,
                     allowNet = allowNet,
@@ -134,8 +147,16 @@ object MiniApps {
                 )
             }.onFailure { Log.w(TAG, "Installazione non riuscita", it) }.getOrNull()
         } ?: return null
-        WebApps.put(app)
+        WebApps.put(app, icon)
         return app
+    }
+
+    /** Icona dichiarata dalla pagina di una mini-app installata (per sceglierla di nuovo dopo). */
+    suspend fun pageIcon(context: Context, app: WebApp): android.graphics.Bitmap? = withContext(Dispatchers.IO) {
+        runCatching {
+            val f = File(appDir(context.applicationContext, app.id), INDEX)
+            if (f.length() > MAX_BYTES) null else MiniAppMeta.icon(f.readText())?.let(WebAppIcons::fromPage)
+        }.getOrNull()
     }
 
     /** Sostituisce la pagina di una mini-app installata (dati salvati, icona e nome restano). */

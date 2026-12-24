@@ -1,6 +1,7 @@
 package it.brm4t.desktopmode.presentation
 
 import android.widget.Toast
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -27,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -86,12 +89,19 @@ fun MiniAppInstallerApp(window: InternalWindow, controller: PresentationControll
         Modifier.fillMaxSize().background(Color(0xFF17191E)).verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(name, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-        Text(
-            state.file.name + (info?.let { " — " + formatSize(it.size) } ?: ""),
-            color = Muted,
-            fontSize = 12.sp,
-        )
+        // Icona della pagina (se ne dichiara una) accanto al nome: sarà quella della mini-app.
+        val pageIcon = remember(info) { info?.icon?.asImageBitmap() }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            pageIcon?.let { Image(it, contentDescription = null, modifier = Modifier.size(48.dp)) }
+            Column {
+                Text(name, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    state.file.name + (info?.let { " — " + formatSize(it.size) } ?: ""),
+                    color = Muted,
+                    fontSize = 12.sp,
+                )
+            }
+        }
         if (!state.loaded) {
             Text("Lettura del file…", color = Muted, fontSize = 13.sp)
             return@Column
@@ -190,7 +200,7 @@ fun MiniAppInstallerApp(window: InternalWindow, controller: PresentationControll
             }
             ActionButton(if (existing == null) "Installa sul desktop" else "Installa come nuova", primary = existing == null, enabled = !state.busy) {
                 action {
-                    val app = MiniApps.install(context, state.file, name, state.allowNet, state.permissions)
+                    val app = MiniApps.install(context, state.file, name, state.allowNet, state.permissions, info.icon)
                     if (app == null) {
                         state.message = "Installazione non riuscita."
                     } else {

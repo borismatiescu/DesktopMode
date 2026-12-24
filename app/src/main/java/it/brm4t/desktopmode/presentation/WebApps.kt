@@ -143,8 +143,12 @@ object WebApps {
         save()
     }
 
-    /** Aggiunge la web app o sostituisce quella con lo stesso id (mini-app installate o aggiornate). */
-    fun put(app: WebApp) {
+    /**
+     * Aggiunge la web app o sostituisce quella con lo stesso id (mini-app installate o aggiornate).
+     * [icon] = icona propria da salvare (quella della pagina): va con `iconPreset = null`.
+     */
+    fun put(app: WebApp, icon: Bitmap? = null) {
+        if (icon != null) saveIcon(app.id, icon)
         val i = list.indexOfFirst { it.id == app.id }
         if (i >= 0) list[i] = app else list.add(app)
         iconCache.remove(app.id)
@@ -244,17 +248,39 @@ object WebAppIcons {
 
     fun render(key: String): Bitmap {
         val p = PRESETS.firstOrNull { it.key == key } ?: PRESETS.first()
+        return symbolIcon(p.symbol, p.color)
+    }
+
+    /**
+     * Icona dichiarata dalla pagina di una mini-app ([MiniAppMeta.icon]), nel cerchio come le altre.
+     * Le immagini che arrivano fino agli angoli (angoli opachi) riempiono il cerchio come le "maskable";
+     * quelle con lo sfondo trasparente stanno su bianco con margine. L'emoji va sul colore del tema
+     * della pagina, o sul viola dei giochi. null se l'immagine non si decodifica.
+     */
+    fun fromPage(icon: MiniAppMeta.PageIcon): Bitmap? = runCatching {
+        when (icon) {
+            is MiniAppMeta.PageIcon.Emoji -> symbolIcon(icon.symbol, icon.color ?: 0xFF7B4DD8.toInt())
+            is MiniAppMeta.PageIcon.Raster -> {
+                val raw = BitmapFactory.decodeByteArray(icon.bytes, 0, icon.bytes.size) ?: return null
+                val corners = listOf(0 to 0, raw.width - 1 to 0, 0 to raw.height - 1, raw.width - 1 to raw.height - 1)
+                val filled = corners.all { (x, y) -> android.graphics.Color.alpha(raw.getPixel(x, y)) == 255 }
+                roundIcon(raw, maskable = filled)
+            }
+        }
+    }.getOrNull()
+
+    private fun symbolIcon(symbol: String, color: Int): Bitmap {
         val bmp = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        c.drawCircle(SIZE / 2f, SIZE / 2f, SIZE / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = p.color })
+        c.drawCircle(SIZE / 2f, SIZE / 2f, SIZE / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color })
         val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = SIZE * 0.5f
             textAlign = Paint.Align.CENTER
             typeface = Typeface.DEFAULT
         }
         val bounds = Rect()
-        text.getTextBounds(p.symbol, 0, p.symbol.length, bounds)
-        c.drawText(p.symbol, SIZE / 2f, SIZE / 2f - bounds.exactCenterY(), text)
+        text.getTextBounds(symbol, 0, symbol.length, bounds)
+        c.drawText(symbol, SIZE / 2f, SIZE / 2f - bounds.exactCenterY(), text)
         return bmp
     }
 

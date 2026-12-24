@@ -134,6 +134,17 @@ fun WebAppEditorApp(window: InternalWindow, controller: PresentationController) 
         // Icona del sito non scaricabile: si passa alla lista.
         if (bmp == null && draft.choice == WebAppDraft.SITE) draft.choice = WebAppIcons.DEFAULT
     }
+    // Mini-app: l'icona dichiarata dalla sua pagina si offre come "Della pagina" (si può tornare a quella
+    // anche dopo averne scelta un'altra, o dopo un aggiornamento che l'ha cambiata).
+    LaunchedEffect(draft.existing) {
+        val app = draft.existing?.takeIf { it.local } ?: return@LaunchedEffect
+        if (draft.siteIconState != WebAppDraft.NONE) return@LaunchedEffect
+        draft.siteIconState = WebAppDraft.LOADING
+        val bmp = MiniApps.pageIcon(context, app)
+        draft.siteIcon = bmp
+        draft.siteIconState = if (bmp != null) WebAppDraft.READY else WebAppDraft.NONE
+    }
+    val local = draft.existing?.local == true
     val presetIcons = remember { WebAppIcons.PRESETS.associate { it.key to WebAppIcons.render(it.key).asImageBitmap() } }
     val currentIcon = remember(draft.existing) { draft.existing?.let { WebApps.icon(it) } }
     val siteImage = remember(draft.siteIcon) { draft.siteIcon?.asImageBitmap() }
@@ -179,9 +190,9 @@ fun WebAppEditorApp(window: InternalWindow, controller: PresentationController) 
             currentIcon?.let { IconOption(it, "Attuale", draft.choice == WebAppDraft.CURRENT) { draft.choice = WebAppDraft.CURRENT } }
             when (draft.siteIconState) {
                 WebAppDraft.READY -> siteImage?.let {
-                    IconOption(it, "Del sito", draft.choice == WebAppDraft.SITE) { draft.choice = WebAppDraft.SITE }
+                    IconOption(it, if (local) "Della pagina" else "Del sito", draft.choice == WebAppDraft.SITE) { draft.choice = WebAppDraft.SITE }
                 }
-                WebAppDraft.LOADING -> Text("Icona del sito…", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 18.dp))
+                WebAppDraft.LOADING -> Text(if (local) "Icona della pagina…" else "Icona del sito…", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 18.dp))
                 else -> Unit
             }
             WebAppIcons.PRESETS.forEach { p ->
