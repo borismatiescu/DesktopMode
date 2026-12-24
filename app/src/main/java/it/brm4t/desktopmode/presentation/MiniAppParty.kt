@@ -66,7 +66,7 @@ object MiniAppParty {
     var panel by mutableStateOf(PANEL_FULL)
         private set
 
-    private var host: Host? = null
+    @Volatile private var host: Host? = null
     private var appContext: Context? = null
     private val queue = PartyEventQueue()
     private val main = Handler(Looper.getMainLooper())
@@ -209,9 +209,14 @@ object MiniAppParty {
             (0 until arr.length()).map { arr.optString(it) }.filter { COLOR_RE.matches(it) }
         }?.takeIf { it.isNotEmpty() } ?: DEFAULT_COLORS
         val h = Host(app.id, title, seats, colors, MiniApps.appDir(ctx, app.id))
-        // Un'altra mini-app aveva la festa ma la sua pagina non ascolta più: la si chiude subito
-        // (senza aspettare i 10 secondi del controllo).
-        if (current != null && current.appId != app.id && !streamAlive) stop()
+        // Un'altra mini-app ha la festa: se la sua pagina ascolta ancora si dice di chiuderla; se non
+        // ascolta più la si chiude subito (senza aspettare i 10 secondi del controllo).
+        if (current != null && current.appId != app.id) {
+            if (streamAlive && Party.isOwner(current)) {
+                throw MiniAppBridge.BridgeError("Il collegamento per gli amici è già usato da «${current.title}»: chiudilo e riprova")
+            }
+            stop()
+        }
         Party.start(ctx, h)?.let { throw MiniAppBridge.BridgeError(it) }
         host = h
         appId = app.id
@@ -285,8 +290,9 @@ object MiniAppParty {
             )
             out.flush()
             while (true) {
-                val batch = queue.take(15_000) { gen == streamGen } ?: break
-                // Riga di commento ogni 15 s: tiene viva la connessione e scopre se la pagina se n'è andata.
+                val batch = queue.take(5_000) { gen == streamGen } ?: break
+                // Riga di commento ogni 5 s: tiene viva la connessione e scopre presto se la pagina
+                // se n'è andata (finestra chiusa: la scrittura fallisce e la festa si chiude dopo poco).
                 val text = if (batch.isEmpty()) ": .\n\n" else "data: [" + batch.joinToString(",") + "]\n\n"
                 out.write(text.toByteArray(Charsets.UTF_8))
                 out.flush()
@@ -324,8 +330,9 @@ object MiniAppParty {
  */
 @Composable
 internal fun MiniAppPartyOverlay(appId: String?, modifier: Modifier = Modifier) {
-    val owner = MiniAppParty.ownerFor(appId ?: return) ?: return
-    if (MiniAppParty.appId != appId) return
+    // Prima lo stato osservabile (appId): così il riquadro compare appena la festa parte.
+    if (appId == null || MiniAppParty.appId != appId) return
+    val owner = MiniAppParty.ownerFor(appId) ?: return
     val fs = 13f
     when (MiniAppParty.panel) {
         MiniAppParty.PANEL_HIDDEN -> Unit

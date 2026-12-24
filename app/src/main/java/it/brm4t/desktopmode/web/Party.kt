@@ -114,13 +114,14 @@ object Party {
     fun playersOf(h: PartyHost): List<PartyPlayer> = if (host === h) players else emptyList()
 
     /**
-     * Apre la festa per [h]. Un solo gioco alla volta: se è già aperta per un altro gioco non la
-     * tocca e restituisce il motivo da mostrare; null = aperta (o già sua).
+     * Apre la festa per [h]. Un solo gioco alla volta: se è già aperta per un gioco di un altro tipo
+     * (Curva contro una mini-app) non la tocca e restituisce il motivo da mostrare; null = aperta.
+     * Se è di un gioco dello stesso tipo (un'altra finestra di Curva) passa a [h], come prima.
      */
     fun start(context: Context, h: PartyHost): String? {
         val app = context.applicationContext
         val current = host
-        if (active && current != null && current !== h) {
+        if (active && current != null && current !== h && current.javaClass != h.javaClass) {
             return "Il collegamento per gli amici è già usato da «${current.title}»: chiudilo e riprova"
         }
         auth.init(app)
