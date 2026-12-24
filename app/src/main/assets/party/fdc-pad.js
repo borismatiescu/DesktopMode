@@ -30,6 +30,8 @@
     get color() { return Party.color; },
     get game() { return Party.game; },
     get players() { return Party.players; },
+    /** Amici in fila per un posto. */
+    get waiting() { return Party.waiting; },
     get rtt() { return Party.rtt; },
     stateText: () => Party.stateText(),
     on(t, f) { (handlers[t] = handlers[t] || []).push(f); return pad; },

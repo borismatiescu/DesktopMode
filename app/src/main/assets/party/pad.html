@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#07080b">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Pad</title>
+<!-- Pad generico delle mini-app party: joystick o croce + A e B, tastiera, sempre orizzontale.
+     La mini-app sul monitor può mandargli { text, a, b, show: "pad"|"lobby", vibrate } con fdc.party.send(). -->
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #07080b; color: #e8eaee;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif; user-select: none; -webkit-user-select: none;
+    -webkit-touch-callout: none; overscroll-behavior: none; touch-action: none; }
+  button { font: inherit; color: inherit; border: 0; cursor: pointer; }
+  .hidden { display: none !important; }
+  .dot { width: 14px; height: 14px; border-radius: 50%; background: #888; flex: none; display: inline-block; }
+  .muted { color: #9aa0aa; }
+
+  /* Sala d'attesa */
+  #lobby { position: fixed; inset: 0; display: flex; gap: 18px; padding: max(16px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) 16px max(18px, env(safe-area-inset-left)); overflow: auto; touch-action: pan-y; }
+  #lobby .col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+  h1 { margin: 0; font-size: 26px; display: flex; align-items: center; gap: 10px; }
+  .card { background: #12141b; border: 1px solid #23262f; border-radius: 16px; padding: 12px 14px; }
+  #msg { font-size: 18px; font-weight: 600; }
+  ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+  li { display: flex; align-items: center; gap: 10px; font-size: 16px; }
+  li .r { margin-left: auto; font-size: 13px; color: #9aa0aa; }
+  li.off { opacity: .45; }
+  .btn { background: #1d2029; border-radius: 12px; padding: 12px 16px; font-size: 16px; font-weight: 600; }
+  .btn.main { background: #3d7be0; }
+  input[type=text] { font: inherit; font-size: 16px; padding: 9px 11px; border-radius: 10px; border: 1px solid #2e3138; background: #1b1d22; color: #fff; width: 100%; user-select: text; -webkit-user-select: text; }
+  .row { display: flex; gap: 10px; align-items: center; }
+
+  /* Pad */
+  #pad { position: fixed; inset: 0; display: flex; flex-direction: column; gap: 10px;
+    padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); }
+  #bar { height: 40px; display: flex; gap: 8px; align-items: center; }
+  #bar .info { flex: 1; text-align: center; font-size: 18px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #bar .small { background: #1d2029; border-radius: 10px; height: 100%; padding: 0 14px; font-size: 15px; }
+  #controls { flex: 1; display: flex; gap: 10px; min-height: 0; }
+  #stick { flex: 1.2; position: relative; border-radius: 20px; background: #12141b; border: 1px solid #1f222b; overflow: hidden; }
+  #stick .base { position: absolute; width: 150px; height: 150px; margin: -75px 0 0 -75px; border-radius: 50%;
+    border: 3px solid var(--c, #3d7be0); background: rgba(255,255,255,.06); left: 50%; top: 55%; }
+  #stick .knob { position: absolute; width: 62px; height: 62px; margin: -31px 0 0 -31px; border-radius: 50%; background: #fff; left: 50%; top: 55%; }
+  #stick .hint { position: absolute; left: 0; right: 0; bottom: 10px; text-align: center; font-size: 13px; color: #6b7079; }
+  #cross { flex: 1.2; display: grid; grid-template: 1fr 1fr 1fr / 1fr 1fr 1fr; gap: 6px; }
+  #cross .pb { font-size: 30px; }
+  #cross .mid { background: transparent; border: 0; }
+  .pb { flex: 1; border-radius: 20px; background: #12141b; border: 2px solid var(--b, #444); color: var(--b, #ccc);
+    font-size: 22px; font-weight: 800; display: flex; align-items: center; justify-content: center; text-align: center; white-space: pre-line; overflow: hidden; }
+  .pb.on { background: var(--b, #444); color: #07080b; }
+  .stack { display: flex; flex-direction: column; gap: 10px; }
+
+  /* Impostazioni */
+  #settings { position: fixed; inset: 0; background: rgba(7,8,11,.97); display: flex; flex-direction: column; gap: 16px; padding: 20px 28px; z-index: 5; touch-action: pan-y; overflow: auto; }
+  .chip { background: #1d2029; border-radius: 999px; padding: 8px 16px; font-size: 15px; }
+  .chip.sel { background: #3d7be0; }
+
+  #rotate { position: fixed; inset: 0; background: #07080b; z-index: 10; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; padding: 30px; font-size: 18px; }
+  #rotate .ico { font-size: 54px; }
+  @media (orientation: portrait) and (max-width: 900px) { body.playing #rotate { display: flex; } #lobby { flex-direction: column; } #lobby .col { flex: none; } }
+</style>
+</head>
+<body>
+<div id="lobby">
+  <div class="col">
+    <h1><span class="dot" id="meDot"></span><span id="title">Festa</span></h1>
+    <div class="card"><div id="msg">Collegamento…</div><div class="muted" id="sub" style="margin-top:4px"></div></div>
+    <div class="row">
+      <button class="btn main" id="fsBtn">⛶ Schermo intero</button>
+      <button class="btn" id="setBtn">⚙ Comandi</button>
+    </div>
+    <div class="muted" style="font-size:13px">Il pad si usa in orizzontale. Guarda il monitor: il gioco è lì.</div>
+  </div>
+  <div class="col">
+    <div class="card"><div class="muted" style="margin-bottom:8px">Giocatori</div><ul id="players"></ul></div>
+    <div class="card row"><span class="muted">Nome</span><input type="text" id="name" maxlength="12" autocomplete="off"><button class="btn" id="nameBtn">OK</button></div>
+  </div>
+</div>
+
+<div id="pad" class="hidden">
+  <div id="bar">
+    <span class="dot" id="padDot"></span>
+    <button class="small" id="fsBtn2">⛶</button>
+    <div class="info" id="info"></div>
+    <button class="small" id="lobbyBtn">☰</button>
+    <button class="small" id="setBtn2">⚙</button>
+  </div>
+  <div id="controls">
+    <div id="stick"><div class="base"></div><div class="knob" id="knob"></div><div class="hint">tocca e trascina</div></div>
+    <div id="cross" class="hidden">
+      <div class="pb mid"></div><div class="pb" data-d="0,-1" style="--b:var(--c)">▲</div><div class="pb mid"></div>
+      <div class="pb" data-d="-1,0" style="--b:var(--c)">◀</div><div class="pb mid"></div><div class="pb" data-d="1,0" style="--b:var(--c)">▶</div>
+      <div class="pb mid"></div><div class="pb" data-d="0,1" style="--b:var(--c)">▼</div><div class="pb mid"></div>
+    </div>
+    <div class="stack" style="flex:.55;justify-content:flex-end">
+      <div class="pb" id="bB" style="flex:.8;--b:#f87171">B</div>
+    </div>
+    <div class="stack" style="flex:.7">
+      <div class="pb" id="bA" style="flex:1;--b:var(--c)">A</div>
+    </div>
+  </div>
+</div>
+
+<div id="settings" class="hidden">
+  <div style="font-size:20px;font-weight:700">Comandi (solo su questo dispositivo)</div>
+  <div class="row"><span class="muted" style="width:110px">Direzioni</span>
+    <button class="chip" id="mStick">Joystick</button><button class="chip" id="mCross">Croce</button></div>
+  <div class="row"><span class="muted" style="width:110px">Tastiera</span>
+    <span class="muted" style="font-size:13px">frecce o W A S D · Spazio o J = A · Shift o K = B · Invio = Start</span></div>
+  <div class="row"><span class="muted" style="width:110px">Vibrazione</span>
+    <button class="chip" id="vOn">Sì</button><button class="chip" id="vOff">No</button></div>
+  <div class="row"><button class="btn" id="leaveBtn">Esci dalla festa</button></div>
+  <div style="flex:1"></div>
+  <button class="btn main" id="setDone">Fatto</button>
+</div>
+
+<div id="rotate"><div class="ico">↻</div><div>Gira il telefono in orizzontale</div><div class="muted" style="font-size:14px">(oppure tocca ⛶ Schermo intero: lo gira da solo, dove il browser lo permette)</div></div>
+
+<script src="/party.js"></script>
+<script src="/fdc-pad.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const pad = fdc.pad;
+const store = {
+  get mode() { return localStorage.getItem('pad_mode') || 'stick'; },
+  set mode(v) { localStorage.setItem('pad_mode', v); },
+  get vib() { return localStorage.getItem('pad_vib') !== '0'; },
+  set vib(v) { localStorage.setItem('pad_vib', v ? '1' : '0'); },
+};
+const buzz = ms => { if (store.vib && navigator.vibrate) navigator.vibrate(ms); };
+
+// ---------------------------------------------------------------- Messaggi della mini-app
+// { text: "info in alto", a: "Salta", b: "Indietro", show: "pad" | "lobby", vibrate: 30 | [30, 20, 30] }
+const game = { text: '', a: 'A', b: 'B', show: 'pad' };
+let userLobby = false; // ☰: l'amico guarda la sala d'attesa anche durante il gioco
+pad.on('message', d => {
+  if (!d || typeof d !== 'object' || Array.isArray(d)) return;
+  if (typeof d.text === 'string') game.text = d.text.slice(0, 80);
+  if (typeof d.a === 'string') game.a = d.a.slice(0, 12) || 'A';
+  if (typeof d.b === 'string') game.b = d.b.slice(0, 12) || 'B';
+  if (d.show === 'pad' || d.show === 'lobby') { game.show = d.show; userLobby = false; }
+  if (typeof d.vibrate === 'number' || Array.isArray(d.vibrate)) buzz(d.vibrate);
+  render();
+});
+pad.on('state', () => render());
+
+function render() {
+  const seated = pad.state === 'seated';
+  const showPad = seated && game.show === 'pad' && !userLobby;
+  $('pad').classList.toggle('hidden', !showPad);
+  $('lobby').classList.toggle('hidden', showPad);
+  document.body.classList.toggle('playing', showPad);
+  const color = seated ? pad.color : '#888';
+  document.documentElement.style.setProperty('--c', color);
+  $('meDot').style.background = color;
+  $('padDot').style.background = color;
+  $('title').textContent = pad.game || 'Festa';
+  document.title = pad.game || 'Pad';
+  if (document.activeElement !== $('name') && pad.name) $('name').value = pad.name;
+
+  $('msg').textContent = seated ? (game.text || 'Collegato') : pad.stateText();
+  $('sub').textContent = seated ? 'Posto ' + (pad.seat + 1) + (pad.rtt >= 0 ? ' · ping ' + pad.rtt + ' ms' : '') : '';
+  const ul = $('players');
+  ul.textContent = '';
+  for (const pl of pad.players) {
+    const li = document.createElement('li');
+    if (pl.on === false) li.className = 'off';
+    const dot = document.createElement('span');
+    dot.className = 'dot';
+    dot.style.background = /^#[0-9a-f]{6}$/i.test(pl.color) ? pl.color : '#888';
+    const t = document.createElement('span');
+    t.textContent = pl.name + (seated && pl.seat === pad.seat ? ' (tu)' : ''); // textContent: mai HTML dagli amici
+    const r = document.createElement('span');
+    r.className = 'r';
+    r.textContent = pl.on === false ? 'scollegato' : pl.seat === 0 ? 'telefono' : pl.rtt >= 0 ? pl.rtt + ' ms' : '';
+    li.append(dot, t, r);
+    ul.appendChild(li);
+  }
+  if (pad.waiting) {
+    const li = document.createElement('li');
+    li.className = 'muted';
+    li.textContent = pad.waiting + ' in attesa di un posto';
+    ul.appendChild(li);
+  }
+  // In sala d'attesa durante il gioco: un pulsante per tornare al pad.
+  let back = $('backBtn');
+  if (seated && game.show === 'pad' && userLobby) {
+    if (!back) {
+      back = document.createElement('button');
+      back.id = 'backBtn'; back.className = 'btn main'; back.textContent = 'Al pad';
+      back.onclick = () => { userLobby = false; render(); };
+      $('fsBtn').parentNode.appendChild(back);
+    }
+  } else if (back) back.remove();
+
+  $('info').textContent = game.text || pad.game || '';
+  $('bA').textContent = game.a;
+  $('bB').textContent = game.b;
+  const cross = store.mode === 'cross';
+  $('stick').classList.toggle('hidden', cross);
+  $('cross').classList.toggle('hidden', !cross);
+  if (!showPad) releaseTouch();
+}
+
+// ---------------------------------------------------------------- Comandi
+// Ogni fonte tiene il suo stato; si manda la somma (tastiera e schermo insieme).
+const touch = { x: 0, y: 0, a: false, b: false };
+const keys = { l: false, r: false, u: false, d: false, a: false, b: false, start: false };
+function update() {
+  const kx = (keys.r ? 1 : 0) - (keys.l ? 1 : 0), ky = (keys.d ? 1 : 0) - (keys.u ? 1 : 0);
+  pad.input({
+    x: Math.abs(kx) > Math.abs(touch.x) ? kx : touch.x,
+    y: Math.abs(ky) > Math.abs(touch.y) ? ky : touch.y,
+    a: touch.a || keys.a, b: touch.b || keys.b, start: keys.start,
+  });
+  $('bA').classList.toggle('on', touch.a || keys.a);
+  $('bB').classList.toggle('on', touch.b || keys.b);
+}
+function releaseTouch() {
+  if (!touch.x && !touch.y && !touch.a && !touch.b) return;
+  touch.x = touch.y = 0; touch.a = touch.b = false;
+  resetKnob();
+  document.querySelectorAll('#cross .pb.on').forEach(el => el.classList.remove('on'));
+  update();
+}
+
+/** Pulsante tenuto: ognuno segue il suo dito (si usano insieme). */
+function hold(el, on, off) {
+  el.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    try { el.setPointerCapture(e.pointerId); } catch (_) {}
+    el.classList.add('on');
+    buzz(8);
+    on();
+    update();
+  });
+  const up = () => { if (!el.classList.contains('on')) return; el.classList.remove('on'); off(); update(); };
+  el.addEventListener('pointerup', up);
+  el.addEventListener('pointercancel', up);
+  el.addEventListener('lostpointercapture', up);
+}
+hold($('bA'), () => touch.a = true, () => touch.a = false);
+hold($('bB'), () => touch.b = true, () => touch.b = false);
+// Croce: le direzioni tenute si sommano (diagonali premendo due frecce con due dita).
+const crossHeld = new Set();
+document.querySelectorAll('#cross [data-d]').forEach(el => {
+  const [dx, dy] = el.dataset.d.split(',').map(Number);
+  const apply = () => {
+    let x = 0, y = 0;
+    crossHeld.forEach(d => { x += d[0]; y += d[1]; });
+    touch.x = Math.max(-1, Math.min(1, x)); touch.y = Math.max(-1, Math.min(1, y));
+  };
+  const d = [dx, dy];
+  hold(el, () => { crossHeld.add(d); apply(); }, () => { crossHeld.delete(d); apply(); });
+});
+
+// Joystick: base fissa, la manopola segue il dito; il valore è lo spostamento sul raggio della base.
+const knob = $('knob');
+function resetKnob() { knob.style.left = '50%'; knob.style.top = '55%'; }
+(() => {
+  const zone = $('stick');
+  const R = 75;
+  let id = null;
+  const move = e => {
+    const r = zone.getBoundingClientRect();
+    const cx = r.width / 2, cy = r.height * 0.55;
+    const dx = e.clientX - r.left - cx, dy = e.clientY - r.top - cy;
+    const len = Math.hypot(dx, dy);
+    const k = len > R ? R / len : 1;
+    knob.style.left = (cx + dx * k) + 'px'; knob.style.top = (cy + dy * k) + 'px';
+    // Un filo di zona morta per i tremolii del dito.
+    const dead = 0.08, m = Math.min(1, len / R);
+    const v = m < dead ? 0 : (m - dead) / (1 - dead);
+    touch.x = len ? dx / len * v : 0; touch.y = len ? dy / len * v : 0;
+    update();
+  };
+  zone.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    if (id !== null) return;
+    id = e.pointerId;
+    try { zone.setPointerCapture(id); } catch (_) {}
+    move(e);
+  });
+  zone.addEventListener('pointermove', e => { if (e.pointerId === id) move(e); });
+  const end = e => {
+    if (e.pointerId !== id) return;
+    id = null; touch.x = touch.y = 0; resetKnob(); update();
+  };
+  zone.addEventListener('pointerup', end);
+  zone.addEventListener('pointercancel', end);
+})();
+
+// Tastiera (amico al PC, o tastiera collegata al telefono).
+function onKey(e, down) {
+  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+  if (!$('settings').classList.contains('hidden')) return;
+  const k = e.key.toLowerCase();
+  const map = { arrowleft: 'l', a: 'l', arrowright: 'r', d: 'r', arrowup: 'u', w: 'u', arrowdown: 'd', s: 'd',
+    ' ': 'a', j: 'a', shift: 'b', k: 'b', enter: 'start' };
+  const name = map[k];
+  if (!name) return;
+  e.preventDefault();
+  if (keys[name] === down) return;
+  keys[name] = down;
+  update();
+}
+addEventListener('keydown', e => onKey(e, true));
+addEventListener('keyup', e => onKey(e, false));
+function releaseAll() {
+  for (const k in keys) keys[k] = false;
+  releaseTouch();
+  update();
+}
+addEventListener('blur', releaseAll);
+document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });
+document.addEventListener('contextmenu', e => e.preventDefault());
+
+// ---------------------------------------------------------------- Schermo intero, nome, impostazioni
+async function fullscreen() {
+  try {
+    if (!document.fullscreenElement) await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+    if (screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape');
+  } catch (_) { /* iPhone e PC: niente schermo intero o rotazione bloccata */ }
+}
+$('fsBtn').onclick = fullscreen;
+$('fsBtn2').onclick = fullscreen;
+$('lobbyBtn').onclick = () => { releaseAll(); userLobby = true; render(); };
+$('nameBtn').onclick = () => pad.setName($('name').value);
+$('name').addEventListener('keydown', e => { if (e.key === 'Enter') { pad.setName($('name').value); e.target.blur(); } });
+
+function renderSettings() {
+  $('mStick').classList.toggle('sel', store.mode === 'stick');
+  $('mCross').classList.toggle('sel', store.mode === 'cross');
+  $('vOn').classList.toggle('sel', store.vib);
+  $('vOff').classList.toggle('sel', !store.vib);
+}
+const openSettings = () => { releaseAll(); renderSettings(); $('settings').classList.remove('hidden'); };
+$('setBtn').onclick = openSettings;
+$('setBtn2').onclick = openSettings;
+$('setDone').onclick = () => { $('settings').classList.add('hidden'); render(); };
+$('mStick').onclick = () => { store.mode = 'stick'; renderSettings(); };
+$('mCross').onclick = () => { store.mode = 'cross'; renderSettings(); };
+$('vOn').onclick = () => { store.vib = true; renderSettings(); };
+$('vOff').onclick = () => { store.vib = false; renderSettings(); };
+$('leaveBtn').onclick = () => { $('settings').classList.add('hidden'); pad.leave(); render(); };
+
+render();
+</script>
+</body>
+</html>
