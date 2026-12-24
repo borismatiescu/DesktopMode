@@ -16,6 +16,8 @@ enum class WebRes(val label: String, val longSide: Int, val shortSide: Int, val 
 }
 
 enum class WebFps(val fps: Int, val experimental: Boolean = false) {
+    // Risparmio: Wi‑Fi deboli o batteria (desktop di testo, presentazioni).
+    F15(15),
     F30(30),
     F60(60),
     F120(120, experimental = true),

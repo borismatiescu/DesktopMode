@@ -39,6 +39,8 @@ class WebShareVideoTest {
         assertEquals(1920 * 1080 * 3, base)
         val f60 = WebShareVideo.bitRate(1920, 1080, 60, WebQuality.NORMAL)
         assertTrue(f60 > base * 3 / 2 && f60 < base * 2)
+        val f15 = WebShareVideo.bitRate(1920, 1080, 15, WebQuality.NORMAL)
+        assertTrue(f15 > base / 2 && f15 < base)
         assertEquals(base * 2, WebShareVideo.bitRate(1920, 1080, 30, WebQuality.HIGH))
         assertEquals(100_000_000, WebShareVideo.bitRate(3840, 2160, 120, WebQuality.HIGH))
         assertEquals(1_000_000, WebShareVideo.bitRate(320, 240, 30, WebQuality.LOW))
