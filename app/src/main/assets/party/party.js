@@ -4,7 +4,7 @@
 const Party = (() => {
   const P = {
     state: 'connecting', // connecting | seated | wait | lost | replaced | kick | bye | left
-    seat: 0, name: '', color: '#888', pos: 0,
+    seat: 0, name: '', color: '#888', pos: 0, game: '',
     rtt: -1, players: [], waiting: 0,
     onchange: null,  // chiamata a ogni cambio di stato, posto, ping o lista
     onmessage: null, // messaggi del gioco
@@ -49,7 +49,7 @@ const Party = (() => {
   function handle(m) {
     switch (m.t) {
       case 'welcome':
-        P.state = 'seated'; P.seat = m.seat; P.name = m.name; P.color = m.color; P.pos = 0;
+        P.state = 'seated'; P.seat = m.seat; P.name = m.name; P.color = m.color; P.pos = 0; P.game = m.game || '';
         if (!localStorage.getItem(NAME_KEY)) localStorage.setItem(NAME_KEY, m.name);
         break;
       case 'wait': P.state = 'wait'; P.seat = 0; P.pos = m.pos; break;

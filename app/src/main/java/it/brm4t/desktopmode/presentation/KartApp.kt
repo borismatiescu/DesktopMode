@@ -247,7 +247,7 @@ private fun KartMenu(game: KartGame, accent: Color, fs: Float) {
                 KartButton("Inizia gara", Fdc.accentFill, fs, selected = game.menuRow == KartGame.START_ROW, modifier = Modifier.fillMaxWidth()) { game.start() }
                 KartButton(fullscreenLabel(game), null, fs, modifier = Modifier.fillMaxWidth()) { game.toggleFullscreen() }
                 KartButton("Grafica…  (${KartGfx.LOOKS[game.gfx.look]})", null, fs, modifier = Modifier.fillMaxWidth()) { game.openGfx(true) }
-                KartFriendsPanel(remember(accent) { kartColors(accent) }, fs)
+                KartFriendsPanel(game, remember(accent) { kartColors(accent) }, fs)
                 if (game.trackId != KartTracks.BUILT_IN) {
                     Text(
                         "Togli la pista «${game.trackName}»",

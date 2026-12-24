@@ -221,8 +221,14 @@ class KartGame(context: Context) : InternalGame, PartyHost {
 
     init {
         startDemo()
-        // Con Curva aperta gli amici possono entrare dal QR mostrato nel menu.
+        // Con Curva aperta gli amici possono entrare dal QR mostrato nel menu (se una mini-app ha già
+        // la festa, il riquadro Amici lo dice e offre "Riprova").
         Party.start(context, this)
+    }
+
+    /** "Riprova" del riquadro Amici: la festa era di un altro gioco. */
+    fun retryParty() {
+        Party.start(appContext, this)
     }
 
     /** Finestra chiusa: si chiude la festa. */
@@ -233,6 +239,7 @@ class KartGame(context: Context) : InternalGame, PartyHost {
     // ------------------------------------------------------------------ Festa (amici dal browser)
 
     override val page: String get() = "kart.html"
+    override val title: String get() = "Curva"
 
     override fun seatColor(seat: Int): String {
         val c = kartColors(Fdc.accent).getOrNull(seat) ?: return "#888888"
@@ -308,7 +315,7 @@ class KartGame(context: Context) : InternalGame, PartyHost {
     fun start() {
         val r = newRace(humans = 1, lapCount = laps) ?: return
         // Gli amici collegati al via guidano i kart 2–4 al posto dei robot.
-        val friends = Party.players.filter { it.connected && it.seat in 1 until r.karts.size }
+        val friends = Party.playersOf(this).filter { it.connected && it.seat in 1 until r.karts.size }
         friends.forEach { p ->
             r.karts[p.seat].bot = false
             r.karts[p.seat].name = p.name
@@ -693,7 +700,7 @@ class KartGame(context: Context) : InternalGame, PartyHost {
     private fun friendsInput(r: KartRace) {
         if (racingSeats.isEmpty()) return
         val now = System.nanoTime()
-        val players = Party.players
+        val players = Party.playersOf(this)
         for (seat in racingSeats) {
             val k = r.karts.getOrNull(seat) ?: continue
             val p = players.firstOrNull { it.seat == seat }
@@ -722,8 +729,8 @@ class KartGame(context: Context) : InternalGame, PartyHost {
      * fase, se corre, posizione, giro, oggetto, conto alla rovescia, colpito, risultato.
      */
     private fun sendHud(r: KartRace) {
-        if (!Party.active) return
-        val players = Party.players
+        if (!Party.isOwner(this)) return
+        val players = Party.playersOf(this)
         if (players.isEmpty()) return
         val now = System.currentTimeMillis()
         val ranks = r.ranks()

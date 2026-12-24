@@ -38,6 +38,8 @@ object MiniAppBridge {
     val PERMS = MiniAppMeta.PERMS
 
     const val API_PATH = "__fdc/api"
+    /** Stream degli eventi della festa (SSE, vedi [MiniAppParty.stream]). */
+    const val PARTY_PATH = "__fdc/party"
     const val TOKEN_HEADER = "x-fdc-token"
     /** Massimo per un file scritto dalla pagina. */
     const val MAX_FILE_BYTES = 20L * 1024 * 1024
@@ -85,6 +87,21 @@ object MiniAppBridge {
         return """<script>(function(){if(window.fdc)return;var T="$token";
 function call(a,g){return fetch("/$API_PATH",{method:"POST",headers:{"Content-Type":"application/json","X-FDC-Token":T},body:JSON.stringify({action:a,args:g||{}})}).then(function(r){return r.json()}).then(function(j){if(!j.ok)throw new Error(j.error||"Errore");return j.result})}
 function blobToDataUrl(b){return new Promise(function(ok,ko){var r=new FileReader();r.onload=function(){ok(r.result)};r.onerror=function(){ko(r.error)};r.readAsDataURL(b)})}
+function party(){var h={},inp={},es=null,P;
+function emit(t,e){(h[t]||[]).slice().forEach(function(f){try{f(e)}catch(x){console.error(x)}})}
+function open(){if(es)return;es=new EventSource("/$PARTY_PATH?token="+encodeURIComponent(T));es.onmessage=function(m){var a;try{a=JSON.parse(m.data)}catch(x){return}a.forEach(function(e){if(e.type==="input")inp[e.seat]=e;if(e.type==="leave")delete inp[e.seat];if(e.type==="stop"){inp={};if(es){es.close();es=null}}emit(e.type,e);emit("*",e)})}}
+function none(s){return{type:"input",seat:s,x:0,y:0,a:false,b:false,c:false,d:false,start:false}}
+P={start:function(o){return call("party.start",o||{}).then(function(r){open();return r})},
+stop:function(){if(es){es.close();es=null}inp={};return call("party.stop")},
+on:function(t,f){(h[t]=h[t]||[]).push(f);return P},
+off:function(t,f){h[t]=(h[t]||[]).filter(function(g){return g!==f});return P},
+send:function(s,d){return call("party.send",{seat:s,data:d===undefined?null:d})},
+broadcast:function(d){return call("party.broadcast",{data:d===undefined?null:d})},
+players:function(){return call("party.players")},
+info:function(){return call("party.info")},
+panel:function(m){return call("party.panel",{mode:String(m)})},
+input:function(s){return inp[s]||none(s)}};
+return P}
 function notify(t,b){if(!("Notification" in window))return Promise.reject(new Error("Notifiche non disponibili"));return Notification.requestPermission().then(function(p){if(p!=="granted")throw new Error("Notifiche non consentite");new Notification(String(t),{body:b==null?"":String(b)});return true})}
 window.fdc={version:1,
 info:function(){return call("info")},
@@ -98,7 +115,8 @@ remove:function(n){return call("files.delete",{name:n})}},
 notify:notify,
 openUrl:function(u){return call("open",{url:String(u)})},
 openFile:function(n){return call("open",{file:String(n)})},
-openApp:function(id){return call("open",{app:String(id)})}};
+openApp:function(id){return call("open",{app:String(id)})},
+party:party()};
 try{document.dispatchEvent(new Event("fdcready"))}catch(e){}})();</script>"""
     }
 
@@ -131,7 +149,11 @@ try{document.dispatchEvent(new Event("fdcready"))}catch(e){}})();</script>"""
                 f.isFile && f.delete()
             }
             "open" -> open(require(app, PERM_APPS), args)
-            else -> throw BridgeError("Funzione sconosciuta: $action")
+            else -> if (action.startsWith("party.")) {
+                MiniAppParty.handle(require(app, PERM_PARTY), action, args)
+            } else {
+                throw BridgeError("Funzione sconosciuta: $action")
+            }
         }
         JSONObject().put("ok", true).put("result", result)
     } catch (e: BridgeError) {

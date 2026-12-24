@@ -23,6 +23,14 @@ data class PartyPlayer(val seat: Int, val name: String, val connected: Boolean, 
 interface PartyHost {
     /** Pagina servita su `/` agli amici (in `assets/party/`). */
     val page: String
+    /** Nome del gioco: nella pagina degli amici e nell'errore "collegamento già usato da…". */
+    val title: String get() = "un altro gioco"
+    /** Posti per gli amici (1..[Party.MAX_SEATS]); lo 0 è sempre chi gioca col telefono. */
+    val seats: Int get() = 3
+    /** Pagina propria al posto dell'asset [page] (il pad di una mini-app); null = l'asset. */
+    fun pageHtml(): ByteArray? = null
+    /** File in più della pagina su `/m/<nome>` (tipo MIME e contenuto); null = non c'è. */
+    fun extraFile(name: String): Pair<String, ByteArray>? = null
     /** Nome di chi gioca col telefono nella lista dei giocatori. */
     val hostName: String get() = "Telefono"
     /** Colore del posto (`#rrggbb`), uguale a quello del kart sul monitor. */
@@ -36,6 +44,9 @@ interface PartyHost {
 
     /** Thread principale: un posto si è liberato (l'amico non c'è più: il suo comando va azzerato). */
     fun onSeatFreed(seat: Int) {}
+
+    /** Thread principale: lista degli amici aggiornata (dopo gli [onSeatFreed] dello stesso cambio). */
+    fun onPlayers(players: List<PartyPlayer>) {}
 }
 
 /**
@@ -54,6 +65,8 @@ interface PartyHost {
 object Party {
     private const val TAG = "FDC-Party"
     const val COOKIE = "fdc_party"
+    /** Posti per gli amici al massimo (il server accetta 8 WebSocket: 7 posti + uno in fila). */
+    const val MAX_SEATS = 7
 
     var active by mutableStateOf(false)
         private set
@@ -92,16 +105,32 @@ object Party {
         if (Looper.myLooper() == Looper.getMainLooper()) block() else main.post(block)
     }
 
-    /** Apre la festa per [h] (se era già aperta per un altro gioco, passa a questo). */
-    fun start(context: Context, h: PartyHost) {
+    /** Il gioco che ha la festa adesso (null = nessuno). */
+    val owner: PartyHost? get() = host
+
+    fun isOwner(h: PartyHost): Boolean = active && host === h
+
+    /** Amici seduti, solo se la festa è di [h] (un altro gioco non deve vederli). */
+    fun playersOf(h: PartyHost): List<PartyPlayer> = if (host === h) players else emptyList()
+
+    /**
+     * Apre la festa per [h]. Un solo gioco alla volta: se è già aperta per un altro gioco non la
+     * tocca e restituisce il motivo da mostrare; null = aperta (o già sua).
+     */
+    fun start(context: Context, h: PartyHost): String? {
         val app = context.applicationContext
+        val current = host
+        if (active && current != null && current !== h) {
+            return "Il collegamento per gli amici è già usato da «${current.title}»: chiudilo e riprova"
+        }
         auth.init(app)
         host = h
-        if (active) return
+        if (active) return null
         val s = PartyServer.start(app, ::currentHost)
         if (s == null) {
+            host = null
             error = "Non riesco ad aprire il collegamento per gli amici"
-            return
+            return error
         }
         server = s
         code = auth.newCode()
@@ -111,6 +140,7 @@ object Party {
         wifiLock = LanNet.lowLatencyLock(app, "fdc:party")
         main.postDelayed(tick, 5_000)
         Log.i(TAG, "Festa aperta su $address")
+        return null
     }
 
     /** Chiude la festa se è ancora di [h]: gli amici vedono "festa finita". */
@@ -157,6 +187,7 @@ object Party {
         if (list != players) players = list
         waiting = waitingCount
         freed.forEach { host?.onSeatFreed(it) }
+        host?.onPlayers(list)
     }
 }
 
@@ -169,7 +200,7 @@ internal class PartyServer private constructor(
     val port: Int get() = lan.port
 
     private val lock = Any()
-    private val seats = PartySeats(3)
+    private val seats = PartySeats((host()?.seats ?: 3).coerceIn(1, Party.MAX_SEATS))
     /** Connessione attuale di ogni browser (impronta del gettone → socket). */
     private val byHash = ConcurrentHashMap<String, LanSocket>()
 
@@ -184,10 +215,16 @@ internal class PartyServer private constructor(
         val authorized = Party.auth.isAuthorized(req.cookie)
         val h = host() ?: return page(req, loginPage("La festa è finita"))
         return when {
-            req.path == "/" -> page(req, if (authorized) asset(h.page) else loginPage(null))
+            req.path == "/" -> page(req, if (authorized) h.pageHtml() ?: asset(h.page) else loginPage(null))
             req.path == "/test" -> page(req, if (authorized) asset("test.html") else loginPage(null))
-            // Script comune delle pagine (nessun segreto dentro: lo si serve anche senza cookie).
+            // Script comuni delle pagine (nessun segreto dentro: li si serve anche senza cookie).
             req.path == "/party.js" -> LanResponse(200, "text/javascript; charset=utf-8", asset("party.js"))
+            req.path == "/fdc-pad.js" -> LanResponse(200, "text/javascript; charset=utf-8", asset("fdc-pad.js"))
+            // File della pagina del gioco (immagini, suoni del pad di una mini-app): solo col cookie.
+            req.path.startsWith("/m/") -> {
+                val f = if (authorized) h.extraFile(req.path.removePrefix("/m/")) else null
+                if (f == null) LanResponse.text(404, "Non trovato") else LanResponse(200, f.first, f.second)
+            }
             CODE_PATH.matches(req.path) -> {
                 if (Party.auth.isBlocked(req.ip)) {
                     return page(req, loginPage("Troppi tentativi: riprova tra un minuto"), 429)
@@ -206,7 +243,7 @@ internal class PartyServer private constructor(
      */
     private fun page(req: LanRequest, body: ByteArray, code: Int = 200): LanResponse {
         val csp = "Content-Security-Policy: default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; " +
-            "img-src data:; connect-src ws://${req.headers["host"]}; base-uri 'none'; form-action 'none'"
+            "img-src 'self' data:; media-src 'self'; connect-src ws://${req.headers["host"]}; base-uri 'none'; form-action 'none'"
         return LanResponse(code, "text/html; charset=utf-8", body, listOf(csp))
     }
 
@@ -290,7 +327,7 @@ internal class PartyServer private constructor(
             c.seat = seat.seat
             ws.sendText(
                 JSONObject().put("t", "welcome").put("seat", seat.seat).put("name", seat.name)
-                    .put("color", h?.seatColor(seat.seat) ?: "#888888").toString(),
+                    .put("color", h?.seatColor(seat.seat) ?: "#888888").put("game", h?.title ?: "").toString(),
             )
         } else {
             c.seat = 0

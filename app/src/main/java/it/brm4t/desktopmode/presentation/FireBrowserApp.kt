@@ -394,6 +394,8 @@ fun FireBrowserApp(window: InternalWindow, controller: PresentationController) {
                 FireContextMenu(element, tab, state, controller, window, at, pageSize) { tab.contextMenu = null }
             }
             tab?.dialog?.let { FireDialogHost(it, controller) }
+            // Mini-app con la festa accesa (fdc.party): QR, codice e posti degli amici sopra la pagina.
+            if (state.webApp?.local == true) MiniAppPartyOverlay(state.webApp.id, Modifier.align(Alignment.TopEnd))
             if (state.clearDataOpen) ClearDataDialog(state)
             // A schermo intero, cursore sul bordo alto: cerchio ✕ per uscire (come Chrome).
             if (fullscreen && tab != null && !controller.touchMode) {

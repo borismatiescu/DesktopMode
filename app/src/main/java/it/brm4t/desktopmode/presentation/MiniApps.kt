@@ -40,13 +40,14 @@ object MiniApps {
 
     fun url(port: Int) = "http://$LOOPBACK:$port/"
 
-    private fun appDir(context: Context, id: String) = File(context.filesDir, "miniapps/$id")
+    internal fun appDir(context: Context, id: String) = File(context.filesDir, "miniapps/$id")
     private fun onceRoot(context: Context) = File(context.cacheDir, "miniapp-once")
 
     /** Avvio dell'app: rimette in ascolto le mini-app installate (le finestre salvate si riaprono da sole). */
     fun start(context: Context) {
         val ctx = context.applicationContext
         MiniAppBridge.init(ctx)
+        MiniAppParty.init(ctx)
         val apps = WebApps.list.filter { it.local }
         Thread {
             apps.forEach { serveApp(ctx, it.id, it.port) }
@@ -255,6 +256,9 @@ object MiniAppServer {
                 if (method == "POST" && raw == "/" + MiniAppBridge.API_PATH) {
                     return bridge(port, site, headers, input, out)
                 }
+                if (method == "GET" && raw == "/" + MiniAppBridge.PARTY_PATH) {
+                    return partyStream(port, site, headers, parts.getOrNull(1).orEmpty(), out)
+                }
                 if (method != "GET" && method != "HEAD") {
                     error(out, 405, "Method Not Allowed")
                     return
@@ -317,6 +321,23 @@ object MiniAppServer {
         )
         out.write(result)
         out.flush()
+    }
+
+    /**
+     * Eventi della festa (`fdc.party`) per la pagina: EventSource non manda intestazioni proprie,
+     * quindi il codice segreto arriva nell'indirizzo (`?token=`); Origin, se c'è, deve essere questa porta.
+     */
+    private fun partyStream(port: Int, site: Site, headers: Map<String, String>, target: String, out: OutputStream) {
+        val appId = site.bridgeAppId ?: return error(out, 404, "Not Found")
+        val origin = headers["origin"]
+        if (origin != null && origin != "http://${MiniApps.LOOPBACK}:$port") return error(out, 403, "Forbidden")
+        val token = target.substringAfter('?', "").split('&')
+            .firstOrNull { it.startsWith("token=") }?.substringAfter('=')
+            ?.let { runCatching { URLDecoder.decode(it, "UTF-8") }.getOrNull() }
+        if (token != MiniAppBridge.tokenFor(appId)) return error(out, 403, "Forbidden")
+        val app = WebApps.byId(appId)
+        if (app == null || MiniAppBridge.PERM_PARTY !in app.permissions) return error(out, 403, "Forbidden")
+        MiniAppParty.stream(appId, out)
     }
 
     private fun error(out: OutputStream, code: Int, text: String) {
