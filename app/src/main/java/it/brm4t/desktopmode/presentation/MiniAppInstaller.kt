@@ -59,7 +59,8 @@ private val Warn = Color(0xFFFFCC80)
 @Composable
 fun MiniAppInstallerApp(window: InternalWindow, controller: PresentationController) {
     val state = window.state as? MiniAppInstallState ?: return
-    SideEffect { window.title = "Mini-app" }
+    // ("Mini-app" è l'app con esempi e istruzioni: questa è l'installazione di un file.)
+    SideEffect { window.title = "Installa mini-app" }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     LaunchedEffect(state.file) {
@@ -100,6 +101,7 @@ fun MiniAppInstallerApp(window: InternalWindow, controller: PresentationControll
                     color = Muted,
                     fontSize = 12.sp,
                 )
+                info?.description?.let { Text(it, color = Color(0xFFD0D3D9), fontSize = 13.sp) }
             }
         }
         if (!state.loaded) {

@@ -80,6 +80,44 @@ android {
     }
 }
 
+/**
+ * Esempi di mini-app e istruzioni per l'AI dentro l'APK, per l'app interna "Mini-app":
+ * - `esempi/` = copia dei file di `miniapp-esempi/` (gli stessi che si scaricano da GitHub);
+ * - `ai/<nome>.md` = le sezioni del README tra `<!-- ai:<nome> -->` e `<!-- /ai:<nome> -->`.
+ * Così esempi e istruzioni restano scritti in un posto solo.
+ */
+abstract class MiniAppAssetsTask : DefaultTask() {
+    @get:InputDirectory abstract val examples: DirectoryProperty
+    @get:InputFile abstract val readme: RegularFileProperty
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun run() {
+        val out = outputDir.get().asFile
+        out.deleteRecursively()
+        val esempi = File(out, "esempi").apply { mkdirs() }
+        examples.get().asFile.listFiles { f -> f.isFile && f.extension.equals("html", ignoreCase = true) }
+            ?.forEach { it.copyTo(File(esempi, it.name), overwrite = true) }
+        val ai = File(out, "ai").apply { mkdirs() }
+        val text = readme.get().asFile.readText(Charsets.UTF_8)
+        Regex("""<!-- ai:([a-z-]+) -->(.*?)<!-- /ai:\1 -->""", RegexOption.DOT_MATCHES_ALL).findAll(text).forEach { m ->
+            File(ai, m.groupValues[1] + ".md").writeText(m.groupValues[2].trim() + "\n", Charsets.UTF_8)
+        }
+    }
+}
+
+val miniAppAssets = tasks.register<MiniAppAssetsTask>("miniAppAssets") {
+    examples.set(rootProject.layout.projectDirectory.dir("miniapp-esempi"))
+    readme.set(rootProject.layout.projectDirectory.file("README.md"))
+    outputDir.set(layout.buildDirectory.dir("generated/miniapp-assets"))
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(miniAppAssets, MiniAppAssetsTask::outputDir)
+    }
+}
+
 dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)

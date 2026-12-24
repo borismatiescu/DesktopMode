@@ -75,6 +75,8 @@ object MiniApps {
         val permissions: List<String> = emptyList(),
         /** Icona dichiarata dalla pagina ([MiniAppMeta.icon]), già nel cerchio; null = nessuna usabile. */
         val icon: android.graphics.Bitmap? = null,
+        /** Descrizione della pagina (meta description), se c'è. */
+        val description: String? = null,
     )
 
     private val TITLE_RE = Regex("<title[^>]*>(.*?)</title>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
@@ -88,15 +90,21 @@ object MiniApps {
             val size = file.length()
             if (!file.isFile || size > MAX_BYTES) return@runCatching null
             val text = file.readText()
-            val title = TITLE_RE.find(text)?.groupValues?.get(1)?.let(::decodeEntities)?.trim()?.take(40)
-                ?.takeIf { it.isNotBlank() }
+            val title = title(text)
             val hosts = EXTERNAL_RE.findAll(text)
                 .mapNotNull { runCatching { java.net.URI(it.groupValues[1]).host }.getOrNull()?.lowercase() }
                 .distinct()
                 .toList()
-            Info(title, hosts, size, MiniAppBridge.declared(text), MiniAppMeta.icon(text)?.let(WebAppIcons::fromPage))
+            Info(
+                title, hosts, size, MiniAppBridge.declared(text), MiniAppMeta.icon(text)?.let(WebAppIcons::fromPage),
+                MiniAppMeta.description(text),
+            )
         }.onFailure { Log.w(TAG, "File non letto", it) }.getOrNull()
     }
+
+    /** Titolo della pagina (diventa il nome dell'app), al massimo 40 caratteri. */
+    fun title(html: String): String? =
+        TITLE_RE.find(html)?.groupValues?.get(1)?.let(::decodeEntities)?.trim()?.take(40)?.takeIf { it.isNotBlank() }
 
     private fun decodeEntities(s: String) = s
         .replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"")

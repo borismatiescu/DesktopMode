@@ -244,6 +244,7 @@ class PresentationController(private val context: Context) : PresentationHost, S
         internalApp(APP_SCREENS, "Impostazioni", R.drawable.ic_app_settings, "settings"),
         internalApp(APP_TASKS, "Attività", R.drawable.ic_app_tasks, "tasks"),
         internalApp(APP_TERMINAL, "Terminale", R.drawable.ic_app_terminal, "terminal"),
+        internalApp(APP_MINIAPPS, "Mini-app", R.drawable.ic_app_miniapp, "miniapp"),
     )
 
     /** App interne mostrate nel menu e sul desktop: quelle fisse e le web app create da FireBrowser. */
@@ -257,7 +258,7 @@ class PresentationController(private val context: Context) : PresentationHost, S
         internalApp(APP_MEDIA, "Lettore", R.drawable.ic_app_player, "player"),
         internalApp(APP_INSTALLER, "Installa app", R.drawable.ic_app_installer, "installer"),
         internalApp(APP_WEBAPP_EDIT, "Web app", R.drawable.ic_app_firebrowser, "firebrowser"),
-        internalApp(APP_MINIAPP, "Mini-app", R.drawable.ic_app_miniapp, "miniapp"),
+        internalApp(APP_MINIAPP, "Installa mini-app", R.drawable.ic_app_miniapp, "miniapp"),
         internalApp(APP_PDF, "PDF", R.drawable.ic_app_pdf, "pdf"),
         internalApp(APP_ARCHIVE, "Archivio", R.drawable.ic_app_archive, "archive"),
     )
@@ -302,7 +303,9 @@ class PresentationController(private val context: Context) : PresentationHost, S
     fun open(appId: String, state: Any? = null) {
         closePanels()
         // FireBrowser già aperto: lo portiamo in primo piano invece di aprirne uno vuoto.
-        if ((appId == APP_FIRE || appId == APP_TONDINO || appId == APP_KART || appId == APP_SCREENS || appId == APP_TASKS) && state == null) {
+        if ((appId == APP_FIRE || appId == APP_TONDINO || appId == APP_KART || appId == APP_SCREENS || appId == APP_TASKS ||
+                appId == APP_MINIAPPS) && state == null
+        ) {
             windows.lastOrNull { it.appId == appId }?.let {
                 focus(it)
                 return
@@ -324,7 +327,7 @@ class PresentationController(private val context: Context) : PresentationHost, S
         // Si apre a schermo intero; □ la riduce alla dimensione sopra.
         // Si apre a schermo intero, tranne le impostazioni degli schermi (piccole, centrate).
         val small = appId == APP_SCREENS || appId == APP_INSTALLER || appId == APP_TASKS || appId == APP_WEBAPP_EDIT ||
-            appId == APP_MINIAPP || appId == APP_ARCHIVE
+            appId == APP_MINIAPP || appId == APP_ARCHIVE || appId == APP_MINIAPPS
         w.maximized = !small
         if (small && area != IntSize.Zero) {
             w.width = (area.width * (if (appId == APP_INSTALLER) 0.35f else 0.5f)).coerceAtLeast(700f).coerceAtMost(area.width.toFloat())
@@ -1644,7 +1647,7 @@ class PresentationController(private val context: Context) : PresentationHost, S
                     }
                                 APP_KART -> KartGame(context)
                     APP_TONDINO -> TondinoGame().apply { o.optJSONObject("game")?.let { restore(it) } }
-                    APP_SCREENS, APP_TASKS -> Unit
+                    APP_SCREENS, APP_TASKS, APP_MINIAPPS -> Unit
                     // Il terminale riparte pulito (non salviamo l'output).
                     APP_TERMINAL -> TerminalState()
                     APP_IMAGE -> {

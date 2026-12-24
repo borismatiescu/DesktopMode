@@ -71,6 +71,14 @@ class MiniAppIconTest {
     }
 
     @Test
+    fun descrizione() {
+        assertEquals("Gioco \"bello\" & veloce", MiniAppMeta.description("""<meta name="description" content="Gioco &quot;bello&quot; &amp; veloce">"""))
+        assertEquals("l'altro", MiniAppMeta.description("""<meta content="l'altro" name='description'>"""))
+        assertNull(MiniAppMeta.description("""<meta name="description" content="  ">"""))
+        assertTrue(MiniAppMeta.description(java.io.File("../miniapp-esempi/scia.html").readText())!!.startsWith("Scie"))
+    }
+
+    @Test
     fun coloreDelTema() {
         assertEquals(0xFF07080B.toInt(), MiniAppMeta.themeColor("""<meta name="theme-color" content="#07080b">"""))
         assertNull(MiniAppMeta.themeColor("""<meta name="theme-color" content="red">"""))

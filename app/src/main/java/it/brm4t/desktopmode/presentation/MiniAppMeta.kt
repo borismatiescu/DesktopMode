@@ -94,6 +94,16 @@ object MiniAppMeta {
         }
     }.getOrNull()
 
+    private val DESCRIPTION_RE = Regex("""<meta[^>]+name\s*=\s*["']description["'][^>]*>""", RegexOption.IGNORE_CASE)
+    private val CONTENT_DQ_RE = Regex("""content\s*=\s*(?:"([^"]*)"|'([^']*)')""", RegexOption.IGNORE_CASE)
+
+    /** `<meta name="description">` (mostrata nell'installatore e negli esempi), al massimo 200 caratteri. */
+    fun description(html: String): String? {
+        val tag = DESCRIPTION_RE.find(html)?.value ?: return null
+        val m = CONTENT_DQ_RE.find(tag) ?: return null
+        return decodeEntities(m.groupValues[1].ifEmpty { m.groupValues[2] }).trim().take(200).takeIf { it.isNotEmpty() }
+    }
+
     /** `<meta name="theme-color" content="#rgb">` o `#rrggbb`, come colore opaco; null se manca o non si capisce. */
     fun themeColor(html: String): Int? {
         val tag = THEME_RE.find(html)?.value ?: return null

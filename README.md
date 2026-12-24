@@ -53,6 +53,9 @@ Le APK pronte sono nelle [Release](../../releases) (una per ogni versione su `ma
 ## Istruzioni per un'AI: creare una mini-app
 
 > Copia questa sezione nella chat della tua AI (Claude, ChatGPT, Gemini…) insieme alla descrizione di quello che vuoi.
+> Nell'app c'è già pronta: menu Start → **Mini-app** → «Copia».
+
+<!-- ai:miniapp -->
 
 Una mini-app di DesktopMode è **un solo file `.html`** (fino a 20 MB) che l'utente apre dal gestore file
 (o con «Condividi / Apri con» dal telefono) e installa sul desktop. Gira in una finestra del browser interno
@@ -138,12 +141,16 @@ Esempio minimo:
 </body>
 </html>
 ```
+<!-- /ai:miniapp -->
 
 ---
 
 ## Istruzioni per un'AI: creare una mini-app party
 
 > Copia questa sezione **e quella sopra** (mini-app) nella chat della tua AI, poi descrivi il gioco.
+> Nell'app: menu Start → **Mini-app** → «Copia» su «Mini-app party» (le copia tutte e due).
+
+<!-- ai:party -->
 
 Una mini-app «party» è un gioco sul monitor a cui gli amici partecipano **dal browser del loro telefono**:
 inquadrano il QR che il sistema mostra sopra la finestra (o aprono l'indirizzo e scrivono il codice di 4
@@ -264,12 +271,16 @@ pulsanti a bit 1 A, 2 B, 4 C, 8 D, 16 Start), i messaggi JSON `{t:"m", d}`. Il t
 pagina della mini-app con uno stream SSE (`/__fdc/party`) dove gli `input` non ancora letti dello stesso posto
 si fondono: una pagina lenta non accumula ritardo. Codice: `presentation/MiniAppParty.kt`, `MiniAppPartyCore.kt`,
 `assets/party/pad.html`, `fdc-pad.js`.
+<!-- /ai:party -->
 
 ---
 
 ## Istruzioni per un'AI: creare una pista per Curva
 
 > Copia questa sezione nella chat della tua AI e descrivi la pista che vuoi (forma, lunghezza, difficoltà).
+> Nell'app: menu Start → **Mini-app** → «Copia» su «Pista per Curva».
+
+<!-- ai:pista -->
 
 Una pista è un file di testo JSON con estensione **`.pista`** (massimo 64 KB). Si apre dal gestore file del
 desktop (o appena scaricata dal browser): Curva la controlla, la aggiunge e parte con quella pista.
@@ -311,6 +322,7 @@ desktop (o appena scaricata dal browser): Curva la controlla, la aggiunge e part
 **Consigli:** punti ogni 400–1200 unità; curve morbide = punti distribuiti con regolarità; a velocità normale un
 kart fa circa 600 unità al secondo, quindi un giro di 6000–9000 unità dura 10–15 secondi. Metti un turbo all'uscita delle
 curve e gli oggetti sui rettilinei. Esempi nella cartella [`piste/`](piste/).
+<!-- /ai:pista -->
 
 ---
 
