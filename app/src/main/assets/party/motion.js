@@ -35,8 +35,11 @@ const PartyMotion = (() => {
   }
 
   const M = {
-    /** Il browser ha i sensori? (non dice se la pagina li può usare: serve anche l'https). */
-    get available() { return 'DeviceMotionEvent' in window; },
+    /**
+     * Il browser ha i sensori? Nelle pagine http non si sa (Chrome nasconde DeviceMotionEvent fuori
+     * dall'https): lì risponde sì, e start() passa all'https dove si scopre davvero.
+     */
+    get available() { return !window.isSecureContext || 'DeviceMotionEvent' in window; },
     /** Pagina https: i sensori si possono accendere qui. */
     get secure() { return !!window.isSecureContext; },
     /** Si possono chiedere: pagina https, o indirizzo https del telefono già pronto. */
@@ -58,13 +61,15 @@ const PartyMotion = (() => {
     async start() {
       error = '';
       if (active) return true;
-      if (!('DeviceMotionEvent' in window)) throw new Error(error = 'Questo browser non ha i sensori di movimento');
+      // Prima l'https: nelle pagine http Chrome nasconde proprio DeviceMotionEvent (sembrerebbe un
+      // browser senza sensori). Errore trovato provando col telefono di un amico (25/12).
       if (!window.isSecureContext) {
         const u = Party.secureUrl();
         if (!u) throw new Error(error = 'Collegamento sicuro non ancora pronto: riprova tra qualche secondo');
         location.href = u + '?motion=1';
         return false;
       }
+      if (!('DeviceMotionEvent' in window)) throw new Error(error = 'Questo browser non dà i sensori di movimento alle pagine: prova con Chrome');
       if (typeof DeviceMotionEvent.requestPermission === 'function') {
         const r = await DeviceMotionEvent.requestPermission();
         if (r !== 'granted') throw new Error(error = 'Permesso dei sensori negato');
