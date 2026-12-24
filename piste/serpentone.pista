@@ -1,6 +1,7 @@
 {
   "formato": "curva-pista-1",
   "nome": "Serpentone",
+  "tema": "deserto",
   "mondo": 5000,
   "larghezza": 170,
   "giri": 3,

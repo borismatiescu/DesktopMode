@@ -1,6 +1,7 @@
 {
   "formato": "curva-pista-1",
   "nome": "Montagne",
+  "tema": "neve",
   "mondo": 6000,
   "larghezza": 160,
   "giri": 3,

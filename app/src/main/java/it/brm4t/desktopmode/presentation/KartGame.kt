@@ -116,6 +116,29 @@ class KartGame(context: Context) : InternalGame, PartyHost {
     /** Suoni (li crea e li rilascia la finestra: KartApp). */
     var audio: KartAudio? = null
 
+    // --- Grafica (pannello "Grafica" del menu) ---
+    var gfx by mutableStateOf(KartGfx.decode(DesktopSession.kartGfx))
+        private set
+    /** Pannello della grafica aperto (sul monitor e sul telefono). */
+    var gfxOpen by mutableStateOf(false)
+        private set
+    /** Riga scelta col controller nel pannello ([KartGfx.ROWS] = Fatto). */
+    var gfxRow by mutableIntStateOf(0)
+        private set
+    /** Particelle, campo visivo e scosse: si aggiornano col motore, si disegnano in ogni riquadro. */
+    val fx = KartFx()
+
+    fun changeGfx(row: Int, delta: Int) {
+        gfx = gfx.change(row, delta)
+        DesktopSession.kartGfx = gfx.encode()
+        gfxRow = row
+    }
+
+    fun openGfx(open: Boolean) {
+        gfxOpen = open
+        gfxRow = 0
+    }
+
     /** Stato di un kart al fotogramma prima: i suoni partono sui cambi. */
     private class Heard {
         var lap = 0
@@ -288,6 +311,8 @@ class KartGame(context: Context) : InternalGame, PartyHost {
         }
         racingSeats = friends.map { it.seat }.toSet()
         race = r
+        fx.clear()
+        gfxOpen = false
         sCd = -1
         sFinalLap = false
         for (i in heard.indices) heard[i] = Heard()
@@ -331,7 +356,15 @@ class KartGame(context: Context) : InternalGame, PartyHost {
      * Indietro: in gara pausa; dai risultati al menu; nel menu e in pausa prima esce dallo schermo
      * intero, poi si può ridurre la finestra.
      */
-    override fun handleBack(): Boolean = when (phase) {
+    override fun handleBack(): Boolean = when {
+        gfxOpen -> {
+            openGfx(false)
+            true
+        }
+        else -> handleBackPhase()
+    }
+
+    private fun handleBackPhase(): Boolean = when (phase) {
         Phase.PLAYING -> {
             pause()
             true
@@ -356,7 +389,10 @@ class KartGame(context: Context) : InternalGame, PartyHost {
         if (pressed) held += button else held -= button
         if (!pressed) return true
         when (phase) {
-            Phase.MENU -> if (button == GameButton.A) start()
+            Phase.MENU -> if (gfxOpen) {
+                // A chiude il pannello (B, cioè indietro, passa da handleBack).
+                if (button == GameButton.A) openGfx(false)
+            } else if (button == GameButton.A) start()
             Phase.RESULTS -> if (button == GameButton.A) start()
             Phase.PAUSED -> when (button) {
                 GameButton.A -> resume()
@@ -463,6 +499,15 @@ class KartGame(context: Context) : InternalGame, PartyHost {
             (if (keyRight || padMove.x > 0.6f) 8 else 0)
         val pressed = nav and lastNav.inv()
         lastNav = nav
+        if (gfxOpen) {
+            if (pressed and 1 != 0) gfxRow = (gfxRow - 1).coerceAtLeast(0)
+            if (pressed and 2 != 0) gfxRow = (gfxRow + 1).coerceAtMost(KartGfx.ROWS)
+            if (gfxRow < KartGfx.ROWS) {
+                if (pressed and 4 != 0) changeGfx(gfxRow, -1)
+                if (pressed and 8 != 0) changeGfx(gfxRow, 1)
+            }
+            return
+        }
         if (pressed and 1 != 0) menuRow = (menuRow - 1).coerceAtLeast(0)
         if (pressed and 2 != 0) menuRow = (menuRow + 1).coerceAtMost(START_ROW)
         if (menuRow < START_ROW) {
@@ -509,6 +554,7 @@ class KartGame(context: Context) : InternalGame, PartyHost {
             Phase.PAUSED -> Unit
         }
         views = viewKarts(r)
+        if (phase != Phase.PAUSED) fx.update(r, dt, gfx.particles && gfx.level(views.size) >= 1)
         hudTimer += dt
         if (hudTimer >= 0.2f) {
             hudTimer = 0f

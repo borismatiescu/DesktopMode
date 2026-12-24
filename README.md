@@ -37,7 +37,7 @@ Le APK pronte sono nelle [Release](../../releases) (una per ogni versione su `ma
 | **Attività** | App e processi in esecuzione. |
 | **Terminale** | Shell (con Shizuku, utente shell). |
 | **Tondino** | Gioco col controller o col telefono come pad. |
-| **Curva** | Gioco di kart: fino a 4 giocatori, schermo diviso, robot, oggetti, derapata con turbo, suoni, piste da file. Gli amici giocano dal **browser del loro telefono** (QR sul monitor, nessuna app da installare). |
+| **Curva** | Gioco di kart: fino a 4 giocatori, schermo diviso, robot, oggetti, derapata con turbo, suoni, piste da file. Grafica regolabile (stili Notte, Giorno, Tramonto, Neve, Deserto, kart visti da ogni lato, bordo pista, effetti, qualità automatica). Gli amici giocano dal **browser del loro telefono** (QR sul monitor, nessuna app da installare). |
 | **Mini-app** | Pagine HTML installate come app (vedi sotto). |
 
 ### Collegamenti
@@ -143,6 +143,7 @@ desktop (o appena scaricata dal browser): Curva la controlla, la aggiunge e part
 {
   "formato": "curva-pista-1",
   "nome": "Montagne",
+  "tema": "neve",
   "mondo": 6000,
   "larghezza": 160,
   "giri": 3,
@@ -163,6 +164,7 @@ desktop (o appena scaricata dal browser): Curva la controlla, la aggiunge e part
 | `punti` | linea centrale **chiusa** `[x, y]`: una curva morbida passa per tutti i punti, l'ultimo si ricollega al primo | da 4 a 300 punti |
 | `turbo` | posizioni delle frecce turbo, come frazione del giro (0 = traguardo, 0.5 = metà) | fino a 20 valori fra 0 e 1 |
 | `oggetti` | posizioni delle file di scatole degli oggetti | fino a 20 valori fra 0 e 1 |
+| `tema` | facoltativo: aspetto della scena (cielo, terreno, alberi) | `notte` (di serie), `giorno`, `tramonto`, `neve`, `deserto` |
 
 **Regole che il gioco controlla (altrimenti rifiuta il file con il motivo):**
 - ogni punto deve stare dentro il mondo con un margine pari alla `larghezza` (x e y fra `larghezza` e `mondo − larghezza`);

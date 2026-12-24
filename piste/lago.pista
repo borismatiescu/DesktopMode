@@ -1,6 +1,7 @@
 {
   "formato": "curva-pista-1",
   "nome": "Giro del lago",
+  "tema": "giorno",
   "mondo": 4500,
   "larghezza": 160,
   "giri": 3,

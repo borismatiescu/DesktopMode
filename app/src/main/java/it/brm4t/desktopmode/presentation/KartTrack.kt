@@ -18,7 +18,9 @@ import kotlin.random.Random
  *   verso il secondo;
  * - `mondo`: lato del quadrato del mondo; `larghezza`: larghezza dell'asfalto;
  * - `turbo`: frecce di spinta, come frazione della pista (0..1);
- * - `oggetti`: file di oggetti da raccogliere (Turbo o Palla), frazione della pista (facoltativo).
+ * - `oggetti`: file di oggetti da raccogliere (Turbo o Palla), frazione della pista (facoltativo);
+ * - `tema`: aspetto della scena (`notte`, `giorno`, `tramonto`, `neve`, `deserto`; facoltativo,
+ *   di serie notte). Vale quando nella Grafica del gioco lo stile è "Della pista".
  *
  * Il file arriva anche da fuori (passo delle piste da file): [parse] controlla misure e limiti.
  */
@@ -31,6 +33,8 @@ class KartTrackDef(
     val turbo: List<Float>,
     /** File di oggetti da raccogliere (frazione della pista, 0..1). */
     val items: List<Float> = DEFAULT_ITEMS,
+    /** Tema della scena (uno di [KartTheme.ALL]); null = di serie. */
+    val theme: String? = null,
 ) {
     companion object {
         const val MAX_BYTES = 64 * 1024
@@ -71,6 +75,8 @@ class KartTrackDef(
                 points = pts,
                 turbo = turbo,
                 items = items,
+                // Un tema sconosciuto non rovina la pista: si usa quello di serie.
+                theme = KartTheme.byName(o.optString("tema"))?.name,
             )
         }
     }

@@ -860,6 +860,13 @@ object DesktopSession {
     private const val KEY_KART_SOUND = "kart_sound"
     private const val KEY_KART_TRACK = "kart_track"
 
+    /** Grafica di Curva (KartGfx.encode): stile, qualità e ogni miglioramento acceso o spento. */
+    var kartGfx: String?
+        get() = prefs?.getString(KEY_KART_GFX, null)
+        set(value) { prefs?.edit()?.putString(KEY_KART_GFX, value)?.apply() }
+
+    private const val KEY_KART_GFX = "kart_gfx"
+
     /** Tondino: record della sfida "Sopravvivi 7 giorni" (punti). */
     var tondinoBestScore: Int
         get() = prefs?.getInt(KEY_TONDINO_SCORE, 0) ?: 0

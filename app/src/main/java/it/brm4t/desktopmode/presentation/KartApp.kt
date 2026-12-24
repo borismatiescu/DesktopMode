@@ -45,7 +45,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.text.drawText
+import kotlin.math.PI
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
@@ -97,9 +100,14 @@ fun KartApp(window: InternalWindow, controller: PresentationController) {
     val accent = Fdc.accent
     val colors = remember(accent) { kartColors(accent) }
     val track = game.track
-    // Immagine della pista generata in background (rifatta se cambia l'accento: i cordoli lo usano).
-    val art by produceState<KartArt?>(null, track, accent.toArgb()) {
-        value = track?.let { t -> withContext(Dispatchers.Default) { KartArt.build(t, accent.toArgb()) } }
+    // Stile della scena: quello scelto nella Grafica o quello scritto nella pista (null = grafica di prima).
+    val theme = game.gfx.theme(track?.def?.theme)
+    // Pista, bordo pista e kart preparati in background (rifatti se cambia l'accento: cordoli e kart lo usano).
+    // Cambiando stile resta la scena vecchia finché quella nuova non è pronta.
+    val art by produceState<KartArt?>(null, track, accent.toArgb(), theme?.name) {
+        value = track?.let { t ->
+            withContext(Dispatchers.Default) { KartArt.build(t, accent.toArgb(), theme, colors.map { it.toArgb() }.toIntArray()) }
+        }
     }
     val renderer = remember(art) { art?.let { KartRenderer(it) } }
     // Con 4 riquadri i testi dell'HUD sono una ventina: con la cache predefinita (8) si rimisuravano
@@ -147,12 +155,15 @@ fun KartApp(window: InternalWindow, controller: PresentationController) {
                     floatArrayOf(0f, h2 + gap, w2, h2), floatArrayOf(w2 + gap, h2 + gap, w2, h2),
                 )
             }
+            val gfx = game.gfx
+            val level = gfx.level(n)
             rects.forEachIndexed { i, q ->
                 if (i < n) {
                     val kart = views[i]
                     rd.drawViewport(
                         this, i, q[0], q[1], q[2], q[3], r, kart, colors, accent, measurer,
                         hud = game.phase != KartGame.Phase.MENU, split = n > 1,
+                        gfx = gfx, level = level, fx = game.fx,
                     )
                 } else {
                     // 3 schermi: il quarto riquadro mostra mappa e classifica.
@@ -163,9 +174,10 @@ fun KartApp(window: InternalWindow, controller: PresentationController) {
         when {
             track == null -> CenterNote("Pista non leggibile: ${game.loadError}", fs)
             art == null || art?.track !== track -> CenterNote("Preparo la pista…", fs)
+            game.phase == KartGame.Phase.MENU && game.gfxOpen -> KartGfxPanel(game, accent, fs)
             game.phase == KartGame.Phase.MENU -> KartMenu(game, accent, fs)
             game.phase == KartGame.Phase.PAUSED -> KartPause(game, accent, fs)
-            game.phase == KartGame.Phase.RESULTS -> KartResults(game, colors, accent, fs)
+            game.phase == KartGame.Phase.RESULTS -> KartResults(game, colors, accent, fs, art)
         }
     }
 }
@@ -234,6 +246,7 @@ private fun KartMenu(game: KartGame, accent: Color, fs: Float) {
                 Spacer(Modifier.height((fs * 0.6f).dp))
                 KartButton("Inizia gara", Fdc.accentFill, fs, selected = game.menuRow == KartGame.START_ROW, modifier = Modifier.fillMaxWidth()) { game.start() }
                 KartButton(fullscreenLabel(game), null, fs, modifier = Modifier.fillMaxWidth()) { game.toggleFullscreen() }
+                KartButton("Grafica…  (${KartGfx.LOOKS[game.gfx.look]})", null, fs, modifier = Modifier.fillMaxWidth()) { game.openGfx(true) }
                 KartFriendsPanel(remember(accent) { kartColors(accent) }, fs)
                 if (game.trackId != KartTracks.BUILT_IN) {
                     Text(
@@ -294,6 +307,51 @@ private fun kartMenuRows(game: KartGame): List<Pair<String, String>> = listOf(
     "Suoni" to if (game.soundOn) "Sì" else "No",
 )
 
+/**
+ * Pannello "Grafica": ogni miglioramento si accende o si spegne; la qualità decide quanto
+ * dettaglio (in automatico secondo i riquadri). Si cambia anche col controller (croce e A).
+ */
+@Composable
+private fun KartGfxPanel(game: KartGame, accent: Color, fs: Float) {
+    KartCard(fs, widthEm = 62f) {
+        Text("Grafica", color = Fdc.Text, fontSize = (fs * 2.2f).sp, fontWeight = FontWeight.Bold)
+        val rows = game.gfx.rows()
+        val half = (rows.size + 1) / 2
+        Row(horizontalArrangement = Arrangement.spacedBy((fs * 1.2f).dp)) {
+            for (col in 0..1) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy((fs * 0.3f).dp)) {
+                    for (i in col * half until minOf(rows.size, (col + 1) * half)) {
+                        val (label, value) = rows[i]
+                        val sel = game.gfxRow == i
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(Fdc.R10)
+                                .background(if (sel) accent.copy(alpha = 0.2f) else Color.Transparent)
+                                .padding(horizontal = (fs * 0.6f).dp, vertical = (fs * 0.25f).dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(label, color = Fdc.Text2, fontSize = fs.sp, modifier = Modifier.weight(1f))
+                            Text("◀", color = Fdc.Text2, fontSize = (fs * 1.1f).sp, modifier = Modifier.clip(Fdc.R6).clickable { game.changeGfx(i, -1) }.padding((fs * 0.4f).dp))
+                            Text(
+                                value, color = Fdc.Text, fontSize = (fs * 1.05f).sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+                                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.width((fs * 8.5f).dp),
+                            )
+                            Text("▶", color = Fdc.Text2, fontSize = (fs * 1.1f).sp, modifier = Modifier.clip(Fdc.R6).clickable { game.changeGfx(i, 1) }.padding((fs * 0.4f).dp))
+                        }
+                    }
+                }
+            }
+        }
+        Text(
+            "Qualità automatica: tutto con un riquadro, meno dettagli con due, l'essenziale con tre o quattro. " +
+                "«Della pista»: lo stile scritto nel file della pista (di serie Notte).",
+            color = Fdc.Text3, fontSize = (fs * 0.8f).sp,
+        )
+        KartButton("Fatto", Fdc.accentFill, fs, selected = game.gfxRow == KartGfx.ROWS, modifier = Modifier.fillMaxWidth()) { game.openGfx(false) }
+    }
+}
+
 @Composable
 private fun KartPause(game: KartGame, accent: Color, fs: Float) {
     KartCard(fs) {
@@ -308,9 +366,10 @@ private fun KartPause(game: KartGame, accent: Color, fs: Float) {
 }
 
 @Composable
-private fun KartResults(game: KartGame, colors: List<Color>, accent: Color, fs: Float) {
+private fun KartResults(game: KartGame, colors: List<Color>, accent: Color, fs: Float, art: KartArt?) {
     KartCard(fs) {
         Text("Arrivo", color = Fdc.Text, fontSize = (fs * 2.2f).sp, fontWeight = FontWeight.Bold)
+        if (game.gfx.newHud && art != null && game.results.isNotEmpty()) KartPodium(game.results, colors, art, fs)
         game.results.forEach { r ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("${r.pos}°", color = Fdc.Text, fontSize = (fs * 1.2f).sp, fontWeight = FontWeight.Bold, modifier = Modifier.width((fs * 2.6f).dp))
@@ -326,6 +385,39 @@ private fun KartResults(game: KartGame, colors: List<Color>, accent: Color, fs: 
         Row(horizontalArrangement = Arrangement.spacedBy((fs * 0.6f).dp)) {
             KartButton("Rivincita (A)", Fdc.accentFill, fs) { game.start() }
             KartButton("Menu (B)", null, fs) { game.toMenu() }
+        }
+    }
+}
+
+/** Podio dei primi tre: gradini col colore del kart e sopra il kart visto di tre quarti. */
+@Composable
+private fun KartPodium(results: List<KartResult>, colors: List<Color>, art: KartArt, fs: Float) {
+    val image = remember(art) { art.karts.bmp.asImageBitmap() }
+    val measurer = rememberTextMeasurer()
+    Canvas(Modifier.fillMaxWidth().height((fs * 10f).dp)) {
+        val stepW = size.width / 4.2f
+        val base = size.height
+        val cell = KartAtlas.CELL
+        val frame = KartAtlas.frame(PI.toFloat() * 0.78f)
+        // Ordine sul podio: secondo, primo, terzo.
+        listOf(1 to 0.55f, 0 to 0.78f, 2 to 0.4f).forEachIndexed { slot, (place, hFrac) ->
+            val r = results.getOrNull(place) ?: return@forEachIndexed
+            val x = size.width / 2 + (slot - 1) * stepW * 1.05f - stepW / 2
+            val h = base * 0.42f * hFrac / 0.78f
+            val top = base - h
+            val c = colors[r.kartIndex]
+            drawRoundRect(c.copy(alpha = 0.35f), Offset(x, top), androidx.compose.ui.geometry.Size(stepW, h), androidx.compose.ui.geometry.CornerRadius(8f))
+            drawRect(c, Offset(x, top), androidx.compose.ui.geometry.Size(stepW, 4f))
+            val num = measurer.measure("${place + 1}", TextStyle(color = Color.White, fontSize = (fs * 1.6f).sp, fontWeight = FontWeight.Black))
+            drawText(num, topLeft = Offset(x + stepW / 2 - num.size.width / 2f, top + h / 2 - num.size.height / 2f))
+            val k = minOf(stepW * 0.95f, top * 1.1f)
+            drawImage(
+                image,
+                srcOffset = androidx.compose.ui.unit.IntOffset(frame * cell, r.kartIndex * cell),
+                srcSize = androidx.compose.ui.unit.IntSize(cell, cell),
+                dstOffset = androidx.compose.ui.unit.IntOffset((x + stepW / 2 - k / 2).toInt(), (top - k * KartAtlas.ORY).toInt()),
+                dstSize = androidx.compose.ui.unit.IntSize(k.toInt(), k.toInt()),
+            )
         }
     }
 }
@@ -411,7 +503,26 @@ internal fun KartPhoneControls(game: KartGame, onTouchpad: () -> Unit) {
 private fun KartPhoneMenu(game: KartGame, accent: Color, modifier: Modifier) {
     val gray = Fdc.Text3
     when (game.phase) {
-        KartGame.Phase.MENU -> Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        KartGame.Phase.MENU -> if (game.gfxOpen) Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            // Grafica: tante voci, si scorre.
+            Column(Modifier.weight(1.7f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                game.gfx.rows().forEachIndexed { i, (label, value) ->
+                    Row(
+                        Modifier.height(52.dp).fillMaxWidth().clip(Fdc.R14).background(Color(0xFF12141B)),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(label, color = Fdc.Text2, fontSize = 14.sp, modifier = Modifier.padding(start = 14.dp).width(130.dp))
+                        GamePadButton("◀", gray, Modifier.fillMaxHeight().width(60.dp), 18f) { game.changeGfx(i, -1) }
+                        Text(
+                            value, color = Fdc.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+                            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                        )
+                        GamePadButton("▶", gray, Modifier.fillMaxHeight().width(60.dp), 18f) { game.changeGfx(i, 1) }
+                    }
+                }
+            }
+            GamePadButton("Fatto", accent, Modifier.weight(1f).fillMaxHeight(), 22f) { game.openGfx(false) }
+        } else Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(Modifier.weight(1.7f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 kartMenuRows(game).forEachIndexed { i, (label, value) ->
                     Row(
@@ -428,7 +539,10 @@ private fun KartPhoneMenu(game: KartGame, accent: Color, modifier: Modifier) {
                     }
                 }
             }
-            GamePadButton("Inizia\ngara", accent, Modifier.weight(1f).fillMaxHeight(), 24f) { game.start() }
+            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                GamePadButton("Inizia\ngara", accent, Modifier.weight(1.6f).fillMaxWidth(), 24f) { game.start() }
+                GamePadButton("Grafica", gray, Modifier.weight(0.6f).fillMaxWidth(), 16f) { game.openGfx(true) }
+            }
         }
         KartGame.Phase.PAUSED -> Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             GamePadButton("Riprendi", accent, Modifier.weight(1.4f).fillMaxHeight(), 24f) { game.resume() }
