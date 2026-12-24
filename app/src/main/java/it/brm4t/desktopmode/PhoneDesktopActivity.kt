@@ -3,6 +3,8 @@ package it.brm4t.desktopmode
 import android.content.Intent
 import android.graphics.Point
 import android.os.Bundle
+import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
@@ -41,6 +43,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import it.brm4t.desktopmode.desktop.CursorController
 import it.brm4t.desktopmode.desktop.DesktopSession
+import it.brm4t.desktopmode.desktop.GamepadInput
 import it.brm4t.desktopmode.desktop.TextTarget
 import it.brm4t.desktopmode.desktop.ViewInputBackend
 import it.brm4t.desktopmode.desktop.WidgetController
@@ -69,6 +72,16 @@ class PhoneDesktopActivity : ComponentActivity() {
 
     private var immersiveVideo = false
     private var controller: PresentationController? = null
+
+    /**
+     * Controller su questa plancia: nei giochi (Curva, Tondino, browser in modalità gioco) come sui
+     * monitor; fuori dai giochi muove il cursore di questa schermata (levetta destra, A = clic, RB =
+     * clic destro, levetta sinistra = scorre). B = Indietro. Senza eventi non costa niente.
+     */
+    private val gamepad by lazy { GamepadInput(cursor, hostOf = { controller }, back = ::padBack) }
+
+    /** Cursore mostrato perché lo sta usando il controller (sparisce al primo tocco dello schermo). */
+    private var padCursor by mutableStateOf(false)
 
     /** Orientamento scelto nelle impostazioni (⚙): vale anche qui. */
     private fun applyLandscapeChoice() {
@@ -148,10 +161,8 @@ class PhoneDesktopActivity : ComponentActivity() {
                     }
 
                     Box(Modifier.fillMaxSize()) {
-                        if (touchpadMode) {
-                            Box(Modifier.fillMaxSize().trackpadGestures(cursor))
-                            CursorOverlay(cursor)
-                        }
+                        if (touchpadMode) Box(Modifier.fillMaxSize().trackpadGestures(cursor))
+                        if (touchpadMode || padCursor) CursorOverlay(cursor)
                         keyboardTarget?.let { target ->
                             Box(
                                 Modifier
@@ -176,6 +187,55 @@ class PhoneDesktopActivity : ComponentActivity() {
             },
         )
         updateCursorBounds()
+    }
+
+    // Controller (tasti e levette): prima a GamepadInput, il resto come sempre.
+    @android.annotation.SuppressLint("RestrictedApi")
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (gamepad.onKey(event)) {
+            notePad()
+            return true
+        }
+        // Tastiera fisica con un gioco interno in primo piano: come sui monitor (frecce/WASD, Invio, Esc, P…).
+        // Solo nei giochi: nel browser i tasti restano alla pagina come sempre.
+        val c = controller
+        val dev = event.device
+        if (c != null && c.topWindow?.state is it.brm4t.desktopmode.presentation.InternalGame &&
+            dev != null && !dev.isVirtual && dev.keyboardType == android.view.InputDevice.KEYBOARD_TYPE_ALPHABETIC &&
+            c.keyboardKey(event)
+        ) return true
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
+        if (gamepad.onMotion(ev)) {
+            notePad()
+            return true
+        }
+        return super.dispatchGenericMotionEvent(ev)
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        // Si torna alle dita: il cursore del controller si nasconde.
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN && padCursor) padCursor = false
+        return super.dispatchTouchEvent(ev)
+    }
+
+    /** Controller usato fuori da un gioco: si mostra il cursore che sta muovendo. */
+    private fun notePad() {
+        if (controller?.activeGame == null && !padCursor) padCursor = true
+    }
+
+    /** B del controller: come Indietro, ma senza uscire dalla plancia (per quello c'è ⌂ Launcher). */
+    private fun padBack() {
+        val c = controller ?: return
+        when {
+            keyboardTarget != null -> {
+                keyboardTarget?.onKeyboardClosed()
+                keyboardTarget = null
+            }
+            !c.isIdle -> c.back()
+        }
     }
 
     /** Il cursore si muove su tutto lo schermo del telefono. */

@@ -58,7 +58,15 @@ private const val SELECT_HOLD_MS = 900L
  * (Gamepad API) gli eventi passano a Gecko così come sono; altrimenti diventano tasti
  * (frecce, Spazio, X, Z, C, Shift, Ctrl, Invio, Esc), con levetta destra + RT/LT come mouse.
  */
-class GamepadInput(private val cursor: CursorController) {
+class GamepadInput(
+    private val cursor: CursorController,
+    /** Plancia che riceve i comandi (null = controller ignorato). Di serie: quella dei monitor in Presentazione. */
+    private val hostOf: () -> PresentationHost? = {
+        DesktopSession.presentationHost?.takeIf { DesktopSession.effectiveMode == CastMode.PRESENTATION }
+    },
+    /** B = Indietro. Di serie: come il tasto Indietro del telefono col monitor. */
+    private val back: () -> Unit = { DesktopSession.backFromPhone() },
+) {
 
     private val handler = Handler(Looper.getMainLooper())
 
@@ -82,8 +90,7 @@ class GamepadInput(private val cursor: CursorController) {
     private var hatY = 0
 
     private val host: PresentationHost?
-        get() = DesktopSession.presentationHost
-            ?.takeIf { DesktopSession.effectiveMode == CastMode.PRESENTATION }
+        get() = hostOf()
 
     /** Tasto dal controller. true = consumato. */
     fun onKey(e: KeyEvent): Boolean {
@@ -110,7 +117,7 @@ class GamepadInput(private val cursor: CursorController) {
             }
             KeyEvent.KEYCODE_BUTTON_X -> if (up) host?.playPause()
             KeyEvent.KEYCODE_BUTTON_Y -> if (up) host?.openKeyboard()
-            KeyEvent.KEYCODE_BUTTON_B -> if (up) DesktopSession.backFromPhone()
+            KeyEvent.KEYCODE_BUTTON_B -> if (up) back()
             KeyEvent.KEYCODE_BUTTON_START -> if (up) host?.toggleWindows()
             KeyEvent.KEYCODE_BUTTON_SELECT -> if (up) host?.home()
             // Croce/stick premuti e altri tasti "centrali" del pad: non devono fare altro.
@@ -413,7 +420,7 @@ class GamepadInput(private val cursor: CursorController) {
             KeyEvent.KEYCODE_DPAD_LEFT -> g.keyLeft = down
             KeyEvent.KEYCODE_DPAD_RIGHT -> g.keyRight = down
             KeyEvent.KEYCODE_BUTTON_START -> if (first) g.togglePause()
-            KeyEvent.KEYCODE_BUTTON_B -> if (up) DesktopSession.backFromPhone()
+            KeyEvent.KEYCODE_BUTTON_B -> if (up) back()
             KeyEvent.KEYCODE_BUTTON_SELECT -> if (up) host?.home()
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_BUTTON_THUMBL, KeyEvent.KEYCODE_BUTTON_THUMBR -> Unit
             else -> return false

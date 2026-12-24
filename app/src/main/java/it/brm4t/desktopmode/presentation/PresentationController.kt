@@ -1345,9 +1345,14 @@ class PresentationController(private val context: Context) : PresentationHost, S
     /**
      * Tasti dal controller o dalla tastiera PC senza un campo: al browser in primo piano
      * (scorre la pagina, video, giochi web). Il nome resta per i tasti freccia del controller.
+     * Con un gioco interno in primo piano (Curva, Tondino) i tasti della tastiera PC vanno al gioco
+     * come quelli della tastiera fisica: frecce/WASD, Invio/Spazio/E = A, Q = X, Shift = Y, P, Esc.
      */
     override fun arrowKey(event: android.view.KeyEvent): Boolean {
         if (drawerOpen || notificationsOpen) return false
+        (topWindow?.state as? InternalGame)?.let { g ->
+            if (!android.view.KeyEvent.isGamepadButton(event.keyCode)) return gameKeyboard(g, event)
+        }
         val fire = topWindow?.state as? FireState ?: return false
         val tab = fire.active ?: return false
         val input = tab.session.textInput
