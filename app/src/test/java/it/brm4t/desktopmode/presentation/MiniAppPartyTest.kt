@@ -190,6 +190,14 @@ class MiniAppPartyTest {
     }
 
     @Test
+    fun pad_template_citato_in_un_commento_non_conta() {
+        val html = """<!-- il pad è nel <template id="fdc-pad"> qui sotto --><p>gioco</p>
+            <template id="fdc-pad"><b>vero</b><!-- nota --></template>"""
+        assertEquals("<b>vero</b>", PadPage.fromTemplate(html))
+        assertNull(PadPage.fromTemplate("<!-- <template id=\"fdc-pad\">finto</template> -->"))
+    }
+
+    @Test
     fun pad_senza_head_script_davanti() {
         assertEquals(PadPage.SCRIPTS + "<button>A</button>", PadPage.inject("<button>A</button>"))
     }

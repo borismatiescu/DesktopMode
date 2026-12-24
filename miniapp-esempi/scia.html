@@ -1,0 +1,462 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="fdc-permissions" content="party">
+<title>Scia</title>
+<!--
+  Scia: mini-app "party" di esempio per DesktopMode (Forced Desktop Caster).
+  Sul monitor ognuno guida una scia che non si ferma mai: chi tocca una scia o il bordo è fuori,
+  chi resta prende un punto per ogni avversario caduto. Nelle scie si aprono dei buchi.
+  - Chi ha il telefono gioca con la tastiera (← → o A D, Spazio = via) o con pad/controller del
+    telefono nella modalità gioco del browser (frecce).
+  - Fino a 3 amici entrano dal QR del riquadro "Amici" e giocano dal loro browser col pad qui sotto
+    (<template id="fdc-pad">).
+  - Da soli si gioca contro un robot.
+-->
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #101116; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+
+<template id="fdc-pad">
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#07080b">
+<title>Scia</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #07080b; color: #e8eaee;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif; user-select: none; -webkit-user-select: none;
+    touch-action: none; overscroll-behavior: none; }
+  body { display: flex; flex-direction: column; gap: 10px;
+    padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
+  button { font: inherit; color: inherit; border: 0; cursor: pointer; }
+  #top { height: 40px; display: flex; align-items: center; gap: 10px; font-size: 16px; }
+  #dot { width: 16px; height: 16px; border-radius: 50%; background: #888; }
+  #top .sp { flex: 1; }
+  #top .small { background: #1d2029; border-radius: 10px; height: 100%; padding: 0 14px; }
+  #msg { text-align: center; font-size: 15px; color: #9aa0aa; min-height: 20px; }
+  #pads { flex: 1; display: flex; gap: 12px; min-height: 0; }
+  .pad { flex: 1; border-radius: 22px; display: flex; align-items: center; justify-content: center; font-size: 48px;
+    border: 2px solid var(--c, #888); color: var(--c, #888); background: #12141b; }
+  .pad.on { background: var(--c, #888); color: #07080b; }
+  #wait { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; }
+  #wait .big { font-size: 28px; font-weight: 700; }
+  #go { min-width: 220px; height: 64px; border-radius: 16px; background: var(--c, #3d7be0); color: #07080b; font-size: 22px; font-weight: 800; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div id="top"><span id="dot"></span><b id="name">…</b><span class="sp"></span><span id="score"></span><button class="small" id="fs">⛶</button></div>
+<div id="msg"></div>
+<div id="pads" class="hidden"><div class="pad" id="L">◀</div><div class="pad" id="R">▶</div></div>
+<div id="wait"><div class="big" id="big">Collegamento…</div><div id="sub" style="color:#9aa0aa"></div><button id="go" class="hidden">Via!</button></div>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const pad = fdc.pad;
+let st = { phase: 'lobby', alive: true, score: 0, place: 0, gain: 0 };
+let L = false, R = false, kL = false, kR = false;
+
+pad.on('message', d => { if (d && typeof d === 'object') { st = Object.assign(st, d); render(); if (d.out && navigator.vibrate) navigator.vibrate([60, 40, 60]); } });
+pad.on('state', () => render());
+
+function render() {
+  const seated = pad.state === 'seated';
+  document.documentElement.style.setProperty('--c', seated ? pad.color : '#888');
+  $('dot').style.background = seated ? pad.color : '#888';
+  $('name').textContent = seated ? pad.name : 'Scia';
+  $('score').textContent = seated ? st.score + ' punti' : '';
+  const playing = seated && (st.phase === 'count' || st.phase === 'play') && st.alive;
+  $('pads').classList.toggle('hidden', !playing);
+  $('wait').classList.toggle('hidden', playing);
+  $('go').classList.toggle('hidden', !(seated && (st.phase === 'lobby' || st.phase === 'end')));
+  let big = pad.stateText(), sub = '';
+  if (seated) {
+    if (st.phase === 'lobby') { big = 'Sei dentro'; sub = 'Il tuo colore è questo. Si parte quando qualcuno preme Via!'; }
+    else if (st.phase === 'end') { big = st.place ? st.place + '° posto' : 'Fine round'; sub = '+' + st.gain + ' punti in questo round'; }
+    else if (st.late) { big = 'Round in corso'; sub = 'Entri al prossimo: guarda il monitor!'; }
+    else if (!st.alive) { big = 'Fuori!'; sub = 'Guarda il monitor: prendi punti solo finché resti in gara.'; }
+  }
+  $('big').textContent = big;
+  $('sub').textContent = sub;
+  $('msg').textContent = playing ? (st.phase === 'count' ? 'Pronti…' : 'Tieni premuto per girare') : '';
+  if (!playing) { L = R = false; $('L').classList.remove('on'); $('R').classList.remove('on'); }
+  send();
+}
+
+function send() { pad.input({ x: ((R || kR) ? 1 : 0) - ((L || kL) ? 1 : 0) }); }
+
+function hold(el, set) {
+  el.addEventListener('pointerdown', e => { e.preventDefault(); try { el.setPointerCapture(e.pointerId); } catch (_) {} el.classList.add('on'); set(true); send(); if (navigator.vibrate) navigator.vibrate(8); });
+  const up = () => { el.classList.remove('on'); set(false); send(); };
+  el.addEventListener('pointerup', up);
+  el.addEventListener('pointercancel', up);
+  el.addEventListener('lostpointercapture', up);
+}
+hold($('L'), v => L = v);
+hold($('R'), v => R = v);
+$('go').onclick = () => pad.send('via');
+$('fs').onclick = async () => {
+  try {
+    if (!document.fullscreenElement) await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+    if (screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape');
+  } catch (_) {}
+};
+// Tastiera (amico al PC): ← → o A D per girare, Spazio o Invio = Via!
+addEventListener('keydown', e => {
+  const k = e.key.toLowerCase();
+  if (k === 'arrowleft' || k === 'a') kL = true;
+  else if (k === 'arrowright' || k === 'd') kR = true;
+  else if ((k === ' ' || k === 'enter') && !e.repeat && !$('go').classList.contains('hidden')) pad.send('via');
+  else return;
+  e.preventDefault(); send();
+});
+addEventListener('keyup', e => {
+  const k = e.key.toLowerCase();
+  if (k === 'arrowleft' || k === 'a') kL = false;
+  else if (k === 'arrowright' || k === 'd') kR = false;
+  else return;
+  send();
+});
+addEventListener('blur', () => { L = R = kL = kR = false; send(); });
+document.addEventListener('contextmenu', e => e.preventDefault());
+render();
+</script>
+</body>
+</html>
+</template>
+
+<script>
+'use strict';
+// ------------------------------------------------------------------ Campo e disegno
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+const W = 1600, H = 900;                 // campo logico
+const trail = document.createElement('canvas'), tctx = trail.getContext('2d');
+let scale = 1, offX = 0, offY = 0, segs = [];
+function resize() {
+  const dpr = devicePixelRatio || 1;
+  cv.width = Math.round(innerWidth * dpr); cv.height = Math.round(innerHeight * dpr);
+  scale = Math.min(cv.width / W, cv.height / H);
+  offX = (cv.width - W * scale) / 2; offY = (cv.height - H * scale) / 2;
+  trail.width = Math.round(W * scale); trail.height = Math.round(H * scale);
+  redrawTrails();
+}
+addEventListener('resize', resize);
+
+// ------------------------------------------------------------------ Giocatori
+// seat: 0 = chi ha il telefono (tastiera/controller), 1..3 = amici dal browser, -1 = robot.
+const BOT_COLOR = '#9CA3AF';
+let players = [{ seat: 0, name: 'Tu', col: '#60A5FA', bot: false, score: 0 }];
+const bySeat = s => players.find(p => p.seat === s);
+
+// ------------------------------------------------------------------ Festa (fdc.party)
+const party = window.fdc && fdc.party;
+let partyError = '';
+function sendTo(p, data) { if (party && p.seat > 0) party.send(p.seat, data).catch(() => {}); }
+function statusOf(p) { return { phase, alive: !!p.alive, score: p.score, place: p.place || 0, gain: p.gain || 0, late: !!p.late }; }
+function sendAll() { players.forEach(p => sendTo(p, statusOf(p))); }
+
+if (party) {
+  party.on('join', e => {
+    if (bySeat(e.seat)) return;
+    // Entrato a round iniziato: gioca dal prossimo.
+    players.push({ seat: e.seat, name: e.name, col: e.color, bot: false, score: 0, alive: false, late: phase === 'count' || phase === 'play' });
+    removeBot();
+    sendTo(bySeat(e.seat), statusOf(bySeat(e.seat)));
+  });
+  party.on('player', e => { const p = bySeat(e.seat); if (p) { p.name = e.name; p.off = !e.connected; } });
+  party.on('leave', e => {
+    const p = bySeat(e.seat);
+    if (!p) return;
+    if (p.alive && phase === 'play') kill(p);
+    players = players.filter(q => q !== p);
+  });
+  party.on('message', e => { if (e.data === 'via') go(); });
+  party.start({ seats: 3, name: 'Scia' }).then(r => {
+    const me = (r.players || []).find(p => p.seat === 0);
+    if (me) players[0].col = me.color;
+    // Riaperta la pagina con la festa ancora accesa: chi era già dentro torna in gioco.
+    (r.players || []).filter(p => p.seat > 0 && !bySeat(p.seat)).forEach(p =>
+      players.push({ seat: p.seat, name: p.name, col: p.color, bot: false, score: 0, alive: false }));
+  }).catch(e => { partyError = e.message || String(e); });
+}
+
+// Da soli si gioca contro un robot (tolto quando entra un amico).
+function ensureOpponent() {
+  if (players.filter(p => !p.bot).length < 2 && !players.some(p => p.bot)) {
+    players.push({ seat: -1, name: 'Robot', col: BOT_COLOR, bot: true, score: 0 });
+  }
+}
+function removeBot() {
+  if (phase !== 'lobby' && phase !== 'end') return;
+  if (players.filter(p => !p.bot).length >= 2) players = players.filter(p => !p.bot);
+}
+
+// ------------------------------------------------------------------ Regole
+const GS = 4, GW = W / GS, GH = H / GS;
+const grid = new Int16Array(GW * GH), gtime = new Float32Array(GW * GH);
+const SPEED = 175, TURN = 2.7, LW = 7;
+let phase = 'lobby', t = 0, phaseT = 0, round = 0, lastOut = [], parts = [];
+
+function go() {
+  if (phase === 'lobby' || phase === 'end') startRound();
+}
+function startRound() {
+  ensureOpponent();
+  round++; phase = 'count'; phaseT = 0;
+  grid.fill(-1); segs = []; redrawTrails(); parts = [];
+  const n = players.length;
+  players.forEach((p, i) => {
+    const a = (i / n) * Math.PI * 2 + Math.random() * .4;
+    p.x = W / 2 + Math.cos(a) * 300 + (Math.random() - .5) * 120;
+    p.y = H / 2 + Math.sin(a) * 250 + (Math.random() - .5) * 80;
+    p.dir = a + Math.PI / 2 + (Math.random() - .5);
+    p.alive = true; p.late = false; p.turn = 0; p.gapT = 0; p.nextGap = 1.2 + Math.random() * 2; p.place = 0; p.gain = 0;
+  });
+  lastOut = [];
+  if (party) party.panel('hidden').catch(() => {});
+  sendAll();
+}
+
+function kill(p) {
+  p.alive = false;
+  lastOut.push(p);
+  players.forEach(q => { if (q.alive) { q.score++; q.gain++; } });
+  burst(p.x, p.y, p.col);
+  sendTo(p, Object.assign(statusOf(p), { out: true }));
+  players.forEach(q => { if (q.alive && q !== p) sendTo(q, statusOf(q)); });
+}
+function burst(x, y, col) {
+  for (let i = 0; i < 26; i++) { const a = Math.random() * 6.28, v = 60 + Math.random() * 220; parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, l: .7, col }); }
+}
+
+// ------------------------------------------------------------------ Comandi
+// Telefono = un solo giocatore: tastiera, controller (Gamepad API) e pad del telefono (frecce).
+let keyL = false, keyR = false;
+addEventListener('keydown', e => {
+  const k = e.key.toLowerCase();
+  if (k === 'arrowleft' || k === 'a') keyL = true;
+  else if (k === 'arrowright' || k === 'd') keyR = true;
+  else if ((k === ' ' || k === 'enter') && !e.repeat) go();
+  else return;
+  e.preventDefault();
+});
+addEventListener('keyup', e => {
+  const k = e.key.toLowerCase();
+  if (k === 'arrowleft' || k === 'a') keyL = false;
+  else if (k === 'arrowright' || k === 'd') keyR = false;
+});
+addEventListener('blur', () => { keyL = keyR = false; });
+let padStartWas = false;
+function hostTurn() {
+  let v = (keyR ? 1 : 0) - (keyL ? 1 : 0);
+  let startNow = false;
+  for (const g of (navigator.getGamepads ? navigator.getGamepads() : [])) {
+    if (!g) continue;
+    const ax = g.axes[0] || 0;
+    if (Math.abs(ax) > 0.35) v = Math.sign(ax);
+    if (g.buttons[14] && g.buttons[14].pressed) v = -1;
+    if (g.buttons[15] && g.buttons[15].pressed) v = 1;
+    if ((g.buttons[0] && g.buttons[0].pressed) || (g.buttons[9] && g.buttons[9].pressed)) startNow = true;
+  }
+  if (startNow && !padStartWas) go();
+  padStartWas = startNow;
+  return v;
+}
+
+// Robot: guarda avanti su tre curve e sceglie la più libera.
+function freeDist(p, turn) {
+  let x = p.x, y = p.y, d = p.dir;
+  for (let s = 1; s <= 40; s++) {
+    d += turn * TURN * 0.04; x += Math.cos(d) * SPEED * 0.04; y += Math.sin(d) * SPEED * 0.04;
+    if (x < 8 || y < 8 || x > W - 8 || y > H - 8) return s;
+    if (grid[(y / GS | 0) * GW + (x / GS | 0)] >= 0) return s;
+  }
+  return 41;
+}
+function botThink(p) {
+  if (Math.random() < .25) {
+    const opts = [-1, 0, 1].map(tn => ({ tn, d: freeDist(p, tn) + Math.random() * 3 + (tn === p.turn ? 2 : 0) }));
+    opts.sort((a, b) => b.d - a.d);
+    p.turn = opts[0].tn;
+  }
+}
+
+function step(dt) {
+  const hv = hostTurn();
+  players.forEach((p, me) => {
+    if (!p.alive) return;
+    if (p.bot) botThink(p);
+    else if (p.seat === 0) p.turn = hv;
+    // Amici: l'ultimo comando arrivato dal loro pad (fdc.party.input è sempre aggiornato).
+    else p.turn = Math.sign(Math.round(party.input(p.seat).x));
+    p.dir += p.turn * TURN * dt;
+    const ox = p.x, oy = p.y;
+    p.x += Math.cos(p.dir) * SPEED * dt; p.y += Math.sin(p.dir) * SPEED * dt;
+    p.nextGap -= dt;
+    if (p.nextGap <= 0) { p.gapT = .2; p.nextGap = 1.6 + Math.random() * 2.2; }
+    const gap = p.gapT > 0; if (gap) p.gapT -= dt;
+    if (p.x < LW / 2 || p.y < LW / 2 || p.x > W - LW / 2 || p.y > H - LW / 2) { kill(p); return; }
+    const hx = p.x + Math.cos(p.dir) * LW * .8, hy = p.y + Math.sin(p.dir) * LW * .8;
+    const gi = (hy / GS | 0) * GW + (hx / GS | 0);
+    if (grid[gi] >= 0 && !(grid[gi] === me && t - gtime[gi] < .35)) { kill(p); return; }
+    if (!gap) {
+      const steps = Math.ceil(Math.hypot(p.x - ox, p.y - oy) / 2) + 1;
+      for (let s = 0; s <= steps; s++) {
+        const cx = ox + (p.x - ox) * s / steps, cy = oy + (p.y - oy) * s / steps;
+        for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+          const gx = (cx / GS | 0) + dx, gy = (cy / GS | 0) + dy;
+          if (gx >= 0 && gy >= 0 && gx < GW && gy < GH) { const k = gy * GW + gx; if (grid[k] < 0) { grid[k] = me; gtime[k] = t; } }
+        }
+      }
+      const sg = [ox, oy, p.x, p.y, p.col];
+      segs.push(sg); drawSeg(sg);
+    }
+  });
+  const alive = players.filter(p => p.alive);
+  if (alive.length <= 1) {
+    alive.forEach(p => { p.score += 1; p.gain += 1; p.alive = false; lastOut.push(p); });
+    lastOut.slice().reverse().forEach((p, i) => p.place = i + 1);
+    phase = 'end'; phaseT = 0;
+    if (party) party.panel('mini').catch(() => {});
+    removeBot();
+    sendAll();
+  }
+}
+
+// ------------------------------------------------------------------ Disegno
+// Le scie si disegnano una volta sola su una tela a parte: a ogni fotogramma solo la tela e le teste.
+function drawSeg([x1, y1, x2, y2, col]) {
+  tctx.strokeStyle = col; tctx.lineWidth = LW * scale; tctx.lineCap = 'round';
+  tctx.beginPath(); tctx.moveTo(x1 * scale, y1 * scale); tctx.lineTo(x2 * scale, y2 * scale); tctx.stroke();
+}
+function redrawTrails() { tctx.clearRect(0, 0, trail.width, trail.height); segs.forEach(drawSeg); }
+
+function panel(x, y, w, h, r) {
+  ctx.save(); ctx.beginPath(); ctx.roundRect(x, y, w, h, r);
+  ctx.fillStyle = 'rgba(14,15,20,.78)'; ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,.12)'; ctx.lineWidth = 1; ctx.stroke(); ctx.restore();
+}
+function text(s, x, y, size, col, weight, align) {
+  ctx.font = `${weight || 400} ${size}px "Segoe UI", system-ui, sans-serif`; ctx.fillStyle = col; ctx.textAlign = align || 'left'; ctx.fillText(String(s), x, y);
+}
+
+function draw() {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = '#0b0c10'; ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.setTransform(scale, 0, 0, scale, offX, offY);
+  ctx.fillStyle = '#101116'; ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = 'rgba(255,255,255,.035)'; ctx.lineWidth = 1 / scale;
+  for (let x = 0; x <= W; x += 50) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+  for (let y = 0; y <= H; y += 50) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+  ctx.strokeStyle = 'rgba(255,255,255,.18)'; ctx.lineWidth = 2; ctx.strokeRect(1, 1, W - 2, H - 2);
+  ctx.setTransform(1, 0, 0, 1, offX, offY);
+  ctx.globalAlpha = .92; ctx.drawImage(trail, 0, 0); ctx.globalAlpha = 1;
+  ctx.setTransform(scale, 0, 0, scale, offX, offY);
+
+  if (phase === 'lobby') return drawLobby();
+
+  for (const p of players) {
+    if (!p.alive && phase !== 'count') continue;
+    const hg = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, 26);
+    hg.addColorStop(0, p.col + 'aa'); hg.addColorStop(1, p.col + '00');
+    ctx.fillStyle = hg; ctx.beginPath(); ctx.arc(p.x, p.y, 26, 0, 7); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(p.x, p.y, 5.5, 0, 7); ctx.fill();
+    if (phase === 'count') {
+      ctx.strokeStyle = p.col; ctx.lineWidth = 3; ctx.beginPath();
+      ctx.moveTo(p.x, p.y); ctx.lineTo(p.x + Math.cos(p.dir) * 34, p.y + Math.sin(p.dir) * 34); ctx.stroke();
+      text(p.name, p.x, p.y - 18, 18, p.col, 600, 'center');
+    }
+  }
+  for (const q of parts) { ctx.globalAlpha = Math.max(0, q.l / .7); ctx.fillStyle = q.col; ctx.fillRect(q.x - 2, q.y - 2, 4, 4); }
+  ctx.globalAlpha = 1;
+
+  panel(18, 16, 240, 44, 12);
+  text('Scia', 34, 45, 20, '#e8eaee', 600); text('round ' + round, 90, 45, 16, '#a3a8b3');
+  text(players.filter(p => p.alive).length + ' in gara', 246, 45, 15, '#6f7480', 400, 'right');
+  scoreboard();
+
+  if (phase === 'count') {
+    const n = 3 - Math.floor(phaseT);
+    text(n > 0 ? n : 'Via!', W / 2, H / 2 + 40, 120, '#fff', 700, 'center');
+  }
+  if (phase === 'end') {
+    const w = players.find(p => p.place === 1);
+    panel(W / 2 - 280, H / 2 - 110, 560, 220, 20);
+    text('Round vinto da', W / 2, H / 2 - 50, 20, '#a3a8b3', 400, 'center');
+    text(w ? w.name : 'nessuno', W / 2, H / 2 + 10, 52, w ? w.col : '#fff', 700, 'center');
+    text('Spazio, A del controller o "Via!" sul telefono: prossimo round', W / 2, H / 2 + 70, 16, '#6f7480', 400, 'center');
+  }
+}
+
+function scoreboard() {
+  const sorted = [...players].sort((a, b) => b.score - a.score);
+  panel(W - 238, 16, 220, 24 + sorted.length * 30, 12);
+  sorted.forEach((p, i) => {
+    const y = 46 + i * 30;
+    ctx.globalAlpha = p.alive || phase !== 'play' ? (p.off ? .45 : 1) : .4;
+    ctx.fillStyle = p.col; ctx.beginPath(); ctx.roundRect(W - 222, y - 13, 6, 18, 3); ctx.fill();
+    text(p.name, W - 208, y + 1, 16, '#e8eaee', p.bot ? 400 : 600);
+    text(p.score, W - 34, y + 1, 16, '#e8eaee', 600, 'right');
+    ctx.globalAlpha = 1;
+  });
+}
+
+function drawLobby() {
+  // Il QR e il codice li mostra il riquadro "Amici" del sistema (in alto a destra): qui i giocatori.
+  panel(160, 140, 860, 620, 24);
+  text('Scia', 210, 215, 44, '#e8eaee', 700);
+  text('Una scia che non si ferma: evita le altre e il bordo. Si passa nei buchi.', 210, 252, 18, '#a3a8b3');
+  const humans = players.filter(p => !p.bot);
+  text('Giocatori ' + humans.length + '/4', 210, 305, 18, '#a3a8b3');
+  for (let i = 0; i < 4; i++) {
+    const x = 210 + (i % 2) * 390, y = 325 + Math.floor(i / 2) * 100;
+    ctx.fillStyle = 'rgba(255,255,255,.05)'; ctx.beginPath(); ctx.roundRect(x, y, 370, 80, 14); ctx.fill();
+    const p = humans[i];
+    if (p) {
+      ctx.globalAlpha = p.off ? .45 : 1;
+      ctx.fillStyle = p.col; ctx.beginPath(); ctx.arc(x + 42, y + 40, 22, 0, 7); ctx.fill();
+      text(p.name, x + 80, y + 36, 21, '#e8eaee', 600);
+      text(p.seat === 0 ? 'tastiera o controller del telefono' : p.off ? 'scollegato' : 'dal browser', x + 80, y + 60, 14, '#6f7480');
+      ctx.globalAlpha = 1;
+    } else {
+      ctx.strokeStyle = 'rgba(255,255,255,.12)'; ctx.setLineDash([6, 6]); ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.roundRect(x + .5, y + .5, 369, 79, 14); ctx.stroke(); ctx.setLineDash([]);
+      text(party ? 'libero: inquadra il QR' : 'libero', x + 185, y + 46, 15, '#4a4e58', 400, 'center');
+    }
+  }
+  const note = partyError ? 'Amici non disponibili: ' + partyError
+    : !party ? 'Per giocare con gli amici installala come mini-app col permesso "Festa".'
+    : humans.length < 2 ? 'Da soli si gioca contro un robot.' : '';
+  if (note) text(note, 210, 560, 15, partyError ? '#fbbf24' : '#6f7480');
+  ctx.fillStyle = 'rgba(255,255,255,.06)'; ctx.beginPath(); ctx.roundRect(210, 600, 760, 110, 14); ctx.fill();
+  text('Spazio · A del controller · "Via!" sul telefono di un amico', 590, 645, 19, '#e8eaee', 600, 'center');
+  text('per iniziare. Tu giri con ← → (o A D, o il pad del telefono).', 590, 678, 16, '#a3a8b3', 400, 'center');
+}
+
+// ------------------------------------------------------------------ Ciclo
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(.05, (now - last) / 1000); last = now; t += dt; phaseT += dt;
+  if (phase === 'lobby' || phase === 'end') hostTurn(); // per il pulsante A/Start del controller
+  if (phase === 'count' && phaseT >= 3) { phase = 'play'; phaseT = 0; sendAll(); }
+  if (phase === 'play') step(dt);
+  for (const q of parts) { q.x += q.vx * dt; q.y += q.vy * dt; q.vx *= .94; q.vy *= .94; q.l -= dt; }
+  parts = parts.filter(q => q.l > 0);
+  draw();
+  requestAnimationFrame(frame);
+}
+resize();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

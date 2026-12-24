@@ -147,8 +147,14 @@ object PadPage {
         setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
     )
 
-    /** Contenuto del `<template id="fdc-pad">` di [html] (null = la mini-app usa il pad generico). */
-    fun fromTemplate(html: String): String? = TEMPLATE_RE.find(html)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
+    private val COMMENT_RE = Regex("<!--.*?-->", RegexOption.DOT_MATCHES_ALL)
+
+    /**
+     * Contenuto del `<template id="fdc-pad">` di [html] (null = la mini-app usa il pad generico).
+     * Senza i commenti HTML: uno che cita il template (come nella spiegazione in testa) non conta.
+     */
+    fun fromTemplate(html: String): String? =
+        TEMPLATE_RE.find(html.replace(COMMENT_RE, ""))?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
 
     /** Script della festa in testa al pad: `Party` (party.js) e `fdc.pad` (fdc-pad.js). */
     const val SCRIPTS = """<script src="/party.js"></script><script src="/fdc-pad.js"></script>"""
