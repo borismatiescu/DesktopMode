@@ -1,7 +1,9 @@
-// fdc.pad: il pad di una mini-app party nel browser di un amico (sopra party.js).
+// fdc.pad: il pad di una mini-app party nel browser di un amico (sopra party.js e motion.js).
 // - fdc.pad.input({x, y, a, b, c, d, start}): comandi veloci (binari, 4 byte), solo quello che cambia;
 // - fdc.pad.send(dati) / fdc.pad.on('message', f): messaggi liberi (JSON) con la mini-app sul monitor;
-// - fdc.pad.on('state', f): collegamento, posto, colore, giocatori (vedi Party in party.js).
+// - fdc.pad.on('state', f): collegamento, posto, colore, giocatori (vedi Party in party.js);
+// - fdc.pad.motion: inclinazione del telefono (PartyMotion in motion.js); accesa, va con i comandi
+//   (6 byte) e la mini-app la legge in fdc.party.input(posto).tilt. Eventi 'tilt' e 'motion'.
 // Si collega da solo al caricamento della pagina.
 'use strict';
 (() => {
@@ -16,7 +18,11 @@
   function flush(force) {
     clearTimeout(timer); timer = 0;
     if (Party.state !== 'seated') return;
-    const buf = new Int8Array([2, axis(cur.x), axis(cur.y), bits(cur)]);
+    // Sensori accesi: 2 byte in più con l'inclinazione (senza, 4 byte come prima).
+    const t = PartyMotion.tilt;
+    const buf = t
+      ? new Int8Array([2, axis(cur.x), axis(cur.y), bits(cur), axis(t.x), axis(t.y)])
+      : new Int8Array([2, axis(cur.x), axis(cur.y), bits(cur)]);
     const key = buf.join(',');
     if (!force && key === lastKey) return;
     lastKey = key; lastAt = performance.now();
@@ -53,7 +59,13 @@
     setName: n => Party.setName(n),
     leave: () => Party.leave(),
     start() { if (!started) { started = true; Party.start(); } },
+    /** Sensori di movimento: available, secure, ready, active, wanted, tilt, error, inverted, start(), stop(), center(). */
+    motion: PartyMotion,
   };
+
+  // Inclinazione nuova: alla pagina (evento 'tilt') e al telefono (con i comandi, al massimo 30 al secondo).
+  PartyMotion.on('tilt', t => { emit('tilt', t); pad.input({}); });
+  PartyMotion.on('change', m => { flush(true); emit('motion', m); });
 
   Party.onmessage = m => { if (m.t === 'm') emit('message', m.d); };
   Party.onchange = p => {

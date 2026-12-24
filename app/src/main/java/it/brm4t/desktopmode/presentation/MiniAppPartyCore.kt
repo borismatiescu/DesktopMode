@@ -80,6 +80,8 @@ class PartyEventQueue(private val max: Int = 1000) {
  * Comandi veloci dal pad: binari, 4 byte `[2][x][y][pulsanti]`, con x e y da -127 a 127 (interi con
  * segno) e i pulsanti a bit: 1 A, 2 B, 4 C, 8 D, 16 Start. Il primo byte distingue il formato
  * (quello di Curva comincia con 1).
+ * Con i sensori di movimento accesi (`fdc.pad.motion`) il pad aggiunge 2 byte `[tx][ty]`:
+ * l'inclinazione del telefono, da -127 a 127 come gli assi. 4 byte = niente inclinazione.
  */
 object PadInput {
     const val TYPE = 2
@@ -90,22 +92,26 @@ object PadInput {
     const val START = 16
     private const val ALL = A or B or C or D or START
 
-    data class State(val x: Float, val y: Float, val buttons: Int)
+    /** [tiltX]/[tiltY] = inclinazione del telefono (-1..1), null se il pad non usa i sensori. */
+    data class State(val x: Float, val y: Float, val buttons: Int, val tiltX: Float? = null, val tiltY: Float? = null)
+
+    // I byte di Kotlin hanno già il segno: -127..127 (il -128 vale come -127).
+    private fun axis(b: Byte) = (b.toInt() / 127f).coerceIn(-1f, 1f)
+    private fun byte(v: Float) = Math.round(v.coerceIn(-1f, 1f) * 127).toByte()
 
     fun decode(data: ByteArray): State? {
         if (data.size < 4 || data[0].toInt() != TYPE) return null
-        // I byte di Kotlin hanno già il segno: -127..127 (il -128 vale come -127).
-        val x = (data[1].toInt() / 127f).coerceIn(-1f, 1f)
-        val y = (data[2].toInt() / 127f).coerceIn(-1f, 1f)
-        return State(x, y, data[3].toInt() and ALL)
+        val tilt = data.size >= 6
+        return State(
+            axis(data[1]), axis(data[2]), data[3].toInt() and ALL,
+            if (tilt) axis(data[4]) else null, if (tilt) axis(data[5]) else null,
+        )
     }
 
-    fun encode(x: Float, y: Float, buttons: Int): ByteArray = byteArrayOf(
-        TYPE.toByte(),
-        Math.round(x.coerceIn(-1f, 1f) * 127).toByte(),
-        Math.round(y.coerceIn(-1f, 1f) * 127).toByte(),
-        (buttons and ALL).toByte(),
-    )
+    fun encode(x: Float, y: Float, buttons: Int, tiltX: Float? = null, tiltY: Float? = null): ByteArray {
+        val base = byteArrayOf(TYPE.toByte(), byte(x), byte(y), (buttons and ALL).toByte())
+        return if (tiltX == null) base else base + byteArrayOf(byte(tiltX), byte(tiltY ?: 0f))
+    }
 }
 
 /** Eventi per la pagina della mini-app (JSON, un oggetto per evento). */
@@ -116,7 +122,8 @@ object PartyEvents {
         """{"type":"input","seat":$seat,"x":${num(s.x)},"y":${num(s.y)},""" +
             """"a":${s.buttons and PadInput.A != 0},"b":${s.buttons and PadInput.B != 0},""" +
             """"c":${s.buttons and PadInput.C != 0},"d":${s.buttons and PadInput.D != 0},""" +
-            """"start":${s.buttons and PadInput.START != 0}}"""
+            """"start":${s.buttons and PadInput.START != 0},""" +
+            """"tilt":${if (s.tiltX == null) "null" else """{"x":${num(s.tiltX)},"y":${num(s.tiltY ?: 0f)}}"""}}"""
 
     fun join(seat: Int, name: String, color: String): String =
         JSONObject().put("type", "join").put("seat", seat).put("name", name).put("color", color).toString()
@@ -156,8 +163,8 @@ object PadPage {
     fun fromTemplate(html: String): String? =
         TEMPLATE_RE.find(html.replace(COMMENT_RE, ""))?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
 
-    /** Script della festa in testa al pad: `Party` (party.js) e `fdc.pad` (fdc-pad.js). */
-    const val SCRIPTS = """<script src="/party.js"></script><script src="/fdc-pad.js"></script>"""
+    /** Script della festa in testa al pad: `Party` (party.js), `PartyMotion` (motion.js) e `fdc.pad` (fdc-pad.js). */
+    const val SCRIPTS = """<script src="/party.js"></script><script src="/motion.js"></script><script src="/fdc-pad.js"></script>"""
 
     fun inject(html: String): String {
         val head = Regex("<head[^>]*>", RegexOption.IGNORE_CASE).find(html)

@@ -90,7 +90,7 @@ function blobToDataUrl(b){return new Promise(function(ok,ko){var r=new FileReade
 function party(){var h={},inp={},es=null,P;
 function emit(t,e){(h[t]||[]).slice().forEach(function(f){try{f(e)}catch(x){console.error(x)}})}
 function open(){if(es)return;es=new EventSource("/$PARTY_PATH?token="+encodeURIComponent(T));es.onmessage=function(m){var a;try{a=JSON.parse(m.data)}catch(x){return}a.forEach(function(e){if(e.type==="input")inp[e.seat]=e;if(e.type==="leave")delete inp[e.seat];if(e.type==="stop"){inp={};if(es){es.close();es=null}}emit(e.type,e);emit("*",e)})}}
-function none(s){return{type:"input",seat:s,x:0,y:0,a:false,b:false,c:false,d:false,start:false}}
+function none(s){return{type:"input",seat:s,x:0,y:0,a:false,b:false,c:false,d:false,start:false,tilt:null}}
 P={start:function(o){return call("party.start",o||{}).then(function(r){open();return r})},
 stop:function(){if(es){es.close();es=null}inp={};return call("party.stop")},
 on:function(t,f){(h[t]=h[t]||[]).push(f);return P},

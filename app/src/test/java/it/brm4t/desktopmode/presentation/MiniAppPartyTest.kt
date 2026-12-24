@@ -137,6 +137,24 @@ class MiniAppPartyTest {
         assertFalse(o.getBoolean("start"))
         // Niente "-0" né virgole decimali alla tedesca.
         assertFalse(PartyEvents.input(1, PadInput.State(-0.0001f, 1f / 3f, 0)).contains("-0,"))
+        assertTrue(o.isNull("tilt"))
+    }
+
+    @Test
+    fun inclinazione_nei_6_byte() {
+        // Senza inclinazione restano 4 byte (i pad vecchi e quelli senza sensori).
+        assertEquals(4, PadInput.encode(0f, 0f, 0).size)
+        val b = PadInput.encode(1f, 0f, PadInput.A, tiltX = -0.5f, tiltY = 2f)
+        assertEquals(6, b.size)
+        val s = PadInput.decode(b)!!
+        // Math.round(-63.5) = -63 (arrotonda verso l'alto).
+        assertEquals(-63 / 127f, s.tiltX!!, 1e-6f)
+        assertEquals(1f, s.tiltY!!, 0f)
+        val o = JSONObject(PartyEvents.input(2, s)).getJSONObject("tilt")
+        assertEquals(-0.496, o.getDouble("x"), 1e-9)
+        assertEquals(1.0, o.getDouble("y"), 1e-9)
+        // 5 byte: l'inclinazione non c'è.
+        assertNull(PadInput.decode(byteArrayOf(2, 0, 0, 0, 9))!!.tiltX)
     }
 
     // ------------------------------------------------------------------ Instradamento dei messaggi

@@ -58,7 +58,7 @@
 </style>
 </head>
 <body>
-<div id="top"><span id="dot"></span><b id="name">…</b><span class="sp"></span><span id="score"></span><button class="small" id="fs">⛶</button></div>
+<div id="top"><span id="dot"></span><b id="name">…</b><span class="sp"></span><span id="score"></span><button class="small" id="tilt">📱 Inclina</button><button class="small" id="fs">⛶</button></div>
 <div id="msg"></div>
 <div id="pads" class="hidden"><div class="pad" id="L">◀</div><div class="pad" id="R">▶</div></div>
 <div id="wait"><div class="big" id="big">Collegamento…</div><div id="sub" style="color:#9aa0aa"></div><button id="go" class="hidden">Via!</button></div>
@@ -67,7 +67,14 @@
 const $ = id => document.getElementById(id);
 const pad = fdc.pad;
 let st = { phase: 'lobby', alive: true, score: 0, place: 0, gain: 0 };
-let L = false, R = false, kL = false, kR = false;
+let L = false, R = false, kL = false, kR = false, tx = 0;
+// Inclina: si gira inclinando il telefono (fdc.pad.motion; da http passa da solo all'https).
+$('tilt').onclick = () => {
+  if (pad.motion.active) pad.motion.stop();
+  else pad.motion.start().catch(e => { $('msg').textContent = e.message; });
+};
+pad.on('tilt', t => { tx = t.x; send(); });
+pad.on('motion', () => render());
 
 pad.on('message', d => { if (d && typeof d === 'object') { st = Object.assign(st, d); render(); if (d.out && navigator.vibrate) navigator.vibrate([60, 40, 60]); } });
 pad.on('state', () => render());
@@ -91,12 +98,18 @@ function render() {
   }
   $('big').textContent = big;
   $('sub').textContent = sub;
-  $('msg').textContent = playing ? (st.phase === 'count' ? 'Pronti…' : 'Tieni premuto per girare') : '';
+  $('msg').textContent = playing ? (st.phase === 'count' ? 'Pronti…' : pad.motion.active ? 'Inclina il telefono per girare' : 'Tieni premuto per girare') : '';
+  $('tilt').textContent = pad.motion.active ? '📱 Inclina: sì' : pad.motion.wanted && pad.motion.secure ? '📱 Tocca per inclinare' : '📱 Inclina';
   if (!playing) { L = R = false; $('L').classList.remove('on'); $('R').classList.remove('on'); }
   send();
 }
 
-function send() { pad.input({ x: ((R || kR) ? 1 : 0) - ((L || kL) ? 1 : 0) }); }
+function send() {
+  const k = ((R || kR) ? 1 : 0) - ((L || kL) ? 1 : 0);
+  // Il gioco gira a scatti (sinistra, dritto, destra): oltre un quarto d'inclinazione si gira.
+  const t = pad.motion.active && Math.abs(tx) > .25 ? Math.sign(tx) : 0;
+  pad.input({ x: k || t });
+}
 
 function hold(el, set) {
   el.addEventListener('pointerdown', e => { e.preventDefault(); try { el.setPointerCapture(e.pointerId); } catch (_) {} el.classList.add('on'); set(true); send(); if (navigator.vibrate) navigator.vibrate(8); });

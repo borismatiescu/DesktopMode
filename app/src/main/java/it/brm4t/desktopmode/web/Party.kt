@@ -230,6 +230,7 @@ internal class PartyServer private constructor(
             // Script comuni delle pagine (nessun segreto dentro: li si serve anche senza cookie).
             req.path == "/party.js" -> LanResponse(200, "text/javascript; charset=utf-8", asset("party.js"))
             req.path == "/fdc-pad.js" -> LanResponse(200, "text/javascript; charset=utf-8", asset("fdc-pad.js"))
+            req.path == "/motion.js" -> LanResponse(200, "text/javascript; charset=utf-8", asset("motion.js"))
             // File della pagina del gioco (immagini, suoni del pad di una mini-app): solo col cookie.
             req.path.startsWith("/m/") -> {
                 val f = if (authorized) h.extraFile(req.path.removePrefix("/m/")) else null

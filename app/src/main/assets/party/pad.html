@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#07080b">
 <meta name="mobile-web-app-capable" content="yes">
 <title>Pad</title>
-<!-- Pad generico delle mini-app party: joystick o croce + A e B, tastiera, sempre orizzontale.
+<!-- Pad generico delle mini-app party: joystick, croce o volante (inclinazione) + A e B, tastiera, sempre orizzontale.
      La mini-app sul monitor può mandargli { text, a, b, show: "pad"|"lobby", vibrate } con fdc.party.send(). -->
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -52,6 +52,12 @@
     font-size: 22px; font-weight: 800; display: flex; align-items: center; justify-content: center; text-align: center; white-space: pre-line; overflow: hidden; }
   .pb.on { background: var(--b, #444); color: #07080b; }
   .stack { display: flex; flex-direction: column; gap: 10px; }
+  /* Volante: si sterza inclinando il telefono (fdc.pad.motion); l'anello mostra lo sterzo. */
+  #wheel { flex: 1.2; border-radius: 20px; background: #12141b; border: 1px solid #1f222b; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 10px; padding: 10px; text-align: center; }
+  #ring { width: 120px; height: 120px; border-radius: 50%; border: 10px solid var(--c, #3d7be0); position: relative; flex: none; }
+  #ring::after { content: ''; position: absolute; left: 50%; top: -14px; width: 14px; height: 24px; margin-left: -7px; border-radius: 6px; background: #fff; }
+  #wtext { font-size: 14px; color: #9aa0aa; max-width: 260px; }
 
   /* Impostazioni */
   #settings { position: fixed; inset: 0; background: rgba(7,8,11,.97); display: flex; flex-direction: column; gap: 16px; padding: 20px 28px; z-index: 5; touch-action: pan-y; overflow: auto; }
@@ -90,6 +96,7 @@
   </div>
   <div id="controls">
     <div id="stick"><div class="base"></div><div class="knob" id="knob"></div><div class="hint">tocca e trascina</div></div>
+    <div id="wheel" class="hidden"><div id="ring"></div><div id="wtext"></div><button class="btn" id="wBtn">Centra</button></div>
     <div id="cross" class="hidden">
       <div class="pb mid"></div><div class="pb" data-d="0,-1" style="--b:var(--c)">▲</div><div class="pb mid"></div>
       <div class="pb" data-d="-1,0" style="--b:var(--c)">◀</div><div class="pb mid"></div><div class="pb" data-d="1,0" style="--b:var(--c)">▶</div>
@@ -107,7 +114,12 @@
 <div id="settings" class="hidden">
   <div style="font-size:20px;font-weight:700">Comandi (solo su questo dispositivo)</div>
   <div class="row"><span class="muted" style="width:110px">Direzioni</span>
-    <button class="chip" id="mStick">Joystick</button><button class="chip" id="mCross">Croce</button></div>
+    <button class="chip" id="mStick">Joystick</button><button class="chip" id="mCross">Croce</button><button class="chip" id="mWheel">Volante</button></div>
+  <div class="row" id="wheelRow"><span class="muted" style="width:110px">Volante</span>
+    <button class="chip" id="wNorm">Normale</button><button class="chip" id="wInv">Al contrario</button>
+    <span class="muted" style="font-size:13px" id="mErr"></span></div>
+  <div class="muted" style="font-size:13px;margin-top:-8px">Volante: si sterza inclinando il telefono. Serve il collegamento sicuro: la prima volta il
+    browser avvisa che «la connessione non è privata» (il certificato è del telefono col gioco): tocca Avanzate → Procedi.</div>
   <div class="row"><span class="muted" style="width:110px">Tastiera</span>
     <span class="muted" style="font-size:13px">frecce o W A S D · Spazio o J = A · Shift o K = B · Invio = Start</span></div>
   <div class="row"><span class="muted" style="width:110px">Vibrazione</span>
@@ -120,6 +132,7 @@
 <div id="rotate"><div class="ico">↻</div><div>Gira il telefono in orizzontale</div><div class="muted" style="font-size:14px">(oppure tocca ⛶ Schermo intero: lo gira da solo, dove il browser lo permette)</div></div>
 
 <script src="/party.js"></script>
+<script src="/motion.js"></script>
 <script src="/fdc-pad.js"></script>
 <script>
 'use strict';
@@ -132,6 +145,8 @@ const store = {
   set vib(v) { localStorage.setItem('pad_vib', v ? '1' : '0'); },
 };
 const buzz = ms => { if (store.vib && navigator.vibrate) navigator.vibrate(ms); };
+// Arrivati in https col volante chiesto (fdc.pad.motion.start dalla pagina http): modalità volante.
+if (pad.motion.wanted) store.mode = 'wheel';
 
 // ---------------------------------------------------------------- Messaggi della mini-app
 // { text: "info in alto", a: "Salta", b: "Indietro", show: "pad" | "lobby", vibrate: 30 | [30, 20, 30] }
@@ -200,11 +215,30 @@ function render() {
   $('info').textContent = game.text || pad.game || '';
   $('bA').textContent = game.a;
   $('bB').textContent = game.b;
-  const cross = store.mode === 'cross';
-  $('stick').classList.toggle('hidden', cross);
+  const cross = store.mode === 'cross', wheel = store.mode === 'wheel';
+  $('stick').classList.toggle('hidden', cross || wheel);
   $('cross').classList.toggle('hidden', !cross);
+  $('wheel').classList.toggle('hidden', !wheel);
+  const m = pad.motion;
+  $('wtext').textContent = m.active ? 'Inclina il telefono come un volante'
+    : m.error || (m.wanted && m.secure ? 'Tocca «Attiva» per riaccendere il volante' : !m.ready ? 'Collegamento sicuro in preparazione…' : 'Volante spento');
+  $('wBtn').textContent = m.active ? 'Centra' : 'Attiva';
   if (!showPad) releaseTouch();
 }
+
+// ---------------------------------------------------------------- Volante (inclinazione)
+function startMotion() {
+  $('mErr').textContent = '';
+  pad.motion.start().then(() => render()).catch(e => { $('mErr').textContent = e.message; render(); });
+}
+pad.on('tilt', t => {
+  if (store.mode !== 'wheel') return;
+  touch.x = Math.abs(t.x) < 0.04 ? 0 : t.x;   // un filo di zona morta: volante dritto = fermo
+  $('ring').style.transform = 'rotate(' + Math.round(t.x * 90) + 'deg)';
+  update();
+});
+pad.on('motion', () => render());
+$('wBtn').onclick = () => { if (pad.motion.active) pad.motion.center(); else startMotion(); };
 
 // ---------------------------------------------------------------- Comandi
 // Ogni fonte tiene il suo stato; si manda la somma (tastiera e schermo insieme).
@@ -335,6 +369,10 @@ $('name').addEventListener('keydown', e => { if (e.key === 'Enter') { pad.setNam
 function renderSettings() {
   $('mStick').classList.toggle('sel', store.mode === 'stick');
   $('mCross').classList.toggle('sel', store.mode === 'cross');
+  $('mWheel').classList.toggle('sel', store.mode === 'wheel');
+  $('wheelRow').classList.toggle('hidden', store.mode !== 'wheel');
+  $('wNorm').classList.toggle('sel', !pad.motion.inverted);
+  $('wInv').classList.toggle('sel', pad.motion.inverted);
   $('vOn').classList.toggle('sel', store.vib);
   $('vOff').classList.toggle('sel', !store.vib);
 }
@@ -342,8 +380,20 @@ const openSettings = () => { releaseAll(); renderSettings(); $('settings').class
 $('setBtn').onclick = openSettings;
 $('setBtn2').onclick = openSettings;
 $('setDone').onclick = () => { $('settings').classList.add('hidden'); render(); };
-$('mStick').onclick = () => { store.mode = 'stick'; renderSettings(); };
-$('mCross').onclick = () => { store.mode = 'cross'; renderSettings(); };
+/** Lasciando il volante si spengono i sensori (e il comando torna a zero). */
+function setMode(mode) {
+  if (store.mode === 'wheel' && mode !== 'wheel' && pad.motion.active) pad.motion.stop();
+  store.mode = mode;
+  touch.x = touch.y = 0;
+  update();
+  renderSettings();
+}
+$('mStick').onclick = () => setMode('stick');
+$('mCross').onclick = () => setMode('cross');
+// Tocco dell'amico: da qui si possono chiedere i sensori (e passare all'https, se serve).
+$('mWheel').onclick = () => { setMode('wheel'); startMotion(); };
+$('wNorm').onclick = () => { pad.motion.inverted = false; renderSettings(); };
+$('wInv').onclick = () => { pad.motion.inverted = true; renderSettings(); };
 $('vOn').onclick = () => { store.vib = true; renderSettings(); };
 $('vOff').onclick = () => { store.vib = false; renderSettings(); };
 $('leaveBtn').onclick = () => { $('settings').classList.add('hidden'); pad.leave(); render(); };
