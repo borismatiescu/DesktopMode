@@ -17,6 +17,8 @@
   - Mostra come mandare dati "veloci" dal pad senza usare i comandi: i tratti partono a gruppi ogni
     50 ms con fdc.pad.send() e arrivano in ordine come messaggi (gli input invece si fondono).
   - Coordinate del disegno da 0 a 1500 × 0 a 1000 (3:2) su tutti e due gli schermi.
+  - Fino a 3 controller "esterni" (scelti nel ⚙ del telefono) indovinano con B X Y A: entrano da soli
+    in sala d'attesa (disegnare si può solo col telefono di un amico).
 -->
 <style>
   * { box-sizing: border-box; }
@@ -302,7 +304,7 @@ function statusOf(p) {
   }
   return base;
 }
-function sendTo(p) { if (party && p.seat > 0) party.send(p.seat, statusOf(p)).catch(() => {}); }
+function sendTo(p) { if (party && p.seat > 0 && !p.local) party.send(p.seat, statusOf(p)).catch(() => {}); }
 function sendAll() { players.forEach(sendTo); }
 
 if (party) {
@@ -341,7 +343,7 @@ function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.ra
 /** Spazio, A/Start o «Via!»: parte o ricomincia (serve almeno un amico che disegni). */
 function next() {
   if (phase !== 'lobby' && phase !== 'end') return;
-  const friends = players.filter(p => p.seat > 0 && !p.off);
+  const friends = players.filter(p => p.seat > 0 && !p.local && !p.off);
   if (!friends.length) { render(); return; }
   players.forEach(p => { p.score = 0; p.late = false; });
   order = [];
@@ -418,18 +420,41 @@ addEventListener('keydown', e => {
   else return;
   e.preventDefault();
 });
-let padWas = [];
+// Controller "esterni" (⚙ del telefono): giocatori a parte che indovinano, seat 101..103.
+const LOCAL_COLORS = ['#A3E635', '#22D3EE', '#E879F9'];
+const isExt = g => !!g && /^Controller esterno/.test(g.id);
+const padWas = {};
+function pressed(gp, into) {
+  PAD_BTN.forEach((b, i) => { if (gp.buttons[b] && gp.buttons[b].pressed) into[i] = true; });
+  if (gp.buttons[9] && gp.buttons[9].pressed) into[4] = true;
+}
+function handle(key, now, p) {
+  const was = padWas[key] || [];
+  for (let i = 0; i < 5; i++) if (now[i] && !was[i]) {
+    if (i === 4 || (i === 3 && phase !== 'draw')) next(); else guess(p, i);
+  }
+  padWas[key] = now;
+}
 function loop() {
-  const now = [];
-  for (const gp of (navigator.getGamepads ? navigator.getGamepads() : [])) {
-    if (!gp) continue;
-    PAD_BTN.forEach((b, i) => { if (gp.buttons[b] && gp.buttons[b].pressed) now[i] = true; });
-    if (gp.buttons[9] && gp.buttons[9].pressed) now[4] = true;
+  const list = Array.from(navigator.getGamepads ? navigator.getGamepads() : []).filter(Boolean);
+  const host = [];
+  list.filter(g => !isExt(g)).forEach(g => pressed(g, host));
+  handle('host', host, players[0]);
+  const free = phase === 'lobby' || phase === 'end';
+  for (const g of list.filter(isExt)) {
+    let p = bySeat(100 + g.index);
+    if (!p && free) {
+      p = { seat: 100 + g.index, name: 'Controller ' + g.index, col: LOCAL_COLORS[(g.index - 1) % 3], score: 0, local: true, pad: g.index };
+      players.push(p); render();
+    }
+    const now = [];
+    pressed(g, now);
+    if (p) handle(g.index, now, p);
   }
-  for (let i = 0; i < 5; i++) if (now[i] && !padWas[i]) {
-    if (i === 4 || (i === 3 && phase !== 'draw')) next(); else guess(players[0], i);
+  if (free && players.some(p => p.local && !list.some(g => isExt(g) && g.index === p.pad))) {
+    players = players.filter(p => !p.local || list.some(g => isExt(g) && g.index === p.pad));
+    render();
   }
-  padWas = now;
   if (phase === 'draw') $('time').textContent = Math.max(0, Math.ceil(TIME - (performance.now() - tStart) / 1000)) + ' s';
   requestAnimationFrame(loop);
 }
@@ -467,10 +492,10 @@ function render() {
   $('board').classList.toggle('hidden', phase !== 'end');
   if (phase === 'lobby') {
     $('seats').innerHTML = players.map(p =>
-      `<div class="seat${p.off ? ' off' : ''}"><i style="background:${p.col}"></i><div>${esc(p.name)}<small>${p.seat === 0 ? 'indovina con la tastiera' : p.off ? 'scollegato' : 'dal telefono'}</small></div></div>`).join('');
+      `<div class="seat${p.off ? ' off' : ''}"><i style="background:${p.col}"></i><div>${esc(p.name)}<small>${p.seat === 0 ? 'indovina con la tastiera' : p.local ? 'controller esterno' : p.off ? 'scollegato' : 'dal telefono'}</small></div></div>`).join('');
     $('note').textContent = partyError ? 'Amici non disponibili: ' + partyError
       : !party ? 'Si gioca con gli amici: installala come mini-app col permesso «Festa».'
-      : !players.some(p => p.seat > 0) ? 'Serve almeno un amico col telefono per disegnare: inquadrate il QR qui a destra.' : '';
+      : !players.some(p => p.seat > 0 && !p.local) ? 'Serve almeno un amico col telefono per disegnare: inquadrate il QR qui a destra.' : '';
   } else if (phase === 'draw' || phase === 'reveal') {
     if (wasHidden) requestAnimationFrame(fit);
     $('who').innerHTML = `<b style="color:${drawer.col}">${esc(drawer.name)}</b> disegna · turno ${turn + 1} di ${order.length}`;

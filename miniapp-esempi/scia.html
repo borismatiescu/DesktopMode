@@ -16,6 +16,8 @@
     telefono nella modalità gioco del browser (frecce).
   - Fino a 3 amici entrano dal QR del riquadro "Amici" e giocano dal loro browser col pad qui sotto
     (<template id="fdc-pad">).
+  - Fino a 3 controller "esterni" (scelti nel ⚙ del telefono) sono giocatori in più: nella Gamepad API
+    hanno id "Controller esterno N" e indici 1..3; entrano da soli in sala d'attesa.
   - Da soli si gioca contro un robot.
 -->
 <style>
@@ -169,15 +171,18 @@ function resize() {
 addEventListener('resize', resize);
 
 // ------------------------------------------------------------------ Giocatori
-// seat: 0 = chi ha il telefono (tastiera/controller), 1..3 = amici dal browser, -1 = robot.
+// seat: 0 = chi ha il telefono (tastiera/controller), 1..3 = amici dal browser, -1 = robot,
+// 101..103 = controller esterni (local: true, pad = indice nella Gamepad API).
 const BOT_COLOR = '#9CA3AF';
+const LOCAL_COLORS = ['#A3E635', '#22D3EE', '#E879F9'];
+const isExt = g => !!g && /^Controller esterno/.test(g.id);
 let players = [{ seat: 0, name: 'Tu', col: '#60A5FA', bot: false, score: 0 }];
 const bySeat = s => players.find(p => p.seat === s);
 
 // ------------------------------------------------------------------ Festa (fdc.party)
 const party = window.fdc && fdc.party;
 let partyError = '';
-function sendTo(p, data) { if (party && p.seat > 0) party.send(p.seat, data).catch(() => {}); }
+function sendTo(p, data) { if (party && p.seat > 0 && !p.local) party.send(p.seat, data).catch(() => {}); }
 function statusOf(p) { return { phase, alive: !!p.alive, score: p.score, place: p.place || 0, gain: p.gain || 0, late: !!p.late }; }
 function sendAll() { players.forEach(p => sendTo(p, statusOf(p))); }
 
@@ -273,11 +278,43 @@ addEventListener('keyup', e => {
 });
 addEventListener('blur', () => { keyL = keyR = false; });
 let padStartWas = false;
+const localStartWas = {};
+const pads = () => Array.from(navigator.getGamepads ? navigator.getGamepads() : []);
+
+/** Sterzo di un controller (levetta o croce): -1, 0 o 1. */
+function padTurn(g) {
+  if (!g) return 0;
+  const ax = g.axes[0] || 0;
+  if (g.buttons[14] && g.buttons[14].pressed) return -1;
+  if (g.buttons[15] && g.buttons[15].pressed) return 1;
+  return Math.abs(ax) > 0.35 ? Math.sign(ax) : 0;
+}
+
+/** Controller esterni: entrano (o escono) in sala d'attesa; A o Start = via. */
+function syncLocalPads() {
+  const list = pads().filter(isExt);
+  if (phase === 'lobby' || phase === 'end') {
+    for (const g of list) {
+      if (!bySeat(100 + g.index)) {
+        players.push({ seat: 100 + g.index, name: 'Controller ' + g.index, col: LOCAL_COLORS[(g.index - 1) % 3], bot: false, score: 0, local: true, pad: g.index });
+        removeBot();
+      }
+    }
+    players = players.filter(p => !p.local || list.some(g => g.index === p.pad));
+  }
+  for (const g of list) {
+    const s = !!((g.buttons[0] && g.buttons[0].pressed) || (g.buttons[9] && g.buttons[9].pressed));
+    if (s && !localStartWas[g.index]) go();
+    localStartWas[g.index] = s;
+  }
+}
+
 function hostTurn() {
   let v = (keyR ? 1 : 0) - (keyL ? 1 : 0);
   let startNow = false;
-  for (const g of (navigator.getGamepads ? navigator.getGamepads() : [])) {
-    if (!g) continue;
+  for (const g of pads()) {
+    // I controller esterni sono giocatori a parte (syncLocalPads), non chi ha il telefono.
+    if (!g || isExt(g)) continue;
     const ax = g.axes[0] || 0;
     if (Math.abs(ax) > 0.35) v = Math.sign(ax);
     if (g.buttons[14] && g.buttons[14].pressed) v = -1;
@@ -313,6 +350,7 @@ function step(dt) {
     if (!p.alive) return;
     if (p.bot) botThink(p);
     else if (p.seat === 0) p.turn = hv;
+    else if (p.local) p.turn = padTurn(pads().find(g => g && g.index === p.pad && isExt(g)));
     // Amici: l'ultimo comando arrivato dal loro pad (fdc.party.input è sempre aggiornato).
     else p.turn = Math.sign(Math.round(party.input(p.seat).x));
     p.dir += p.turn * TURN * dt;
@@ -433,30 +471,32 @@ function drawLobby() {
   text('Scia', 210, 215, 44, '#e8eaee', 700);
   text('Una scia che non si ferma: evita le altre e il bordo. Si passa nei buchi.', 210, 252, 18, '#a3a8b3');
   const humans = players.filter(p => !p.bot);
-  text('Giocatori ' + humans.length + '/4', 210, 305, 18, '#a3a8b3');
-  for (let i = 0; i < 4; i++) {
-    const x = 210 + (i % 2) * 390, y = 325 + Math.floor(i / 2) * 100;
-    ctx.fillStyle = 'rgba(255,255,255,.05)'; ctx.beginPath(); ctx.roundRect(x, y, 370, 80, 14); ctx.fill();
+  text('Giocatori ' + humans.length, 210, 305, 18, '#a3a8b3');
+  // Fino a 8 caselle (telefono, 3 amici, 3 controller esterni): sempre almeno 4.
+  const cells = Math.min(8, Math.max(4, humans.length + (humans.length < 8 ? 1 : 0)));
+  for (let i = 0; i < cells; i++) {
+    const x = 210 + (i % 2) * 390, y = 322 + Math.floor(i / 2) * 70;
+    ctx.fillStyle = 'rgba(255,255,255,.05)'; ctx.beginPath(); ctx.roundRect(x, y, 370, 60, 12); ctx.fill();
     const p = humans[i];
     if (p) {
       ctx.globalAlpha = p.off ? .45 : 1;
-      ctx.fillStyle = p.col; ctx.beginPath(); ctx.arc(x + 42, y + 40, 22, 0, 7); ctx.fill();
-      text(p.name, x + 80, y + 36, 21, '#e8eaee', 600);
-      text(p.seat === 0 ? 'tastiera o controller del telefono' : p.off ? 'scollegato' : 'dal browser', x + 80, y + 60, 14, '#6f7480');
+      ctx.fillStyle = p.col; ctx.beginPath(); ctx.arc(x + 34, y + 30, 17, 0, 7); ctx.fill();
+      text(p.name, x + 64, y + 27, 19, '#e8eaee', 600);
+      text(p.seat === 0 ? 'tastiera o controller del telefono' : p.local ? 'controller esterno' : p.off ? 'scollegato' : 'dal browser', x + 64, y + 48, 13, '#6f7480');
       ctx.globalAlpha = 1;
     } else {
       ctx.strokeStyle = 'rgba(255,255,255,.12)'; ctx.setLineDash([6, 6]); ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.roundRect(x + .5, y + .5, 369, 79, 14); ctx.stroke(); ctx.setLineDash([]);
-      text(party ? 'libero: inquadra il QR' : 'libero', x + 185, y + 46, 15, '#4a4e58', 400, 'center');
+      ctx.beginPath(); ctx.roundRect(x + .5, y + .5, 369, 59, 12); ctx.stroke(); ctx.setLineDash([]);
+      text(party ? 'libero: inquadra il QR' : 'libero', x + 185, y + 36, 15, '#4a4e58', 400, 'center');
     }
   }
   const note = partyError ? 'Amici non disponibili: ' + partyError
     : !party ? 'Per giocare con gli amici installala come mini-app col permesso "Festa".'
     : humans.length < 2 ? 'Da soli si gioca contro un robot.' : '';
-  if (note) text(note, 210, 560, 15, partyError ? '#fbbf24' : '#6f7480');
-  ctx.fillStyle = 'rgba(255,255,255,.06)'; ctx.beginPath(); ctx.roundRect(210, 600, 760, 110, 14); ctx.fill();
-  text('Spazio · A del controller · "Via!" sul telefono di un amico', 590, 645, 19, '#e8eaee', 600, 'center');
-  text('per iniziare. Tu giri con ← → (o A D, o il pad del telefono).', 590, 678, 16, '#a3a8b3', 400, 'center');
+  if (note) text(note, 210, 628, 15, partyError ? '#fbbf24' : '#6f7480');
+  ctx.fillStyle = 'rgba(255,255,255,.06)'; ctx.beginPath(); ctx.roundRect(210, 645, 760, 95, 14); ctx.fill();
+  text('Spazio · A del controller · "Via!" sul telefono di un amico', 590, 684, 19, '#e8eaee', 600, 'center');
+  text('per iniziare. Tu giri con ← → (o A D, o il pad del telefono).', 590, 714, 16, '#a3a8b3', 400, 'center');
 }
 
 // ------------------------------------------------------------------ Ciclo
@@ -464,6 +504,7 @@ let last = performance.now();
 function frame(now) {
   const dt = Math.min(.05, (now - last) / 1000); last = now; t += dt; phaseT += dt;
   if (phase === 'lobby' || phase === 'end') hostTurn(); // per il pulsante A/Start del controller
+  syncLocalPads();
   if (phase === 'count' && phaseT >= 3) { phase = 'play'; phaseT = 0; sendAll(); }
   if (phase === 'play') step(dt);
   for (const q of parts) { q.x += q.vx * dt; q.y += q.vy * dt; q.vx *= .94; q.vy *= .94; q.l -= dt; }
