@@ -88,7 +88,10 @@ fun MiniAppsHubApp(window: InternalWindow, controller: PresentationController) {
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Section("Esempi da installare") {
-            val list = examples
+            // I giochi della Festa sul telefono non si installano: sono già nell'elenco della Festa
+            // (icona 🎉 sul telefono senza monitor). Qui restano solo quelli da monitor.
+            val all = examples
+            val list = all?.filter { !it.phone }
             when {
                 list == null -> Text("Lettura…", color = Muted, fontSize = 13.sp)
                 list.isEmpty() -> Text("Nessun esempio in questa versione.", color = Muted, fontSize = 13.sp)
@@ -99,11 +102,7 @@ fun MiniAppsHubApp(window: InternalWindow, controller: PresentationController) {
                         }
                         Column(Modifier.weight(1f)) {
                             Text(
-                                ex.title + when {
-                                    ex.phone -> "  · Festa sul telefono"
-                                    ex.party -> "  · gioco con gli amici"
-                                    else -> ""
-                                },
+                                ex.title + if (ex.party) "  · gioco con gli amici" else "",
                                 color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                             )
                             ex.description?.let { Text(it, color = Muted, fontSize = 12.sp) }
@@ -121,6 +120,14 @@ fun MiniAppsHubApp(window: InternalWindow, controller: PresentationController) {
                         }
                     }
                 }
+            }
+            val phoneGames = all?.filter { it.phone }.orEmpty()
+            if (phoneGames.isNotEmpty()) {
+                Text(
+                    "Giochi della Festa sul telefono (${phoneGames.joinToString { it.title }}): sono già pronti, " +
+                        "si giocano dall'icona 🎉 del telefono senza monitor, senza installarli.",
+                    color = Muted, fontSize = 12.sp,
+                )
             }
             Text(
                 "Gli stessi file si scaricano da GitHub, cartella miniapp-esempi: si possono mandare agli amici.",
