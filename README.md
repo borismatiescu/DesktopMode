@@ -81,6 +81,10 @@ Una mini-app di DesktopMode è **un solo file `.html`** (fino a 20 MB) che l'ute
    Altri SVG non si possono usare come icona (Android non li disegna). `apple-touch-icon` vince su `icon`.
 4. **Interfaccia adattabile**: la finestra può essere piccola o a schermo intero su un monitor 2560×1440.
    Si usa con **mouse e tastiera** (anche il touchpad del telefono); prevedi scorciatoie da tastiera.
+   **Non usare le unità `vh`, `vw`, `vmin`, `vmax`, `dvh`**: nel browser del desktop seguono lo schermo del
+   telefono, non la finestra, e il testo viene enorme o minuscolo. Usa `%`, `px`/`rem`, flex/grid, oppure
+   misure calcolate da `innerWidth`/`innerHeight` (aggiornate all'evento `resize`), per esempio due variabili
+   CSS `--vh`/`--vw` impostate da JavaScript.
 5. **Controller**: in modalità gioco la Gamepad API del browser riceve il controller o il pad del telefono.
 6. **Salvataggi** in `localStorage`; per file veri (che l'utente vede nel gestore File) usa `window.fdc.files`.
 

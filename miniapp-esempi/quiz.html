@@ -20,45 +20,48 @@
     in sala d'attesa e rispondono con B X Y A (id "Controller esterno N" nella Gamepad API).
   - Le domande sono nell'elenco DOMANDE: [domanda, giusta, sbagliata, sbagliata, sbagliata].
 -->
+<!-- Misure dalla finestra vera: nel browser del desktop (motore per telefoni) vh e vw seguono lo schermo
+     del telefono, non la finestra, e il testo veniva enorme o minuscolo. -->
+<script>(function () { const u = () => { const s = document.documentElement.style; s.setProperty('--vh', innerHeight / 100 + 'px'); s.setProperty('--vw', innerWidth / 100 + 'px'); }; u(); addEventListener('resize', u); })();</script>
 <style>
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; overflow: hidden; background: #0f0d18; color: #ece9f5;
     font-family: "Segoe UI", system-ui, sans-serif; }
-  body { display: flex; flex-direction: column; padding: 3vh 3vw; gap: 2.4vh; }
+  body { display: flex; flex-direction: column; padding: calc(var(--vh) * 3) calc(var(--vw) * 3); gap: calc(var(--vh) * 2.4); }
   .hidden { display: none !important; }
-  #bar { display: flex; align-items: center; gap: 1.2vw; font-size: 2.4vh; color: #a9a3bd; min-height: 4vh; }
-  #bar b { color: #ece9f5; font-size: 3vh; }
+  #bar { display: flex; align-items: center; gap: calc(var(--vw) * 1.2); font-size: calc(var(--vh) * 2.4); color: #a9a3bd; min-height: calc(var(--vh) * 4); }
+  #bar b { color: #ece9f5; font-size: calc(var(--vh) * 3); }
   #bar .sp { flex: 1; }
-  #timer { height: 1.2vh; border-radius: 1vh; background: #2a2540; overflow: hidden; }
+  #timer { height: calc(var(--vh) * 1.2); border-radius: calc(var(--vh) * 1); background: #2a2540; overflow: hidden; }
   #timer div { height: 100%; width: 100%; background: linear-gradient(90deg, #a78bfa, #7c3aed); transform-origin: left; }
-  #question { font-size: 5.4vh; font-weight: 700; line-height: 1.2; text-align: center; min-height: 14vh;
-    display: flex; align-items: center; justify-content: center; padding: 0 4vw; }
-  #answers { flex: 1; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 2vh; min-height: 0; }
-  .ans { border-radius: 2.4vh; display: flex; align-items: center; gap: 2vw; padding: 0 3vw; font-size: 4vh; font-weight: 600;
+  #question { font-size: calc(var(--vh) * 5.4); font-weight: 700; line-height: 1.2; text-align: center; min-height: calc(var(--vh) * 14);
+    display: flex; align-items: center; justify-content: center; padding: 0 calc(var(--vw) * 4); }
+  #answers { flex: 1; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: calc(var(--vh) * 2); min-height: 0; }
+  .ans { border-radius: calc(var(--vh) * 2.4); display: flex; align-items: center; gap: calc(var(--vw) * 2); padding: 0 calc(var(--vw) * 3); font-size: calc(var(--vh) * 4); font-weight: 600;
     color: #fff; transition: opacity .3s, transform .3s; position: relative; }
-  .ans .shape { font-size: 5vh; opacity: .9; }
-  .ans .who { position: absolute; right: 2vw; bottom: 1.2vh; font-size: 2.2vh; font-weight: 400; opacity: .9; }
+  .ans .shape { font-size: calc(var(--vh) * 5); opacity: .9; }
+  .ans .who { position: absolute; right: calc(var(--vw) * 2); bottom: calc(var(--vh) * 1.2); font-size: calc(var(--vh) * 2.2); font-weight: 400; opacity: .9; }
   .ans.dim { opacity: .25; }
-  .ans.good { transform: scale(1.02); box-shadow: 0 0 0 .6vh #fff; }
-  #status { text-align: center; font-size: 2.6vh; color: #a9a3bd; min-height: 3.4vh; }
+  .ans.good { transform: scale(1.02); box-shadow: 0 0 0 calc(var(--vh) * .6) #fff; }
+  #status { text-align: center; font-size: calc(var(--vh) * 2.6); color: #a9a3bd; min-height: calc(var(--vh) * 3.4); }
   /* Sala d'attesa e classifica: il riquadro "Amici" del sistema sta in alto a destra (circa 360 px). */
-  #lobby, #board { flex: 1; display: flex; flex-direction: column; gap: 2.4vh; max-width: calc(100% - 380px); min-height: 0; }
-  h1 { margin: 0; font-size: 7vh; }
-  .lead { margin: 0; font-size: 2.6vh; color: #a9a3bd; }
-  #seats { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 1.6vh; }
-  .seat { background: rgba(255,255,255,.05); border-radius: 1.6vh; padding: 1.6vh 1.4vw; display: flex; align-items: center; gap: 1vw; font-size: 2.6vh; }
-  .seat i { width: 3vh; height: 3vh; border-radius: 50%; flex: none; }
-  .seat small { display: block; color: #8b85a0; font-size: 1.8vh; }
+  #lobby, #board { flex: 1; display: flex; flex-direction: column; gap: calc(var(--vh) * 2.4); max-width: calc(100% - 380px); min-height: 0; }
+  h1 { margin: 0; font-size: calc(var(--vh) * 7); }
+  .lead { margin: 0; font-size: calc(var(--vh) * 2.6); color: #a9a3bd; }
+  #seats { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: calc(var(--vh) * 1.6); }
+  .seat { background: rgba(255,255,255,.05); border-radius: calc(var(--vh) * 1.6); padding: calc(var(--vh) * 1.6) calc(var(--vw) * 1.4); display: flex; align-items: center; gap: calc(var(--vw) * 1); font-size: calc(var(--vh) * 2.6); }
+  .seat i { width: calc(var(--vh) * 3); height: calc(var(--vh) * 3); border-radius: 50%; flex: none; }
+  .seat small { display: block; color: #8b85a0; font-size: calc(var(--vh) * 1.8); }
   .seat.off { opacity: .45; }
-  .go { margin-top: auto; background: rgba(255,255,255,.06); border-radius: 1.6vh; padding: 2.4vh; text-align: center; font-size: 2.8vh; }
-  .go small { display: block; color: #a9a3bd; font-size: 2vh; margin-top: .8vh; }
-  #rows { display: flex; flex-direction: column; gap: 1.2vh; }
-  .row { display: flex; align-items: center; gap: 1.2vw; font-size: 3.2vh; background: rgba(255,255,255,.05); border-radius: 1.4vh; padding: 1.2vh 1.4vw; }
-  .row .pos { width: 4vh; color: #8b85a0; }
-  .row i { width: 2.6vh; height: 2.6vh; border-radius: 50%; }
+  .go { margin-top: auto; background: rgba(255,255,255,.06); border-radius: calc(var(--vh) * 1.6); padding: calc(var(--vh) * 2.4); text-align: center; font-size: calc(var(--vh) * 2.8); }
+  .go small { display: block; color: #a9a3bd; font-size: calc(var(--vh) * 2); margin-top: calc(var(--vh) * .8); }
+  #rows { display: flex; flex-direction: column; gap: calc(var(--vh) * 1.2); }
+  .row { display: flex; align-items: center; gap: calc(var(--vw) * 1.2); font-size: calc(var(--vh) * 3.2); background: rgba(255,255,255,.05); border-radius: calc(var(--vh) * 1.4); padding: calc(var(--vh) * 1.2) calc(var(--vw) * 1.4); }
+  .row .pos { width: calc(var(--vh) * 4); color: #8b85a0; }
+  .row i { width: calc(var(--vh) * 2.6); height: calc(var(--vh) * 2.6); border-radius: 50%; }
   .row .nm { flex: 1; }
-  .row .gain { color: #4ade80; font-size: 2.4vh; width: 10vh; text-align: right; }
-  .row .pts { font-weight: 700; width: 12vh; text-align: right; }
+  .row .gain { color: #4ade80; font-size: calc(var(--vh) * 2.4); width: calc(var(--vh) * 10); text-align: right; }
+  .row .pts { font-weight: 700; width: calc(var(--vh) * 12); text-align: right; }
 </style>
 </head>
 <body>
@@ -70,7 +73,7 @@
   <div class="go">Spazio · A del controller · «Via!» sul telefono di un amico<small>Tu rispondi con 1 2 3 4 (o con il controller: B rosso, X blu, Y giallo, A verde)</small></div>
 </div>
 
-<div id="game" class="hidden" style="flex:1;display:flex;flex-direction:column;gap:2.4vh;min-height:0">
+<div id="game" class="hidden" style="flex:1;display:flex;flex-direction:column;gap:calc(var(--vh) * 2.4);min-height:0">
   <div id="bar"><b id="qn"></b><span class="sp"></span><span id="answered"></span></div>
   <div id="timer"><div id="bar-fill"></div></div>
   <div id="question"></div>
