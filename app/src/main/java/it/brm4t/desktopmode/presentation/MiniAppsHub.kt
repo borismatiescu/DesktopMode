@@ -68,6 +68,7 @@ private class AiGuide(val title: String, val text: String, val parts: List<Strin
 private val GUIDES = listOf(
     AiGuide("Mini-app", "Una pagina HTML da installare sul desktop: strumenti, giochi, quaderni…", listOf("miniapp")),
     AiGuide("Mini-app party", "Un gioco sul monitor con gli amici che giocano dal browser del telefono", listOf("miniapp", "party")),
+    AiGuide("Gioco per la Festa sul telefono", "Un gioco senza monitor: tutti sul proprio telefono, stessa pagina, il tuo fa da arbitro", listOf("festa")),
     AiGuide("Pista per Curva", "Un file .pista con una pista nuova per il gioco di kart", listOf("pista")),
 )
 

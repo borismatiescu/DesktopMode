@@ -23,6 +23,9 @@ Le APK pronte sono nelle [Release](../../releases) (una per ogni versione su `ma
 - **Tastiera**: quella di Android scrive direttamente nei campi del monitor, oppure la **tastiera PC** integrata
   (tasti funzione, Ctrl/Alt, suggerimenti di parole).
 - **Plancia sul telefono**: lo stesso desktop anche senza monitor. Touchpad sopra le altre app.
+- **Festa sul telefono** (icona 🎉, senza monitor): giochi con gli amici solo sui telefoni. Il tuo telefono fa da
+  server, gli amici entrano col QR dal browser e tutti vedono la stessa pagina; tu hai in più il menu ☰
+  (Invita, Giocatori, Ricomincia, Cambia gioco). Esempi: Bugiardo, Quiz da telefono (anche con l'AI), Disegna e indovina.
 - **Orologio Wear OS** (modulo `:wear`): touchpad col giroscopio, clic ruotando il polso, corona per scorrere.
 - **Controller** (⚙ del telefono → Controller): per ogni controller collegato si sceglie **interno** (muove il
   desktop, è il tuo controller nei giochi) o **esterno** (un giocatore in più nelle pagine e nelle mini-app,
@@ -42,7 +45,7 @@ Le APK pronte sono nelle [Release](../../releases) (una per ogni versione su `ma
 | **Tondino** | Gioco col controller o col telefono come pad. |
 | **Curva** | Gioco di kart: fino a 4 giocatori, schermo diviso, robot, oggetti, derapata con turbo, suoni, piste da file. Grafica regolabile (stili Notte, Giorno, Tramonto, Neve, Deserto, kart visti da ogni lato, bordo pista, effetti, qualità automatica). Gli amici giocano dal **browser del loro telefono** (QR sul monitor, nessuna app da installare). |
 | **Assistente** | AI che gira **sul telefono**, senza internet: chat con Gemma 4 E2B (Google, ~2,5 GB da scaricare una volta, GPU o CPU). Risposte a pezzi, Ferma, Rigenera, Copia, «In Note», chat salvate da riaprire, stile delle risposte e istruzioni personali. Le mini-app possono usarlo con `fdc.ai`. |
-| **Mini-app** | Pagine HTML installate come app (vedi sotto), anche **giochi party** con gli amici dal browser. L'app «Mini-app» del menu Start ha gli **esempi** da installare (Scia, Quiz lampo, Disegna e indovina) e copia le **istruzioni per un'AI**. |
+| **Mini-app** | Pagine HTML installate come app (vedi sotto), anche **giochi party** con gli amici dal browser. L'app «Mini-app» del menu Start ha gli **esempi** da installare (Scia, Quiz lampo, Disegna e indovina, e quelli della Festa sul telefono) e copia le **istruzioni per un'AI**. |
 
 ### Collegamenti
 - **Trasmetti → Browser web**: il desktop si vede in un browser di un altro dispositivo della stessa rete
@@ -341,6 +344,175 @@ pagina della mini-app con uno stream SSE (`/__fdc/party`) dove gli `input` non a
 si fondono: una pagina lenta non accumula ritardo. Codice: `presentation/MiniAppParty.kt`, `MiniAppPartyCore.kt`,
 `assets/party/pad.html`, `fdc-pad.js`.
 <!-- /ai:party -->
+
+---
+
+## Istruzioni per un'AI: creare un gioco per la Festa sul telefono
+
+> Copia questa sezione nella chat della tua AI e descrivi il gioco.
+> Nell'app: menu Start → **Mini-app** → «Copia» su «Gioco per la Festa sul telefono».
+
+<!-- ai:festa -->
+
+La **Festa sul telefono** di DesktopMode è per giocare **senza monitor**, solo coi telefoni: chi ospita tocca
+l'icona 🎉 nella pagina iniziale dell'app, gli amici inquadrano il QR (o aprono il link copiato) dal browser del
+loro telefono, stessa rete Wi‑Fi o hotspot di chi ospita, niente da installare. Quando parte un gioco **tutti
+vedono la stessa pagina**: chi ospita in un WebView a schermo intero (Chrome di Android), gli amici nel loro
+browser (Chrome, Safari…). Il telefono di chi ospita fa da **arbitro**: tiene la verità, decide le fasi e
+manda a tutti lo stato. Da 1 a 8 giocatori (chi ospita + 7 amici).
+
+Un gioco è **un solo file `.html`**: l'utente lo apre dal gestore File (o con «Condividi / Apri con») e lo
+installa come mini-app; da quel momento compare nell'elenco dei giochi della Festa.
+
+**Regole per l'AI:**
+1. **Tutto in un file**: HTML, CSS e JavaScript dentro la pagina; immagini come SVG o `data:` URL. Niente
+   risorse da Internet (CDN, font, immagini, `fetch` verso altri siti): agli amici la pagina arriva con una
+   regola di sicurezza che le blocca. Niente `<script type="module">` con `import` di file esterni.
+2. Nel `<head>`: `<meta charset="utf-8">`, `<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">`,
+   **`<meta name="fdc-party" content="telefono">`** (il segno che la fa comparire nella Festa), `<title>` (il nome
+   del gioco), `<meta name="description">` (una riga) e un'icona: `<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎲</text></svg>">`
+   (un'emoji) con `<meta name="theme-color" content="#rrggbb">` per il colore. Se servono domande inventate
+   dall'AI del telefono aggiungi `<meta name="fdc-permissions" content="ai">` (vedi `fdc.ai` sotto).
+3. **La stessa pagina per tutti**: guarda `fdc.table.isHost`. Solo chi ospita fa i conti (punti, turni, tempo,
+   risposte giuste); gli altri mandano le loro mosse con `action` e disegnano lo stato che arriva.
+4. **Mai segreti nello stato**: lo stato lo vedono tutti. Le cose di uno solo (carte, parola da disegnare, la sua
+   risposta) vanno con `private(posto, dati)`; quello che sa solo l'arbitro (la risposta giusta, chi ha scritto
+   cosa) con `save(dati)`.
+5. Registra gli eventi (`on('state')`, `on('private')`, `on('action')`…) **subito**, poi metti il resto in
+   `fdc.table.ready(cb)`. In `ready` chi ospita legge `saved()` e, se `state()` è `null`, crea lo stato iniziale
+   (sala d'attesa del gioco con «Inizia» solo per lui). Disegna **sempre dallo stato**: chi entra, rientra o
+   ricarica la pagina riceve subito l'ultimo stato e i suoi dati privati e riparte da lì senza altro codice
+   (anche la pagina di chi ospita: con `saved()` riprende la sua memoria).
+6. Se `window.fdc` o `fdc.table` non ci sono (pagina aperta fuori dalla Festa) mostra una riga che spiega come
+   si gioca (icona 🎉 di DesktopMode sul telefono) invece di un errore.
+7. **Pensata per i telefoni in verticale**: colonna unica, larghezza fluida (`max-width` ~560 px al centro),
+   pulsanti grandi (almeno 44 px), testo e campi da 16 px in su (sotto i 16 px Safari ingrandisce la pagina).
+   Niente `vh`/`vw` (la barra del browser cambia l'altezza): usa flex, `%` e `min-height: 100%`.
+   **Lascia libero l'angolo in alto a destra (52×52 px)**: sul telefono di chi ospita lì c'è il pulsante ☰
+   della festa. Se usi l'attributo `hidden` su elementi con `display: flex/grid`, aggiungi
+   `[hidden] { display: none !important; }`.
+8. **Non rifare i campi di testo mentre si scrive**: lo stato arriva spesso (anche ogni secondo col timer) e un
+   `innerHTML` che ricrea l'`<input>` chiude la tastiera e perde il testo. Tieni i campi in un elemento fisso
+   (mostralo e nascondilo) e ridisegna solo il resto.
+9. **Il tempo lo conta solo chi ospita**: i telefoni hanno orologi diversi. Metti nello stato i secondi che
+   restano (es. `left`) e aggiornali una volta al secondo; gli altri li mostrano e basta.
+10. Gli amici **cadono e rientrano** (schermo spento, rete): il posto resta loro per 15 minuti. Non aspettare chi
+    ha `connected: false` per chiudere una fase; chi entra a partita iniziata gioca dal turno dopo.
+11. Messaggi piccoli: un'`action` al massimo **3 KB** (un disegno va a pezzetti, ogni 50–100 ms); lo stato al
+    massimo 256 KB, mandato solo quando cambia (e una volta al secondo col timer). Per le cose dal vivo che non
+    devono restare (il tratto appena disegnato, un suono) c'è `event`: va subito a tutti; poi rimetti nello stato
+    il risultato intero ogni secondo o due, così chi rientra lo rivede.
+12. Nomi e colori dei giocatori da `fdc.table.players` (il posto 0 è chi ospita, col nome che ha scelto nel ⚙
+    del telefono): non scrivere «Tu» o «Giocatore 1» fissi.
+13. QR, inviti, lista dei giocatori, «manda via», Ricomincia, Cambia gioco e Chiudi li fa il **sistema** (menu ☰ di
+    chi ospita): la pagina non li deve disegnare. Le voci del tuo gioco (salta, finisci, livello…) vanno nel
+    menu con `fdc.table.menu([...])`.
+14. Testi in italiano, semplici; spiega le regole in due righe nella sala d'attesa del gioco.
+
+### `fdc.table` (uguale per chi ospita e per gli amici)
+
+| | |
+|---|---|
+| `fdc.table.isHost` | `true` sul telefono di chi ospita (l'arbitro) |
+| `fdc.table.me` | io: `{ seat, name, color, connected, host }` (pronto dopo `ready`) |
+| `fdc.table.players` | tutti, posto 0 compreso: `[{ seat, name, color, connected, host }]` |
+| `fdc.table.player(posto)` | uno solo, o `null` |
+| `fdc.table.ready(f)` | `f(table)` appena si sa chi sei e qual è l'ultimo stato (subito se è già pronto) |
+| `fdc.table.on(tipo, f)` / `off(tipo, f)` | eventi (sotto) |
+| `fdc.table.state()` | ultimo stato (copia), o `null` |
+| `fdc.table.state(dati)` | **solo chi ospita**: nuovo stato (qualsiasi valore JSON) a tutti, compreso sé (evento `state`); il telefono lo tiene per chi entra dopo |
+| `fdc.table.private(posto, dati)` | **solo chi ospita**: dati segreti per quel posto (evento `private` solo lì; il posto 0 è chi ospita); restano per quando rientra |
+| `fdc.table.private()` | i miei ultimi dati segreti, o `null` |
+| `fdc.table.action(dati)` | la mia mossa all'arbitro (evento `action` sul telefono di chi ospita; anche chi ospita la può usare per le sue mosse, così il codice è lo stesso per tutti) |
+| `fdc.table.event(dati)` | **solo chi ospita**: messaggio a tutti che non resta (evento `event`) |
+| `fdc.table.save(dati)` / `saved()` | **solo chi ospita**: la sua memoria (risposte giuste, mazzo…), ritrovata se la pagina si ricarica |
+| `fdc.table.menu([{ id, label }])` | **solo chi ospita**: fino a 8 voci del gioco nel menu ☰ (evento `menu`) |
+| `fdc.table.setName(nome)` | cambia il mio nome (amici) |
+
+| Evento | Chi lo riceve | Contenuto |
+|---|---|---|
+| `state` | tutti | `f(stato)` a ogni stato nuovo, e subito dopo `ready` se c'è già |
+| `private` | il posto interessato | `f(dati)` |
+| `action` | chi ospita | `f(posto, dati)` |
+| `event` | tutti | `f(dati)` |
+| `players` | tutti | `f(players)` chi c'è è cambiato (entrato, uscito, scollegato, nome) |
+| `join` / `leave` | tutti | `f(player)` / `f(posto)` |
+| `menu` | chi ospita | `f(id)` voce del gioco scelta nel menu ☰ |
+
+**`fdc.ai`** (solo sul telefono di chi ospita, col permesso `ai` e il modello dell'Assistente scaricato):
+`fdc.ai.status()` → `{ ready, state }`; `fdc.ai.ask(domanda, { system, temperature, maxTokens })` → testo;
+`fdc.ai.json(domanda, opzioni)` → oggetto o lista già letti dal JSON della risposta. Lento (secondi): mostra a
+tutti l'avanzamento nello stato e tieni pronto un elenco di riserva se `ready` è `false` o se la risposta è
+venuta male (controlla ogni campo).
+
+### Esempio minimo
+
+```html
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="fdc-party" content="telefono">
+  <meta name="description" content="Chi tocca per primo quando diventa verde.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚡</text></svg>">
+  <title>Riflessi</title>
+  <style>
+    body { margin: 0; min-height: 100%; font: 20px system-ui; color: #fff; background: #222; }
+    #b { position: fixed; inset: 0; border: 0; font: inherit; color: #fff; background: #444; padding-right: 52px; }
+  </style>
+</head>
+<body>
+  <button id="b">…</button>
+  <script>
+    const T = window.fdc && fdc.table, b = document.getElementById('b');
+    if (!T) b.textContent = 'Si gioca dalla Festa sul telefono (icona 🎉 di DesktopMode)';
+    else {
+      // Stato: { fase: 'pronti' | 'attesa' | 'verde' | 'fine', vince, punti: { posto: n } }
+      T.on('state', s => {
+        b.style.background = s.fase === 'verde' ? '#16a34a' : s.fase === 'attesa' ? '#b91c1c' : '#444';
+        const nome = p => (T.player(p) || { name: '?' }).name;
+        b.textContent = s.fase === 'verde' ? 'ORA!' : s.fase === 'attesa' ? 'Aspetta il verde…'
+          : s.fase === 'fine' ? 'Vince ' + nome(s.vince) + (T.isHost ? ' — tocca per rifare' : '')
+          : T.isHost ? 'Tocca per partire' : 'Aspettiamo chi ospita…';
+      });
+      b.onclick = () => T.action({ tocco: true });   // stessa mossa per tutti, anche per chi ospita
+      T.ready(() => {
+        if (!T.isHost) return;
+        let s = T.state() || { fase: 'pronti', punti: {} };
+        const metti = n => { s = n; T.state(s); };
+        if (!T.state()) metti(s);
+        T.on('action', posto => {
+          if (s.fase === 'verde') metti({ ...s, fase: 'fine', vince: posto, punti: { ...s.punti, [posto]: (s.punti[posto] || 0) + 1 } });
+          else if ((s.fase === 'pronti' || s.fase === 'fine') && posto === 0) {
+            metti({ ...s, fase: 'attesa' });
+            setTimeout(() => metti({ ...s, fase: 'verde' }), 1500 + Math.random() * 3000);
+          }
+        });
+      });
+    }
+  </script>
+</body>
+</html>
+```
+
+Esempi completi nella cartella [`miniapp-esempi/`](miniapp-esempi/):
+- [`bugiardo.html`](miniapp-esempi/bugiardo.html): ognuno scrive una risposta falsa, poi si vota la vera
+  (risposte vere nella memoria dell'arbitro, la propria risposta in privato);
+- [`quiz-telefono.html`](miniapp-esempi/quiz-telefono.html): quiz a tempo con domande dell'AI (`fdc.ai`);
+- [`disegna-telefono.html`](miniapp-esempi/disegna-telefono.html): disegna e indovina, il disegno dal vivo con
+  `action` a pezzetti, `event` a tutti e lo stato intero ogni secondo e mezzo.
+
+Si giocano subito dalla Festa (sono già nell'app) e si installano anche dall'app Mini-app.
+
+**Come funziona (per chi tocca il codice):** stesso server degli amici di Curva e delle mini-app party
+(`web/Party.kt`, porte 8000–8003, cookie, posti); senza gioco gli amici vedono `assets/party/festa.html`, con un
+gioco la sua pagina con in testa `assets/party/fdc-table.js` (WebSocket: `{t:"act", d}` verso il telefono,
+`state`/`private`/`event`/`sync`/`reload` verso gli amici). Sul telefono di chi ospita la pagina è servita su
+`127.0.0.1:47799` col ponte delle mini-app: `fdc.table` manda le operazioni a lotti (`table.batch`) e riceve gli
+eventi con uno stream SSE (`/__fdc/table`). L'ultimo stato, i privati e la memoria sono in
+`festa/PhoneTable.kt` (parte pura, con i test); schermata e menu in `festa/PhonePartyUi.kt`.
+<!-- /ai:festa -->
 
 ---
 
