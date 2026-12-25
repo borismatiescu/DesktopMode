@@ -11,7 +11,9 @@ object MiniAppMeta {
     const val PERM_APPS = "apps"
     /** Gioco "party": collegamento per gli amici (QR) e comandi dai loro browser. */
     const val PERM_PARTY = "party"
-    val PERMS = listOf(PERM_FILES, PERM_NOTIFICATIONS, PERM_APPS, PERM_PARTY)
+    /** Domande al modello dell'Assistente sul telefono (`fdc.ai`). */
+    const val PERM_AI = "ai"
+    val PERMS = listOf(PERM_FILES, PERM_NOTIFICATIONS, PERM_APPS, PERM_PARTY, PERM_AI)
 
     private val PERMS_RE = Regex(
         """<meta[^>]+name\s*=\s*["']fdc-permissions["'][^>]*>""",

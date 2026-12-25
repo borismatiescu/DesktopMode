@@ -159,6 +159,23 @@ fun AiSettingsPanel(controller: PresentationController, modifier: Modifier = Mod
             }
         }
 
+        // Mini-app col permesso «ai» (concesso all'installazione): da qui si può togliere.
+        val aiApps = WebApps.list.filter { it.local && MiniAppMeta.PERM_AI in it.permissions }
+        Group("Mini-app che possono usare l'AI", "Si concede all'installazione (permesso «AI»); per ridarlo dopo averlo tolto, reinstalla la mini-app.") {
+            if (aiApps.isEmpty()) {
+                Text("Nessuna.", color = Fdc.Text3, fontSize = 12.sp)
+            } else {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    aiApps.forEach { app ->
+                        AppChip("${app.name}  ✕", selected = true) {
+                            MiniAppAi.revoke(app.id)
+                            WebApps.put(app.copy(permissions = app.permissions - MiniAppMeta.PERM_AI))
+                        }
+                    }
+                }
+            }
+        }
+
         // Le ultime misure: utili per capire se GPU/CPU e scarico della memoria vanno bene.
         val stats = buildList {
             if (AiEngine.lastLoadMs > 0) add(String.format(Locale.ITALY, "Caricamento %.1f s", AiEngine.lastLoadMs / 1000.0))

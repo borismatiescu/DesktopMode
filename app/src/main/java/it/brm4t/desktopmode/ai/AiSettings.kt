@@ -72,12 +72,22 @@ object AiSettings {
         AiEngine.configChanged()
     }
 
-    // --- L'ultima chat ---
+    // --- La chat aperta (le chat stanno in AiChats) ---
 
-    fun loadChat(): List<ChatTurn> = ChatTurns.decode(prefs?.getString(KEY_CHAT, null))
+    /** Id della chat aperta nell'Assistente (0 = nessuna, se ne comincia una nuova). */
+    var currentChat: Long
+        get() = prefs?.getLong(KEY_CURRENT, 0L) ?: 0L
+        set(value) { prefs?.edit()?.putLong(KEY_CURRENT, value)?.apply() }
 
-    fun saveChat(turns: List<ChatTurn>) {
-        prefs?.edit()?.putString(KEY_CHAT, ChatTurns.encode(turns))?.apply()
+    /**
+     * La chat unica della build 271 (salvata nelle preferenze), da spostare fra le chat: la
+     * restituisce una volta sola e la toglie dalle preferenze.
+     */
+    fun takeLegacyChat(): List<ChatTurn> {
+        val p = prefs ?: return emptyList()
+        val json = p.getString(KEY_CHAT, null) ?: return emptyList()
+        p.edit().remove(KEY_CHAT).apply()
+        return ChatTurns.decode(json)
     }
 
     private const val KEY_GPU = "ai_gpu"
@@ -85,6 +95,7 @@ object AiSettings {
     private const val KEY_STYLE = "ai_style"
     private const val KEY_INSTRUCTIONS = "ai_instructions"
     private const val KEY_CHAT = "ai_chat"
+    private const val KEY_CURRENT = "ai_chat_current"
     const val MAX_INSTRUCTIONS = 600
 }
 

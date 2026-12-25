@@ -33,6 +33,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,6 +48,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import it.brm4t.desktopmode.ai.AiChats
+import it.brm4t.desktopmode.ai.ChatFiles
 import it.brm4t.desktopmode.ai.AiDownloader
 import it.brm4t.desktopmode.ai.AiEngine
 import it.brm4t.desktopmode.ai.AiModel
@@ -97,9 +100,19 @@ class AssistantState {
         var info by mutableStateOf("")
     }
 
+    /** Id della chat aperta (= momento in cui è cominciata). */
+    var chatId: Long = AiSettings.currentChat.takeIf { it != 0L } ?: newId()
+        private set
+
     val messages = mutableStateListOf<Msg>().apply {
-        AiSettings.loadChat().forEach { add(Msg(it.user, it.text)) }
+        // La chat unica della build 271 diventa la prima chat dell'elenco.
+        val legacy = AiSettings.takeLegacyChat()
+        if (legacy.isNotEmpty()) AiChats.save(chatId, legacy)
+        AiChats.load(chatId).forEach { add(Msg(it.user, it.text)) }
+        AiSettings.currentChat = chatId
     }
+    /** Elenco delle chat aperto al posto della chat. */
+    var showChats by mutableStateOf(false)
     var input by mutableStateOf("")
     var selection by mutableStateOf<Pair<Int, Int>?>(null)
     var busy by mutableStateOf(false)
@@ -136,6 +149,7 @@ class AssistantState {
         messages.add(reply)
         busy = true
         showSettings = false
+        val id = chatId
         val t0 = System.currentTimeMillis()
         var first = 0L
         job = scope.launch {
@@ -160,26 +174,60 @@ class AssistantState {
                     }
                 }
                 reply.done = true
-                busy = false
-                AiSettings.saveChat(turns())
+                // Cambiando chat a metà risposta questo finally arriva dopo: non va salvato
+                // nella chat nuova (né deve sbloccarla).
+                if (chatId == id) {
+                    busy = false
+                    AiChats.save(id, turns())
+                }
             }
         }
     }
 
     fun stop() {
         if (!busy) return
-        messages.lastOrNull()?.takeIf { !it.user }?.stopped = true
-        AiEngine.stop()
+        val reply = messages.lastOrNull()?.takeIf { !it.user }
+        reply?.stopped = true
+        // Ancora senza testo: forse aspetta in coda dietro a una mini-app, che non va fermata.
+        // Si annulla solo questa domanda (se era già partita, l'annullamento ferma anche il modello).
+        if (reply?.text.isNullOrEmpty()) job?.cancel() else AiEngine.stop()
     }
 
-    fun newChat() {
+    /** Chat nuova: quella di prima resta nell'elenco «Chat» (è già salvata a ogni risposta). */
+    fun newChat() = openChat(newId(), emptyList())
+
+    /** Riapre una chat dell'elenco: il modello rilegge la sua cronologia alla prossima domanda. */
+    fun openChat(id: Long) = openChat(id, AiChats.load(id))
+
+    private fun openChat(id: Long, turns: List<ChatTurn>) {
         stop()
         job?.cancel()
+        busy = false
+        chatId = id
+        AiSettings.currentChat = id
         messages.clear()
+        turns.forEach { messages.add(Msg(it.user, it.text)) }
         showSettings = false
-        AiSettings.saveChat(emptyList())
+        showChats = false
+        // Conversazione nel modello vuota: la prossima domanda la ricrea con questi messaggi.
         AiEngine.newChat()
     }
+
+    /** Elimina una chat dell'elenco; se è quella aperta se ne comincia una nuova. */
+    fun deleteChat(id: Long) {
+        AiChats.delete(id)
+        if (id == chatId) {
+            openChat(newId(), emptyList())
+            showChats = true
+        }
+    }
+
+    fun deleteAllChats() {
+        AiChats.deleteAll()
+        openChat(newId(), emptyList())
+    }
+
+    private fun newId(): Long = System.currentTimeMillis()
 
     /** Apre la risposta nel Blocco note, come nota nuova da salvare. */
     fun toNotes(controller: PresentationController, m: Msg) {
@@ -227,14 +275,24 @@ fun AssistantApp(window: InternalWindow, controller: PresentationController) {
         AppToolbar {
             StatusPill()
             Spacer(Modifier.weight(1f))
-            if (modelReady) ToolButton(FdcIcons.Plus, "Nuova chat") { state.newChat() }
-            ToolButton(FdcIcons.Settings, "Impostazioni", active = state.showSettings) { state.showSettings = !state.showSettings }
+            if (modelReady) {
+                ToolButton(FdcIcons.Plus, "Nuova chat") { state.newChat() }
+                ToolButton(FdcIcons.Note, "Chat" + if (AiChats.list.isNotEmpty()) " (${AiChats.list.size})" else "", active = state.showChats) {
+                    state.showChats = !state.showChats
+                    state.showSettings = false
+                }
+            }
+            ToolButton(FdcIcons.Settings, "Impostazioni", active = state.showSettings) {
+                state.showSettings = !state.showSettings
+                state.showChats = false
+            }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
                 state.showSettings -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                     AiSettingsPanel(controller, Modifier.widthIn(max = 760.dp))
                 }
+                state.showChats -> ChatList(state)
                 !modelReady -> DownloadPanel(context)
                 state.messages.isEmpty() -> Hero(
                     title = "Cosa ti serve?",
@@ -246,7 +304,60 @@ fun AssistantApp(window: InternalWindow, controller: PresentationController) {
                 else -> Messages(state, controller, context)
             }
         }
-        if (modelReady && !state.showSettings) Composer(state, onClick = ::keyboard)
+        if (modelReady && !state.showSettings && !state.showChats) Composer(state, onClick = ::keyboard)
+    }
+}
+
+/** Elenco delle chat salvate: clic = riapri, cestino = elimina; in fondo «Elimina tutte» con conferma. */
+@Composable
+private fun ChatList(state: AssistantState) {
+    var confirmAll by remember { mutableStateOf(false) }
+    val format = remember { java.text.SimpleDateFormat("d MMM, HH:mm", java.util.Locale.ITALY) }
+    LazyColumn(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+        item { Spacer(Modifier.height(14.dp)) }
+        if (AiChats.list.isEmpty()) {
+            item { Text("Nessuna chat salvata: si salvano da sole a ogni risposta.", color = Fdc.Text3, fontSize = 13.sp) }
+        }
+        itemsIndexed(AiChats.list, key = { _, c -> c.id }) { _, c ->
+            val current = c.id == state.chatId
+            Row(
+                Modifier.widthIn(max = 760.dp).fillMaxWidth().padding(horizontal = 22.dp, vertical = 2.dp)
+                    .hoverClickable(shape = Fdc.R10, rest = if (current) Fdc.accentSoft else Color.Transparent) { state.openChat(c.id) }
+                    .padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(c.title, color = Fdc.Text, fontSize = 14.sp, maxLines = 1)
+                    Text(
+                        format.format(java.util.Date(c.updated)) + " · ${c.count} messaggi" + if (current) " · aperta" else "",
+                        color = Fdc.Text3, fontSize = 12.sp,
+                    )
+                }
+                ToolButton(FdcIcons.Trash, description = "Elimina") { state.deleteChat(c.id) }
+            }
+        }
+        if (AiChats.list.isNotEmpty()) {
+            item {
+                Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (confirmAll) {
+                        Text("Eliminare tutte le ${AiChats.list.size} chat?", color = Fdc.Warning, fontSize = 12.sp)
+                        ToolButton(null, "Annulla") { confirmAll = false }
+                        ToolButton(FdcIcons.Trash, "Elimina tutte", primary = true) {
+                            confirmAll = false
+                            state.deleteAllChats()
+                        }
+                    } else {
+                        ToolButton(FdcIcons.Trash, "Elimina tutte") { confirmAll = true }
+                    }
+                }
+            }
+        }
+        item {
+            Text(
+                "Si tengono le ultime ${ChatFiles.MAX_CHATS} chat, solo sul telefono.",
+                color = Fdc.Text3, fontSize = 11.sp, modifier = Modifier.padding(bottom = 16.dp),
+            )
+        }
     }
 }
 

@@ -47,6 +47,7 @@ object MiniApps {
     fun start(context: Context) {
         val ctx = context.applicationContext
         MiniAppBridge.init(ctx)
+        MiniAppAi.init(ctx)
         MiniAppParty.init(ctx)
         val apps = WebApps.list.filter { it.local }
         Thread {

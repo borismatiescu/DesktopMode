@@ -25,6 +25,7 @@ import java.util.concurrent.ConcurrentHashMap
  * - `notifications`: notifiche sul monitor e sul telefono (`fdc.notify`)
  * - `apps`: aprire siti in FireBrowser, i suoi file con le app interne, le app interne
  * - `party`: gioco con gli amici dal browser del loro telefono (`fdc.party`, vedi [MiniAppParty])
+ * - `ai`: domande al modello dell'Assistente, sul telefono (`fdc.ai`, vedi [MiniAppAi])
  *
  * Le chiamate arrivano a [MiniAppServer] come POST su `/__fdc/api` della porta della mini-app,
  * con un codice segreto ([tokenFor]) scritto solo nella pagina servita: altri siti non possono
@@ -35,6 +36,7 @@ object MiniAppBridge {
     const val PERM_NOTIFICATIONS = MiniAppMeta.PERM_NOTIFICATIONS
     const val PERM_APPS = MiniAppMeta.PERM_APPS
     const val PERM_PARTY = MiniAppMeta.PERM_PARTY
+    const val PERM_AI = MiniAppMeta.PERM_AI
     val PERMS = MiniAppMeta.PERMS
 
     const val API_PATH = "__fdc/api"
@@ -59,6 +61,7 @@ object MiniAppBridge {
         PERM_NOTIFICATIONS -> "Notifiche: avvisi sul monitor e sul telefono"
         PERM_APPS -> "App: apre siti, i suoi file e le app interne"
         PERM_PARTY -> "Festa: gli amici giocano dal browser del loro telefono (QR sul monitor, rete locale)"
+        PERM_AI -> "AI: fa domande all'Assistente sul telefono (niente esce dal telefono; mentre risponde il telefono lavora di più)"
         else -> perm
     }
 
@@ -102,6 +105,12 @@ info:function(){return call("party.info")},
 panel:function(m){return call("party.panel",{mode:String(m)})},
 input:function(s){return inp[s]||none(s)}};
 return P}
+function ai(){
+function run(p,cb,o){o=o||{};return call("ai.start",{prompt:String(p),system:o.system==null?null:String(o.system),temperature:o.temperature==null?null:+o.temperature,maxTokens:o.maxTokens==null?null:+o.maxTokens}).then(function(r){var id=r.id,txt="";
+function step(){return call("ai.poll",{id:id,from:txt.length}).then(function(s){if(s.text){txt+=s.text;if(cb){try{cb(s.text,txt)}catch(x){console.error(x)}}}if(s.error)throw new Error(s.error);return s.done?txt:step()})}
+return step()})}
+function json(p,o){return run(String(p)+"\n\nRispondi solo con JSON valido, senza testo prima o dopo.",null,o).then(function(t){var m=t.replace(/```(?:json)?/g,""),a=m.indexOf("{"),b=m.indexOf("["),s=(b>=0&&(a<0||b<a))?b:a,e=Math.max(m.lastIndexOf("}"),m.lastIndexOf("]"));if(s<0||e<s)throw new Error("La risposta non contiene JSON");return JSON.parse(m.slice(s,e+1))})}
+return{status:function(){return call("ai.status")},ask:function(p,o){return run(p,null,o)},stream:function(p,cb,o){return run(p,cb,o)},json:json,stop:function(){return call("ai.stop")}}}
 function notify(t,b){if(!("Notification" in window))return Promise.reject(new Error("Notifiche non disponibili"));return Notification.requestPermission().then(function(p){if(p!=="granted")throw new Error("Notifiche non consentite");new Notification(String(t),{body:b==null?"":String(b)});return true})}
 window.fdc={version:1,
 info:function(){return call("info")},
@@ -116,7 +125,8 @@ notify:notify,
 openUrl:function(u){return call("open",{url:String(u)})},
 openFile:function(n){return call("open",{file:String(n)})},
 openApp:function(id){return call("open",{app:String(id)})},
-party:party()};
+party:party(),
+ai:ai()};
 try{document.dispatchEvent(new Event("fdcready"))}catch(e){}})();</script>"""
     }
 
@@ -149,10 +159,10 @@ try{document.dispatchEvent(new Event("fdcready"))}catch(e){}})();</script>"""
                 f.isFile && f.delete()
             }
             "open" -> open(require(app, PERM_APPS), args)
-            else -> if (action.startsWith("party.")) {
-                MiniAppParty.handle(require(app, PERM_PARTY), action, args)
-            } else {
-                throw BridgeError("Funzione sconosciuta: $action")
+            else -> when {
+                action.startsWith("party.") -> MiniAppParty.handle(require(app, PERM_PARTY), action, args)
+                action.startsWith("ai.") -> MiniAppAi.handle(require(app, PERM_AI), action, args)
+                else -> throw BridgeError("Funzione sconosciuta: $action")
             }
         }
         JSONObject().put("ok", true).put("result", result)

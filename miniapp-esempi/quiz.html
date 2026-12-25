@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="fdc-permissions" content="party">
-<meta name="description" content="Quiz da 1 a 8 giocatori: domande sul monitor, ognuno risponde in segreto dal suo telefono. Più sei veloce, più punti.">
+<meta name="fdc-permissions" content="party, ai">
+<meta name="description" content="Quiz da 1 a 8 giocatori: domande sul monitor, ognuno risponde in segreto dal suo telefono. Più sei veloce, più punti. Domande dall'elenco o inventate dall'AI del telefono sul tema che scegli.">
 <meta name="theme-color" content="#7c3aed">
 <!-- Icona: un'emoji dentro un SVG, disegnata sul colore di theme-color. -->
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>❓</text></svg>">
@@ -19,6 +19,8 @@
   - Fino a 3 controller "esterni" (scelti nel ⚙ del telefono) sono giocatori in più: entrano da soli
     in sala d'attesa e rispondono con B X Y A (id "Controller esterno N" nella Gamepad API).
   - Le domande sono nell'elenco DOMANDE: [domanda, giusta, sbagliata, sbagliata, sbagliata].
+  - Col permesso "ai" le domande le può inventare l'AI del telefono (fdc.ai.json) sul tema scelto in
+    sala d'attesa (clic o tasto T); quelle venute male si scartano e mancano si prendono dall'elenco.
 -->
 <!-- Misure dalla finestra vera: nel browser del desktop (motore per telefoni) vh e vw seguono lo schermo
      del telefono, non la finestra, e il testo veniva enorme o minuscolo. -->
@@ -62,6 +64,13 @@
   .row .nm { flex: 1; }
   .row .gain { color: #4ade80; font-size: calc(var(--vh) * 2.4); width: calc(var(--vh) * 10); text-align: right; }
   .row .pts { font-weight: 700; width: calc(var(--vh) * 12); text-align: right; }
+  /* Da dove vengono le domande: elenco o AI su un tema. */
+  #mode { display: flex; flex-wrap: wrap; align-items: center; gap: calc(var(--vh) * 1); font-size: calc(var(--vh) * 2.2); color: #a9a3bd; }
+  #mode button { font: inherit; color: #ece9f5; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.1); border-radius: 999px;
+    padding: calc(var(--vh) * .7) calc(var(--vh) * 1.8); cursor: pointer; }
+  #mode button:hover { background: rgba(255,255,255,.13); }
+  #mode button.on { background: #7c3aed; border-color: #a78bfa; }
+  #mode .think { color: #c4b5fd; }
 </style>
 </head>
 <body>
@@ -70,6 +79,7 @@
   <p class="lead">10 domande. Ognuno risponde dal suo telefono, senza farsi vedere: giusto e veloce = più punti.</p>
   <div id="seats"></div>
   <p class="lead" id="note"></p>
+  <div id="mode"></div>
   <div class="go">Spazio · A del controller · «Via!» sul telefono di un amico<small>Tu rispondi con 1 2 3 4 (o con il controller: B rosso, X blu, Y giallo, A verde)</small></div>
 </div>
 
@@ -326,15 +336,77 @@ function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.ra
 /** Spazio, A/Start o «Via!»: parte, salta la soluzione, ricomincia. */
 function next() {
   if (phase === 'lobby' || phase === 'end') {
-    players.forEach(p => { p.score = 0; p.late = false; });
-    deck = shuffle(DOMANDE.slice()).slice(0, TOTAL);
-    qi = -1;
-    if (party) party.panel('hidden').catch(() => {});
-    ask();
+    if (generating) return;
+    if (mode >= 0 && aiState && aiState.ready) {
+      generating = true; genCount = 0; genError = ''; phase = 'lobby'; render();
+      makeDeck().then(d => { generating = false; startDeck(d); });
+    } else {
+      startDeck(shuffle(DOMANDE.slice()).slice(0, TOTAL));
+    }
   } else if (phase === 'reveal') {
     ask();
   }
 }
+
+function startDeck(d) {
+  players.forEach(p => { p.score = 0; p.late = false; });
+  deck = d;
+  qi = -1;
+  if (party) party.panel('hidden').catch(() => {});
+  ask();
+}
+
+// ------------------------------------------------------------------ Domande inventate dall'AI (fdc.ai)
+const AI = window.fdc && fdc.ai;
+const TEMI = ['misto', 'storia', 'geografia', 'scienza e natura', 'sport', 'cinema, musica e TV', 'arte e letteratura', 'cucina'];
+let mode = -1;            // -1 = domande dell'elenco, altrimenti indice in TEMI
+let aiState = null;       // fdc.ai.status(); null = AI non disponibile (niente permesso o fuori da DesktopMode)
+let generating = false, genCount = 0, genError = '';
+if (AI) AI.status().then(s => { aiState = s; if (s.ready) mode = 0; render(); }).catch(() => { aiState = null; render(); });
+
+const AI_SYSTEM = 'Sei l\'autore di un quiz televisivo italiano per famiglie. Scrivi domande corrette, chiare e ' +
+  'verificabili, con risposte brevi. Non inventare fatti: se non sei sicuro di una domanda, scegline un\'altra.';
+
+/** Una domanda dell'AI in forma [testo, giusta, 3 sbagliate], o null se è venuta male. */
+function clean(x) {
+  if (!x || typeof x.domanda !== 'string' || typeof x.giusta !== 'string' || !Array.isArray(x.sbagliate)) return null;
+  const t = s => String(s).trim();
+  const all = [t(x.giusta), ...x.sbagliate.slice(0, 3).map(t)];
+  if (all.length < 4 || all.some(s => !s || s.length > 60) || new Set(all.map(s => s.toLowerCase())).size < 4) return null;
+  const q = t(x.domanda);
+  return q.length >= 8 && q.length <= 180 ? [q, ...all] : null;
+}
+
+/** 10 domande sul tema scelto, 5 alla volta; quelle che mancano arrivano dall'elenco. */
+async function makeDeck() {
+  const theme = TEMI[mode];
+  const out = [];
+  for (let tries = 0; out.length < TOTAL && tries < 4; tries++) {
+    const need = Math.min(5, TOTAL - out.length);
+    const avoid = out.length ? ' Non ripetere queste: ' + out.map(o => o[0]).join(' | ') + '.' : '';
+    try {
+      const list = await AI.json(
+        `Inventa ${need} domande da quiz a scelta multipla, in italiano, sul tema «${theme}», difficoltà media. ` +
+        `Ogni domanda ha una sola risposta giusta e tre sbagliate ma credibili, tutte di massimo 5 parole.${avoid} ` +
+        'Formato: [{"domanda":"...","giusta":"...","sbagliate":["...","...","..."]}]',
+        { system: AI_SYSTEM, temperature: 0.9, maxTokens: 1400 });
+      (Array.isArray(list) ? list : [list]).map(clean).filter(Boolean).forEach(x => {
+        if (out.length < TOTAL && !out.some(o => o[0].toLowerCase() === x[0].toLowerCase())) out.push(x);
+      });
+    } catch (e) {
+      genError = e.message || String(e);
+      if (/permesso|scaricato/i.test(genError)) break;
+    }
+    genCount = out.length; render();
+  }
+  if (out.length < TOTAL) {
+    shuffle(DOMANDE.slice()).filter(d => !out.some(o => o[0] === d[0])).slice(0, TOTAL - out.length).forEach(d => out.push(d));
+  }
+  return out;
+}
+
+function setMode(m) { if (!generating) { mode = m; render(); } }
+document.addEventListener('click', e => { const b = e.target.closest('#mode button'); if (b) setMode(+b.dataset.m); });
 
 function ask() {
   clearTimeout(timer);
@@ -391,6 +463,8 @@ addEventListener('keydown', e => {
   const n = '1234'.indexOf(e.key);
   if (n >= 0) answer(bySeat(0), n);
   else if (e.key === ' ' || e.key === 'Enter') next();
+  // T: tema delle domande (elenco → temi dell'AI → elenco), solo in sala d'attesa.
+  else if ((e.key === 't' || e.key === 'T') && phase === 'lobby' && aiState && aiState.ready) setMode(mode + 1 >= TEMI.length ? -1 : mode + 1);
   else return;
   e.preventDefault();
 });
@@ -445,6 +519,20 @@ requestAnimationFrame(pollPad);
 const $ = id => document.getElementById(id);
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 
+/** Riga «Domande:» in sala d'attesa: elenco o temi dell'AI; mentre l'AI scrive, a che punto è. */
+function modeHtml() {
+  if (generating) {
+    return `<span class="think">🤖 L'AI del telefono sta inventando le domande sul tema «${esc(TEMI[mode])}»… ${genCount} / ${TOTAL}` +
+      (genCount === 0 ? ' (la prima volta carica il modello: qualche secondo)' : '') + '</span>';
+  }
+  const err = genError ? `<span>Ultima volta l'AI ha avuto un problema (${esc(genError)}): usate le domande dell'elenco.</span>` : '';
+  if (!AI) return '';
+  if (!aiState) return '<span>Domande dell\'elenco (per farle inventare all\'AI serve il permesso «AI»).</span>';
+  if (!aiState.ready) return '<span>Domande dell\'elenco · per farle inventare all\'AI: apri «Assistente» e scarica il modello.</span>';
+  return 'Domande (T): <button data-m="-1" class="' + (mode < 0 ? 'on' : '') + '">elenco</button>' +
+    TEMI.map((t, i) => `<button data-m="${i}" class="${mode === i ? 'on' : ''}">🤖 ${esc(t)}</button>`).join('') + err;
+}
+
 function render() {
   $('lobby').classList.toggle('hidden', phase !== 'lobby');
   $('game').classList.toggle('hidden', phase !== 'q' && phase !== 'reveal');
@@ -455,6 +543,7 @@ function render() {
     $('note').textContent = partyError ? 'Amici non disponibili: ' + partyError
       : !party ? 'Per giocare con gli amici installala come mini-app col permesso «Festa».'
       : players.length < 2 ? 'Inquadrate il QR qui a destra: fino a 7 amici.' : '';
+    $('mode').innerHTML = modeHtml();
   } else if (phase === 'q' || phase === 'reveal') {
     $('qn').textContent = 'Domanda ' + (qi + 1) + ' di ' + TOTAL;
     const n = players.filter(p => p.answer != null).length;

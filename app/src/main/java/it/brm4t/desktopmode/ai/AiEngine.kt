@@ -76,6 +76,8 @@ object AiEngine {
     /** La GPU ha già fallito una volta in questa sessione: si va diretti sulla CPU. */
     private var gpuBroken = false
     @Volatile private var generating = false
+    /** Conversazione che sta scrivendo adesso (chat o richiesta di una mini-app), per [stop]. */
+    @Volatile private var active: Conversation? = null
     private var idleJob: Job? = null
 
     /** Da chiamare all'apertura dell'Assistente: aggiorna lo stato (modello presente o no). */
@@ -156,11 +158,56 @@ object AiEngine {
         }
     }.flowOn(dispatcher)
 
+    /**
+     * Richiesta singola (mini-app, `fdc.ai`): una conversazione a parte, senza cronologia, chiusa
+     * alla fine. La libreria ne regge una alla volta: la chat viene chiusa e si ricrea dalla sua
+     * cronologia alla domanda dopo. Le richieste fanno la coda con la chat sul thread del modello.
+     */
+    fun ask(prompt: String, system: String?, temperature: Double?, maxTokens: Int?): Flow<String> = flow {
+        ensureLoaded()
+        idleJob?.cancel()
+        val e = engine ?: error("Modello non pronto")
+        runCatching { conversation?.close() }
+        conversation = null
+        knownTurns = -1
+        val style = AiSettings.style
+        val conv = e.createConversation(
+            ConversationConfig(
+                systemInstruction = Contents.of(system?.takeIf { it.isNotBlank() } ?: DEFAULT_SYSTEM),
+                samplerConfig = SamplerConfig(
+                    topK = style.topK,
+                    topP = 0.95,
+                    temperature = temperature?.coerceIn(0.0, 1.5) ?: style.temperature,
+                ),
+                maxOutputToken = maxTokens?.coerceIn(16, 4096),
+            ),
+        )
+        active = conv
+        generating = true
+        try {
+            conv.sendMessageStream(prompt).collect { msg ->
+                val piece = msg.toString()
+                if (piece.isNotEmpty()) emit(piece)
+            }
+        } catch (c: kotlinx.coroutines.CancellationException) {
+            runCatching { conv.cancelProcess() }
+            throw c
+        } finally {
+            generating = false
+            active = null
+            runCatching { conv.close() }
+            scheduleIdleUnload()
+        }
+    }.flowOn(dispatcher)
+
     /** Interrompe la risposta in corso (si può chiamare da qualunque thread). */
     fun stop() {
         // cancelProcess è fatto per essere chiamato mentre il thread del modello è occupato.
-        if (generating) runCatching { conversation?.cancelProcess() }
+        if (generating) runCatching { active?.cancelProcess() }
     }
+
+    /** true mentre il modello sta scrivendo (chat o mini-app). */
+    val busy: Boolean get() = generating
 
     /** Toglie il modello dalla memoria (es. prima di eliminarlo, o per cambiare GPU/CPU). */
     fun unload() {
@@ -178,12 +225,17 @@ object AiEngine {
 
     private suspend fun stream(text: String, sb: StringBuilder, emit: suspend (String) -> Unit) {
         val conv = conversation ?: error("Conversazione non pronta")
-        conv.sendMessageStream(text).collect { msg ->
-            val piece = msg.toString()
-            if (piece.isNotEmpty()) {
-                sb.append(piece)
-                emit(piece)
+        active = conv
+        try {
+            conv.sendMessageStream(text).collect { msg ->
+                val piece = msg.toString()
+                if (piece.isNotEmpty()) {
+                    sb.append(piece)
+                    emit(piece)
+                }
             }
+        } finally {
+            active = null
         }
     }
 
@@ -199,7 +251,14 @@ object AiEngine {
     }
 
     private suspend fun ensureLoaded() = withContext(dispatcher) {
-        if (engine != null && conversation != null) return@withContext
+        engine?.let { e ->
+            // Motore già in memoria; la conversazione della chat può mancare (chiusa da una mini-app).
+            if (conversation == null) {
+                conversation = e.createConversation(conversationConfig(emptyList()))
+                knownTurns = 0
+            }
+            return@withContext
+        }
         check(::app.isInitialized) { "AiEngine.init non chiamato" }
         if (!AiDownloader.isReady(app)) {
             status = Status.NO_MODEL

@@ -41,6 +41,7 @@ Le APK pronte sono nelle [Release](../../releases) (una per ogni versione su `ma
 | **Terminale** | Shell (con Shizuku, utente shell). |
 | **Tondino** | Gioco col controller o col telefono come pad. |
 | **Curva** | Gioco di kart: fino a 4 giocatori, schermo diviso, robot, oggetti, derapata con turbo, suoni, piste da file. Grafica regolabile (stili Notte, Giorno, Tramonto, Neve, Deserto, kart visti da ogni lato, bordo pista, effetti, qualità automatica). Gli amici giocano dal **browser del loro telefono** (QR sul monitor, nessuna app da installare). |
+| **Assistente** | AI che gira **sul telefono**, senza internet: chat con Gemma 4 E2B (Google, ~2,5 GB da scaricare una volta, GPU o CPU). Risposte a pezzi, Ferma, Rigenera, Copia, «In Note», chat salvate da riaprire, stile delle risposte e istruzioni personali. Le mini-app possono usarlo con `fdc.ai`. |
 | **Mini-app** | Pagine HTML installate come app (vedi sotto), anche **giochi party** con gli amici dal browser. L'app «Mini-app» del menu Start ha gli **esempi** da installare (Scia, Quiz lampo, Disegna e indovina) e copia le **istruzioni per un'AI**. |
 
 ### Collegamenti
@@ -92,7 +93,7 @@ Una mini-app di DesktopMode è **un solo file `.html`** (fino a 20 MB) che l'ute
 l'utente li approva all'installazione:
 
 ```html
-<meta name="fdc-permissions" content="files, notifications, apps, party">
+<meta name="fdc-permissions" content="files, notifications, apps, party, ai">
 ```
 
 `window.fdc` esiste solo nelle mini-app installate: controllalo sempre (`if (window.fdc) …`), oppure aspetta
@@ -113,6 +114,33 @@ l'evento `fdcready` su `document`. Tutte le funzioni restituiscono una Promise; 
 | `fdc.openFile(nome)` | `apps` + `files` | apre un suo file con l'app giusta (foto, PDF, lettore…) |
 | `fdc.openApp(id)` | `apps` | apre `browser`, `files`, `notes` o `settings` |
 | `fdc.party.…` | `party` | gioco con gli amici dal browser del loro telefono: vedi [Mini-app party](#istruzioni-per-unai-creare-una-mini-app-party) |
+| `fdc.ai.ask(domanda, opzioni?)` | `ai` | la risposta intera (testo) del modello sul telefono |
+| `fdc.ai.stream(domanda, (pezzo, finora) => …, opzioni?)` | `ai` | come `ask`, ma chiama la funzione a ogni pezzo che arriva |
+| `fdc.ai.json(domanda, opzioni?)` | `ai` | chiede una risposta in JSON e la restituisce già letta (oggetto o array) |
+| `fdc.ai.status()` | `ai` | `{ ready, state, model, backend }`; `ready: false` = modello non scaricato |
+| `fdc.ai.stop()` | `ai` | ferma le sue domande in corso (la Promise si chiude col testo scritto fin lì) |
+
+**L'AI del telefono (`fdc.ai`).** È il modello dell'app Assistente (Gemma 4 E2B, ~2 miliardi di parametri,
+gira sul telefono senza internet). Va bene per testi brevi, domande di quiz, riassunti, idee, traduzioni,
+classificare o correggere frasi; **non** sa cose recenti e può sbagliare i fatti. Regole:
+- Ogni domanda è **a sé** (nessuna memoria fra una e l'altra): metti nella domanda tutto il contesto che serve.
+- Opzioni: `system` (istruzioni di ruolo, es. «Sei il presentatore di un quiz»), `temperature` (0 = sempre uguale,
+  0,7 normale, fino a 1,5 = fantasioso), `maxTokens` (lunghezza massima della risposta, 16–4096).
+- Le domande fanno la **coda** (il modello ne fa una alla volta, anche con la chat dell'Assistente): la prima
+  può metterci qualche secondo in più perché carica il modello. Mostra sempre un «Sto pensando…».
+- Se `fdc.ai.status()` dice `ready: false`, spiega all'utente di aprire **Assistente** dal menu Start e
+  premere **Scarica**; fuori da DesktopMode (`window.fdc` assente) prevedi contenuti di riserva.
+- Per dati strutturati usa `fdc.ai.json` con un esempio del formato nella domanda, e controlla il risultato
+  (campi mancanti, risposte doppie): un modello piccolo a volte sbaglia.
+
+```js
+const q = await fdc.ai.json(
+  'Inventa 3 domande facili di geografia italiana. Formato: ' +
+  '[{"domanda":"...","risposte":["...","...","...","..."],"giusta":0}]',
+  { temperature: 0.9 });
+let testo = '';
+await fdc.ai.stream('Racconta una favola di 5 righe su un gatto', p => { testo += p; out.textContent = testo; });
+```
 
 I file stanno **solo** nella cartella `Documenti/Mini-app/<nome dell'app>`: nomi semplici (niente `/`, niente
 `..`, niente nomi che iniziano con il punto), massimo 20 MB l'uno.
