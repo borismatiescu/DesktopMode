@@ -123,6 +123,18 @@
             android:theme="@style/Theme.DesktopMode"
             android:windowSoftInputMode="adjustResize" />
 
+        <!-- Festa sul telefono (giochi party sui telefoni, senza monitor). Task suo: MainActivity è
+             singleTask e collegando un monitor durante la festa non deve chiuderla. -->
+        <activity
+            android:name=".festa.PhonePartyActivity"
+            android:exported="false"
+            android:label="Festa"
+            android:launchMode="singleTask"
+            android:taskAffinity="it.brm4t.desktopmode.festa"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|keyboard|keyboardHidden|navigation|uiMode"
+            android:theme="@style/Theme.DesktopMode"
+            android:windowSoftInputMode="adjustResize" />
+
         <!-- "Condividi" / "Apri con" di una pagina HTML (es. artefatto di Claude): finestra Mini-app
              sui monitor, o sulla plancia del telefono se nessun monitor è collegato. Senza interfaccia. -->
         <activity

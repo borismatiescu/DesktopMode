@@ -96,6 +96,18 @@ object MiniAppMeta {
         }
     }.getOrNull()
 
+    private val FESTA_RE = Regex("""<meta[^>]+name\s*=\s*["']fdc-party["'][^>]*>""", RegexOption.IGNORE_CASE)
+
+    /**
+     * Gioco per la «Festa sul telefono»: `<meta name="fdc-party" content="telefono">`. Questi giochi
+     * si giocano solo sui telefoni (host + amici col QR, stessa pagina, `fdc.table`), non sul monitor.
+     */
+    fun phoneParty(html: String): Boolean {
+        val tag = FESTA_RE.find(html)?.value ?: return false
+        val content = CONTENT_RE.find(tag)?.groupValues?.get(1) ?: return false
+        return content.split(',', ' ', ';').any { it.trim().equals("telefono", ignoreCase = true) }
+    }
+
     private val DESCRIPTION_RE = Regex("""<meta[^>]+name\s*=\s*["']description["'][^>]*>""", RegexOption.IGNORE_CASE)
     private val CONTENT_DQ_RE = Regex("""content\s*=\s*(?:"([^"]*)"|'([^']*)')""", RegexOption.IGNORE_CASE)
 

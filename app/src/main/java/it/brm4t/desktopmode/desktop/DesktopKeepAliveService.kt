@@ -15,6 +15,9 @@ import android.util.Log
 import it.brm4t.desktopmode.MainActivity
 import it.brm4t.desktopmode.EXTRA_WEB_SHARE
 import it.brm4t.desktopmode.R
+import it.brm4t.desktopmode.festa.PhoneParty
+import it.brm4t.desktopmode.festa.PhonePartyActivity
+import it.brm4t.desktopmode.web.Party
 import it.brm4t.desktopmode.web.WebShare
 import it.brm4t.desktopmode.web.WebShareStopReceiver
 
@@ -53,6 +56,8 @@ class DesktopKeepAliveService : Service() {
         )
         val web = WebShare.active
         shownWeb = web
+        val festa = PhoneParty.active
+        shownFesta = festa
         val builder = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notif_pc)
             .setContentIntent(open)
@@ -78,6 +83,18 @@ class DesktopKeepAliveService : Service() {
                 .setContentText(WebShare.address?.let { "$it · codice ${WebShare.code}" } ?: "Codice ${WebShare.code}")
                 .setContentIntent(webOpen)
                 .addAction(Notification.Action.Builder(null, "Ferma", stop).build())
+        } else if (festa) {
+            // Festa sul telefono: il server degli amici resta acceso anche con lo schermo spento o
+            // usando altre app; la notifica riporta alla festa.
+            val festaOpen = PendingIntent.getActivity(
+                this,
+                3,
+                Intent(this, PhonePartyActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            builder.setContentTitle("Festa sul telefono")
+                .setContentText("Codice ${Party.code} · tocca per tornare alla festa")
+                .setContentIntent(festaOpen)
         } else {
             builder.setContentTitle("Desktop attivo sul monitor")
                 .setContentText("Browser e lettori restano attivi anche usando altre app")
@@ -129,6 +146,12 @@ class DesktopKeepAliveService : Service() {
         /** La notifica pubblicata è quella della condivisione nel browser. */
         private var shownWeb = false
 
+        /** La notifica pubblicata è quella della festa sul telefono. */
+        private var shownFesta = false
+
+        /** Ultima richiesta "plancia sui monitor" (per [refresh], chiamata da chi non sa se c'è il monitor). */
+        private var monitorOn = false
+
         /** In primo piano anche col tipo "mediaProjection" (audio nel browser). */
         private var shownProjection = false
         private val handler = Handler(Looper.getMainLooper())
@@ -140,15 +163,18 @@ class DesktopKeepAliveService : Service() {
          * consentito (app in background) o Android l'aveva chiuso, qui si riprova.
          */
         fun update(context: Context, on: Boolean) {
+            monitorOn = on
             val app = context.applicationContext
             val intent = Intent(app, DesktopKeepAliveService::class.java)
-            // La condivisione nel browser lo tiene acceso anche prima che si colleghi un browser.
-            if (on || WebShare.active) {
+            // La condivisione nel browser lo tiene acceso anche prima che si colleghi un browser;
+            // la festa sul telefono finché è aperta (anche col monitor collegato dopo).
+            if (on || WebShare.active || PhoneParty.active) {
                 // Una chiusura in attesa (plancia appena chiusa e riaperta) si annulla: niente buco.
                 pendingStop?.let { handler.removeCallbacks(it) }
                 pendingStop = null
                 // Già attivo ma con la notifica dell'altro tipo (monitor ↔ browser): la ripubblichiamo.
                 if (alive && shownWeb != WebShare.active) alive = false
+                if (alive && shownFesta != PhoneParty.active) alive = false
                 // Audio nel browser acceso o spento: cambia il tipo del servizio.
                 if (alive && shownProjection != WebShare.projectionInUse) alive = false
                 if (alive) return
@@ -166,6 +192,12 @@ class DesktopKeepAliveService : Service() {
                 handler.postDelayed(stop, STOP_DELAY_MS)
             }
         }
+
+        /**
+         * Festa sul telefono aperta o chiusa: stesso stato del monitor di prima, cambia solo la festa
+         * (chiudendo la festa col monitor collegato il servizio deve restare acceso).
+         */
+        fun refresh(context: Context) = update(context, monitorOn)
 
         /** Ripubblica la notifica (es. appena concesso il permesso delle notifiche). */
         fun repost(context: Context) {

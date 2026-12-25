@@ -172,11 +172,11 @@ fun PhoneLauncherScreen(
 
 /** Pulsante piccolo con icona (riga dei comandi in orizzontale). */
 @Composable
-private fun HomeIcon(icon: Int, label: String, onClick: () -> Unit) {
+private fun HomeIcon(icon: Int, label: String, highlight: Boolean = false, onClick: () -> Unit) {
     Box(
         Modifier
             .size(40.dp)
-            .phoneSurface(RoundedCornerShape(12.dp), Color(0xFF1C1E24))
+            .then(if (highlight) Modifier.clip(RoundedCornerShape(12.dp)).background(phoneAccent()) else Modifier.phoneSurface(RoundedCornerShape(12.dp), Color(0xFF1C1E24)))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -268,7 +268,14 @@ private fun HomeTouchpad(
                     leading = {
                         // Simula sempre a sinistra, come nella pagina con la TV collegata.
                         SimulateBall(size = 40.dp)
-                        HomeIcon(it.brm4t.desktopmode.R.drawable.ic_cast, "Trasmetti", onCast)
+                        HomeIcon(it.brm4t.desktopmode.R.drawable.ic_cast, "Trasmetti", onClick = onCast)
+                        // Festa sul telefono: giochi con gli amici dal loro telefono (QR), senza monitor.
+                        // Con la festa già aperta lo stesso tasto ci riporta.
+                        HomeIcon(
+                            it.brm4t.desktopmode.R.drawable.ic_party,
+                            if (it.brm4t.desktopmode.festa.PhoneParty.active) "Torna alla festa" else "Festa",
+                            highlight = it.brm4t.desktopmode.festa.PhoneParty.active,
+                        ) { it.brm4t.desktopmode.festa.PhonePartyActivity.open(context) }
                     },
                 )
             }

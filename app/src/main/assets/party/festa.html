@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Festa</title>
+<script src="/party.js"></script>
+<style>
+  html, body { margin: 0; min-height: 100%; background: #0e0f14; color: #e6e8ec; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 460px; margin: 0 auto; padding: 28px 18px 40px; box-sizing: border-box; text-align: center; }
+  .big { font-size: 52px; margin-top: 10px; }
+  h1 { font-size: 22px; margin: 6px 0 4px; }
+  p { margin: 0; color: #9aa0aa; font-size: 15px; }
+  .card { background: #17191e; border: 1px solid #2a2d34; border-radius: 16px; padding: 12px 14px; margin-top: 16px; text-align: left; }
+  .seat { display: flex; align-items: center; gap: 10px; padding: 5px 0; font-size: 15px; }
+  .dot { width: 11px; height: 11px; border-radius: 50%; flex: none; }
+  .off { opacity: .45; }
+  .me { font-weight: 700; }
+  label { font-size: 12px; color: #9aa0aa; }
+  .row { display: flex; gap: 8px; margin-top: 6px; }
+  input { flex: 1; min-width: 0; font-size: 16px; padding: 9px 10px; border-radius: 10px; border: 1px solid #2e3138; background: #0e0f14; color: #fff; outline: none; }
+  input:focus { border-color: #3d7be0; }
+  button { font-size: 15px; padding: 9px 16px; border-radius: 10px; border: 0; background: #3d7be0; color: #fff; }
+  #state { margin-top: 14px; font-size: 13px; color: #9aa0aa; }
+  #state.bad { color: #ffcc80; }
+</style>
+</head>
+<body>
+<main>
+  <div class="big">🎉</div>
+  <h1 id="title">Festa</h1>
+  <p id="sub">Collegamento…</p>
+  <div class="card" id="players"></div>
+  <div class="card">
+    <label for="name">Il tuo nome</label>
+    <form class="row" id="f" autocomplete="off">
+      <input id="name" maxlength="12" spellcheck="false">
+      <button type="submit">OK</button>
+    </form>
+  </div>
+  <div id="state"></div>
+</main>
+<script>
+'use strict';
+// Sala d'attesa della «Festa sul telefono»: si aspetta che chi ha il telefono scelga un gioco.
+// Quando lo sceglie arriva {t:"reload"} e la pagina diventa quella del gioco (stesso indirizzo).
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+let typing = false;
+$('name').addEventListener('focus', () => { typing = true; });
+$('name').addEventListener('blur', () => { typing = false; });
+$('f').addEventListener('submit', e => { e.preventDefault(); Party.setName($('name').value); $('name').blur(); });
+
+Party.onmessage = m => { if (m.t === 'reload') location.reload(); };
+Party.onchange = P => {
+  const host = P.players.find(p => p.seat === 0);
+  const hostName = host ? host.name : 'chi ospita';
+  $('title').textContent = 'Festa di ' + hostName;
+  if (P.state === 'seated') $('sub').textContent = 'Aspettiamo che ' + hostName + ' scelga un gioco…';
+  else $('sub').textContent = P.stateText();
+  $('players').innerHTML = P.players.map(p =>
+    '<div class="seat' + (p.on === false ? ' off' : '') + (p.seat === P.seat && P.state === 'seated' ? ' me' : '') + '">' +
+    '<span class="dot" style="background:' + esc(p.color) + '"></span>' + esc(p.name) +
+    (p.seat === P.seat && P.state === 'seated' ? ' (tu)' : '') + (p.on === false ? ' · scollegato' : '') + '</div>').join('') ||
+    '<div class="seat">…</div>';
+  if (!typing && P.name) $('name').value = P.name;
+  const bad = P.state !== 'seated';
+  $('state').className = bad ? 'bad' : '';
+  $('state').textContent = bad ? '' : (P.rtt >= 0 ? 'Collegato · ' + P.rtt + ' ms' : 'Collegato');
+};
+Party.start();
+</script>
+</body>
+</html>
