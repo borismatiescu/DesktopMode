@@ -2,6 +2,7 @@ package it.brm4t.desktopmode.presentation
 
 import android.content.Context
 import android.util.Log
+import it.brm4t.desktopmode.festa.PhoneParty
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.BufferedInputStream
@@ -289,6 +290,9 @@ object MiniAppServer {
                 if (method == "GET" && raw == "/" + MiniAppBridge.PARTY_PATH) {
                     return partyStream(port, site, headers, parts.getOrNull(1).orEmpty(), out)
                 }
+                if (method == "GET" && raw == "/" + PhoneParty.TABLE_PATH) {
+                    return tableStream(port, site, headers, parts.getOrNull(1).orEmpty(), out)
+                }
                 if (method != "GET" && method != "HEAD") {
                     error(out, 405, "Method Not Allowed")
                     return
@@ -361,13 +365,23 @@ object MiniAppServer {
         val appId = site.bridgeAppId ?: return error(out, 404, "Not Found")
         val origin = headers["origin"]
         if (origin != null && origin != "http://${MiniApps.LOOPBACK}:$port") return error(out, 403, "Forbidden")
-        val token = target.substringAfter('?', "").split('&')
-            .firstOrNull { it.startsWith("token=") }?.substringAfter('=')
-            ?.let { runCatching { URLDecoder.decode(it, "UTF-8") }.getOrNull() }
-        if (token != MiniAppBridge.tokenFor(appId)) return error(out, 403, "Forbidden")
+        if (tokenOf(target) != MiniAppBridge.tokenFor(appId)) return error(out, 403, "Forbidden")
         val app = WebApps.byId(appId)
         if (app == null || MiniAppBridge.PERM_PARTY !in app.permissions) return error(out, 403, "Forbidden")
         MiniAppParty.stream(appId, out)
+    }
+
+    private fun tokenOf(target: String): String? = target.substringAfter('?', "").split('&')
+        .firstOrNull { it.startsWith("token=") }?.substringAfter('=')
+        ?.let { runCatching { URLDecoder.decode(it, "UTF-8") }.getOrNull() }
+
+    /** Eventi della Festa sul telefono per la pagina del gioco sul telefono dell'host (`fdc.table`). */
+    private fun tableStream(port: Int, site: Site, headers: Map<String, String>, target: String, out: OutputStream) {
+        if (site.bridgeAppId != PhoneParty.BRIDGE_ID) return error(out, 404, "Not Found")
+        val origin = headers["origin"]
+        if (origin != null && origin != "http://${MiniApps.LOOPBACK}:$port") return error(out, 403, "Forbidden")
+        if (tokenOf(target) != MiniAppBridge.tokenFor(PhoneParty.BRIDGE_ID)) return error(out, 403, "Forbidden")
+        PhoneParty.hostStream(out)
     }
 
     private fun error(out: OutputStream, code: Int, text: String) {

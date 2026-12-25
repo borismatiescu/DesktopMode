@@ -51,6 +51,12 @@ interface PartyHost {
 
     /** Thread principale: lista degli amici aggiornata (dopo gli [onSeatFreed] dello stesso cambio). */
     fun onPlayers(players: List<PartyPlayer>) {}
+
+    /**
+     * Messaggi da mandare all'amico del posto [seat] subito dopo il `welcome` (thread del server):
+     * la Festa sul telefono ci manda l'ultimo stato del gioco, così chi entra o rientra lo vede subito.
+     */
+    fun welcomeMessages(seat: Int): List<String> = emptyList()
 }
 
 /**
@@ -287,6 +293,7 @@ internal class PartyServer private constructor(
             req.path == "/party.js" -> LanResponse(200, "text/javascript; charset=utf-8", asset("party.js"))
             req.path == "/fdc-pad.js" -> LanResponse(200, "text/javascript; charset=utf-8", asset("fdc-pad.js"))
             req.path == "/motion.js" -> LanResponse(200, "text/javascript; charset=utf-8", asset("motion.js"))
+            req.path == "/fdc-table.js" -> LanResponse(200, "text/javascript; charset=utf-8", asset("fdc-table.js"))
             // File della pagina del gioco (immagini, suoni del pad di una mini-app): solo col cookie.
             req.path.startsWith("/m/") -> {
                 val f = if (authorized) h.extraFile(req.path.removePrefix("/m/")) else null
@@ -406,6 +413,7 @@ internal class PartyServer private constructor(
                     .put("color", h?.seatColor(seat.seat) ?: "#888888").put("game", h?.title ?: "")
                     .put("tls", tlsPort ?: 0).toString(),
             )
+            h?.welcomeMessages(seat.seat)?.forEach(ws::sendText)
         } else {
             c.seat = 0
             val pos = synchronized(lock) { seats.waitingPosition(c.hash) }

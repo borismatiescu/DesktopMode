@@ -8,9 +8,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import it.brm4t.desktopmode.desktop.DesktopKeepAliveService
 import it.brm4t.desktopmode.desktop.DesktopSession
+import it.brm4t.desktopmode.presentation.MiniAppAi
+import it.brm4t.desktopmode.presentation.MiniAppBridge
 import it.brm4t.desktopmode.presentation.MiniAppMeta
 import it.brm4t.desktopmode.presentation.MiniAppParty
+import it.brm4t.desktopmode.presentation.MiniAppServer
 import it.brm4t.desktopmode.presentation.MiniApps
+import it.brm4t.desktopmode.presentation.PartyEventQueue
+import it.brm4t.desktopmode.presentation.WebApp
 import it.brm4t.desktopmode.presentation.WebAppIcons
 import it.brm4t.desktopmode.presentation.WebApps
 import it.brm4t.desktopmode.web.Party
@@ -18,7 +23,10 @@ import it.brm4t.desktopmode.web.PartyHost
 import it.brm4t.desktopmode.web.PartyPlayer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
+import java.io.OutputStream
 
 /**
  * Un gioco della festa: un file HTML col segno `<meta name="fdc-party" content="telefono">`, preso
@@ -58,9 +66,27 @@ object PhoneParty : PartyHost {
     var error by mutableStateOf<String?>(null)
         private set
 
+    /** Porta su 127.0.0.1 della pagina del gioco per l'host (WebView a schermo intero). */
+    const val TABLE_PORT = 47799
+    /** Id del ponte `window.fdc` della pagina dell'host (non è una mini-app installata). */
+    const val BRIDGE_ID = "festa"
+    /** Stream SSE degli eventi per la pagina dell'host (azioni degli amici, giocatori, menu). */
+    const val TABLE_PATH = "__fdc/table"
+
+    /** Voci del gioco nel menu dell'host (`fdc.table.menu`). */
+    var menuItems by mutableStateOf<List<TableMenuItem>>(emptyList())
+        private set
+    /** Cresce a ogni «Ricomincia» o gioco nuovo: il WebView dell'host ricarica la pagina. */
+    var hostReload by mutableStateOf(0)
+        private set
+
     private var appContext: Context? = null
     /** Pagina del gioco per gli amici (con lo script della festa); null = sala d'attesa. */
     @Volatile private var friendPage: ByteArray? = null
+    private val cache = PhoneTableCache(Party.MAX_SEATS)
+    /** Eventi per la pagina dell'host, letti dallo stream SSE ([hostStream]). */
+    private val events = PartyEventQueue()
+    @Volatile private var streamGen = 0
 
     // ------------------------------------------------------------------ PartyHost
 
@@ -71,8 +97,24 @@ object PhoneParty : PartyHost {
     override fun pageHtml(): ByteArray? = friendPage
 
     override fun onPlayers(players: List<PartyPlayer>) {
-        DesktopKeepAliveService.refresh(appContext ?: return)
+        events.add(PhoneTableCache.playersEvent(tableSeats()))
     }
+
+    override fun onSeatFreed(seat: Int) {
+        cache.clearSeat(seat)
+    }
+
+    override fun onMessage(seat: Int, msg: JSONObject) {
+        PhoneTableCache.action(seat, msg)?.let(events::add)
+    }
+
+    /** Chi entra o rientra in un gioco riceve subito l'ultimo stato e i suoi dati segreti. */
+    override fun welcomeMessages(seat: Int): List<String> = if (friendPage != null) listOf(cache.sync(seat)) else emptyList()
+
+    /** Tutti i giocatori per le pagine: tu al posto 0 e gli amici. */
+    private fun tableSeats(): List<TableSeat> =
+        listOf(TableSeat(0, myName, seatColor(0), true)) +
+            Party.playersOf(this).map { TableSeat(it.seat, it.name, seatColor(it.seat), it.connected) }
 
     // ------------------------------------------------------------------ Apertura e chiusura
 
@@ -88,10 +130,14 @@ object PhoneParty : PartyHost {
         }
         error = null
         active = true
+        // Pagina del gioco per l'host: servita come le mini-app, col ponte `window.fdc` + `fdc.table`.
+        MiniAppServer.serve(TABLE_PORT, hostDir(app), bridgeAppId = BRIDGE_ID) { false }
         Log.i(TAG, "Festa aperta su ${Party.address}")
         DesktopKeepAliveService.refresh(app)
         return null
     }
+
+    private fun hostDir(context: Context) = File(context.cacheDir, "festa-gioco").apply { mkdirs() }
 
     /** Chiude la festa: gli amici vedono «La festa è finita». */
     fun close() {
@@ -99,9 +145,33 @@ object PhoneParty : PartyHost {
         Log.i(TAG, "Festa chiusa")
         game = null
         friendPage = null
+        resetTable()
         Party.stop(this)
+        MiniAppServer.stop(TABLE_PORT)
         active = false
+        // La pagina dell'host smette di ascoltare.
+        streamGen++
+        events.add("""{"type":"stop"}""")
         appContext?.let { DesktopKeepAliveService.refresh(it) }
+    }
+
+    private fun resetTable() {
+        cache.clear()
+        menuItems = emptyList()
+        events.clear()
+    }
+
+    /** «Ricomincia»: stato dimenticato e pagina ricaricata su tutti i telefoni. */
+    fun restart() {
+        if (game == null) return
+        resetTable()
+        hostReload++
+        Party.broadcast(PhoneTableCache.RELOAD)
+    }
+
+    /** Voce del gioco scelta nel menu dell'host. */
+    fun menuClick(id: String) {
+        events.add(PhoneTableCache.menuEvent(id))
     }
 
     /** Il gioco [g] per tutti (null = di nuovo la sala d'attesa): le pagine degli amici si ricaricano. */
@@ -109,16 +179,23 @@ object PhoneParty : PartyHost {
         if (g == null) {
             friendPage = null
             game = null
+            resetTable()
             Party.broadcast(PhoneTableCache.RELOAD)
             return
         }
-        val html = withContext(Dispatchers.IO) { runCatching { readHtml(context, g) }.getOrNull() }
+        val html = withContext(Dispatchers.IO) {
+            runCatching {
+                readHtml(context, g).also { File(hostDir(context), "index.html").writeText(it) }
+            }.onFailure { Log.w(TAG, "Gioco ${g.title} non letto", it) }.getOrNull()
+        }
         if (html == null) {
             error = "Non riesco a leggere «${g.title}»"
             return
         }
+        resetTable()
         friendPage = PhoneTableCache.friendPage(html).toByteArray(Charsets.UTF_8)
         game = g
+        hostReload++
         error = null
         Log.i(TAG, "Gioco: ${g.title}")
         Party.broadcast(PhoneTableCache.RELOAD)
@@ -179,4 +256,124 @@ object PhoneParty : PartyHost {
 
     /** Nome di chi ha il telefono (⚙ del telefono «Il tuo nome nei giochi»). */
     val myName: String get() = DesktopSession.playerName
+
+    // ------------------------------------------------------------------ Ponte della pagina dell'host
+
+    /**
+     * Chiamate POST della pagina dell'host (`/__fdc/api` sulla porta [TABLE_PORT], col codice segreto
+     * del ponte): `table.batch` (operazioni di `fdc.table` in ordine), `ai.*` se il gioco può, `info`.
+     */
+    fun bridge(body: String): JSONObject = try {
+        val req = JSONObject(body)
+        val args = req.optJSONObject("args") ?: JSONObject()
+        val g = game ?: throw MiniAppBridge.BridgeError("Nessun gioco in corso")
+        val result: Any = when (val action = req.optString("action")) {
+            "info" -> JSONObject().put("name", g.title).put("permissions", JSONArray(if (g.ai) listOf(MiniAppMeta.PERM_AI) else emptyList<String>()))
+                .put("folder", JSONObject.NULL)
+            "table.batch" -> batch(args.optJSONArray("ops") ?: JSONArray())
+            else -> when {
+                action.startsWith("ai.") -> {
+                    if (!g.ai) throw MiniAppBridge.BridgeError("Permesso \"ai\" non concesso a questo gioco")
+                    MiniAppAi.handle(aiApp(g), action, args)
+                }
+                else -> throw MiniAppBridge.BridgeError("Nella festa sul telefono ci sono solo fdc.table e fdc.ai")
+            }
+        }
+        JSONObject().put("ok", true).put("result", result)
+    } catch (e: Exception) {
+        JSONObject().put("ok", false).put("error", e.message ?: "Errore")
+    }
+
+    /** Il gioco visto da [MiniAppAi] (usa solo id e nome): le domande in corso restano sue. */
+    private fun aiApp(g: PhoneGame) = WebApp(
+        id = "$BRIDGE_ID:${g.key}", name = g.title, startUrl = "", scopeHost = MiniApps.LOOPBACK, iconPreset = null,
+        local = true, permissions = setOf(MiniAppMeta.PERM_AI),
+    )
+
+    private fun batch(ops: JSONArray): Boolean {
+        if (!active) throw MiniAppBridge.BridgeError("Festa chiusa")
+        val r = cache.apply(ops)
+        r.errors.forEach { Log.w(TAG, "fdc.table: $it") }
+        r.out.forEach { o -> if (o.seat == null) Party.broadcast(o.text) else Party.send(o.seat, o.text) }
+        r.menu?.let { m -> Party.onMain { menuItems = m } }
+        if (r.errors.isNotEmpty()) throw MiniAppBridge.BridgeError(r.errors.first())
+        return true
+    }
+
+    /**
+     * Stream SSE degli eventi per la pagina dell'host (thread del server delle mini-app). Il primo
+     * evento è `hello` (chi sei, chi c'è, l'ultimo stato): la pagina ricaricata riparte da lì. Uno solo
+     * per volta: quello nuovo sostituisce il vecchio.
+     */
+    fun hostStream(out: OutputStream) {
+        if (!active || game == null) {
+            out.write("HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray(Charsets.ISO_8859_1))
+            out.flush()
+            return
+        }
+        val gen = ++streamGen
+        events.wake()
+        try {
+            out.write(
+                ("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\nCache-Control: no-store\r\n" +
+                    "X-Content-Type-Options: nosniff\r\nConnection: keep-alive\r\n\r\nretry: 1000\n\n").toByteArray(Charsets.UTF_8),
+            )
+            // Eventi vecchi (di una pagina di prima) via: il saluto contiene già tutto.
+            events.clear()
+            val hello = cache.hello(TableSeat(0, myName, seatColor(0), true), tableSeats(), game?.title.orEmpty())
+            out.write("data: [$hello]\n\n".toByteArray(Charsets.UTF_8))
+            out.flush()
+            while (true) {
+                val batch = events.take(5_000) { gen == streamGen } ?: break
+                val text = if (batch.isEmpty()) ": .\n\n" else "data: [" + batch.joinToString(",") + "]\n\n"
+                out.write(text.toByteArray(Charsets.UTF_8))
+                out.flush()
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    /** `fdc.table` lato host, in testa alla pagina dopo `window.fdc` (vedi [MiniAppBridge.inject]). */
+    fun hostScript(token: String): String = """<script>(function(){var f=window.fdc;if(!f||f.table)return;var T="$token";
+$HOST_JS})();</script>"""
 }
+
+/**
+ * `fdc.table` sul telefono di chi ospita: le operazioni vanno in coda e partono a lotti in un solo POST
+ * alla volta (l'ordine degli stati non si mescola), gli eventi arrivano dallo stream SSE. Stessa API
+ * di `fdc-table.js` (amici). I dati si copiano con JSON: il gioco può cambiare i suoi oggetti dopo.
+ */
+private const val HOST_JS = """var h={},q=[],busy=false,cbs=[],ready=false,last=null,priv=null,saved=null,players=[],es=null;
+function cp(o){return o===undefined?null:JSON.parse(JSON.stringify(o))}
+function emit(n,a,b){(h[n]||[]).slice().forEach(function(fn){try{fn(a,b)}catch(e){console.error(e)}})}
+function flush(){if(busy||!q.length)return;busy=true;var ops=q.splice(0,q.length);
+fetch("/__fdc/api",{method:"POST",headers:{"Content-Type":"application/json","X-FDC-Token":T},body:JSON.stringify({action:"table.batch",args:{ops:ops}})})
+.then(function(r){return r.json()}).then(function(j){if(!j.ok)console.error("fdc.table: "+j.error)}).catch(function(e){console.error(e)})
+.then(function(){busy=false;flush()})}
+function op(o){q.push(o);if(q.length===1)setTimeout(flush,0)}
+function diff(old,now){now.forEach(function(p){if(!old.some(function(o){return o.seat===p.seat}))emit("join",p)});
+old.forEach(function(o){if(!now.some(function(p){return p.seat===o.seat}))emit("leave",o.seat)})}
+var t={isHost:true,me:null,players:[],game:"",
+ready:function(cb){if(ready)setTimeout(function(){cb(t)},0);else cbs.push(cb);return t},
+on:function(n,fn){(h[n]=h[n]||[]).push(fn);return t},
+off:function(n,fn){h[n]=(h[n]||[]).filter(function(g){return g!==fn});return t},
+state:function(o){if(!arguments.length)return cp(last);last=cp(o);op({o:"state",d:last});emit("state",cp(last));return t},
+"private":function(s,o){if(!arguments.length)return cp(priv);s=s|0;var d=cp(o);op({o:"private",seat:s,d:d});if(s===0){priv=d;emit("private",cp(d))}return t},
+event:function(o){var d=cp(o);op({o:"event",d:d});emit("event",cp(d));return t},
+action:function(o){var d=cp(o);setTimeout(function(){emit("action",0,d)},0);return t},
+menu:function(items){op({o:"menu",items:(items||[]).map(function(i){return{id:String(i.id),label:String(i.label)}})});return t},
+save:function(o){saved=cp(o);op({o:"save",d:saved});return t},
+saved:function(){return cp(saved)},
+player:function(s){return t.players.filter(function(p){return p.seat===s})[0]||null},
+setName:function(){}};
+function onEv(e){switch(e.type){
+case"hello":t.me=e.me;t.game=e.game;last=e.state;priv=e.private;saved=e.saved;var old=t.players;t.players=e.players;
+if(!ready){ready=true;cbs.splice(0).forEach(function(cb){try{cb(t)}catch(x){console.error(x)}})}else diff(old,t.players);
+emit("players",t.players);if(last!=null)emit("state",cp(last));if(priv!=null)emit("private",cp(priv));break;
+case"players":var o2=t.players;t.players=e.players;t.me=e.players.filter(function(p){return p.seat===0})[0]||t.me;diff(o2,t.players);emit("players",t.players);break;
+case"action":emit("action",e.seat,e.data);break;
+case"menu":emit("menu",e.id);break;
+case"stop":if(es){es.close();es=null}break}}
+es=new EventSource("/__fdc/table?token="+encodeURIComponent(T));
+es.onmessage=function(m){var a;try{a=JSON.parse(m.data)}catch(x){return}a.forEach(onEv)};
+f.table=t;"""

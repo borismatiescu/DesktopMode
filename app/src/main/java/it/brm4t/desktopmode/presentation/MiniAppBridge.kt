@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Base64
 import it.brm4t.desktopmode.desktop.DesktopSession
+import it.brm4t.desktopmode.festa.PhoneParty
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -132,7 +133,8 @@ try{document.dispatchEvent(new Event("fdcready"))}catch(e){}})();</script>"""
 
     /** Inserisce lo script nella pagina HTML (dopo `<head>`, altrimenti all'inizio). */
     fun inject(html: String, appId: String): String {
-        val s = script(appId)
+        // Pagina di un gioco della Festa sul telefono: in più `fdc.table` lato host.
+        val s = script(appId) + if (appId == PhoneParty.BRIDGE_ID) PhoneParty.hostScript(tokenFor(appId)) else ""
         val head = Regex("<head[^>]*>", RegexOption.IGNORE_CASE).find(html)
         return if (head != null) html.substring(0, head.range.last + 1) + s + html.substring(head.range.last + 1) else s + html
     }
@@ -142,7 +144,7 @@ try{document.dispatchEvent(new Event("fdcready"))}catch(e){}})();</script>"""
     class BridgeError(message: String) : Exception(message)
 
     /** Esegue una chiamata della pagina. Restituisce il JSON della risposta. */
-    fun handle(appId: String, body: String): JSONObject = try {
+    fun handle(appId: String, body: String): JSONObject = if (appId == PhoneParty.BRIDGE_ID) PhoneParty.bridge(body) else try {
         val app = WebApps.byId(appId) ?: throw BridgeError("Mini-app non installata")
         val req = JSONObject(body)
         val args = req.optJSONObject("args") ?: JSONObject()
