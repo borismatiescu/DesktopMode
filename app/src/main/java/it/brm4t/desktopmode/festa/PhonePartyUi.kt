@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -73,7 +75,7 @@ fun PhonePartyScreen(onLeave: () -> Unit) {
             BackHandler { askClose = true }
             PartyLobby(onClose = { askClose = true })
         } else {
-            PartyGamePlaceholder(g)
+            PartyGameHost(g, onClose = { askClose = true })
         }
     }
     if (askClose) {
@@ -101,17 +103,181 @@ fun PhonePartyScreen(onLeave: () -> Unit) {
     }
 }
 
-/** Passo provvisorio: il WebView del gioco arriva col passo 4. */
+/**
+ * Il gioco sul telefono di chi ospita: la stessa pagina degli amici in un WebView a schermo intero
+ * (barre di sistema nascoste) e, in più, solo il pulsante ☰ in alto a destra col menu della festa.
+ * Indietro apre e chiude il menu (non esce dal gioco per sbaglio).
+ */
 @Composable
-private fun PartyGamePlaceholder(g: PhoneGame) {
+private fun PartyGameHost(g: PhoneGame, onClose: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    BackHandler { scope.launch { PhoneParty.selectGame(context, null) } }
-    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(g.title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-        Text("Gli amici vedono già il gioco.", color = Muted, fontSize = 14.sp)
-        PartyButton("Cambia gioco") { scope.launch { PhoneParty.selectGame(context, null) } }
+    var menu by remember { mutableStateOf(false) }
+    var invite by remember { mutableStateOf(false) }
+    var people by remember { mutableStateOf(false) }
+    var askRestart by remember { mutableStateOf(false) }
+    BackHandler {
+        when {
+            invite -> invite = false
+            people -> people = false
+            else -> menu = !menu
+        }
     }
+    // Schermo intero finché si gioca: le barre tornano con uno scorrimento dal bordo.
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        val activity = context as? android.app.Activity
+        val insets = activity?.let { androidx.core.view.WindowCompat.getInsetsController(it.window, it.window.decorView) }
+        insets?.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        insets?.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        onDispose { insets?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars()) }
+    }
+    Box(Modifier.fillMaxSize().background(Color(0xFF0E0F14))) {
+        PartyWebView(Modifier.fillMaxSize().displayCutoutPadding())
+        // ☰: piccolo e semitrasparente, nell'angolo che i giochi lasciano libero (regola del README).
+        Box(
+            Modifier.align(Alignment.TopEnd).displayCutoutPadding().padding(6.dp).size(36.dp).clip(CircleShape)
+                .background(Color(0x99000000)).clickable { menu = true },
+            contentAlignment = Alignment.Center,
+        ) { Text("☰", color = Color.White, fontSize = 17.sp) }
+
+        if (menu) {
+            Box(Modifier.fillMaxSize().background(Color(0x99000000)).clickable { menu = false })
+            Column(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)).background(CardBg)
+                    .navigationBarsPadding().padding(horizontal = 8.dp, vertical = 10.dp),
+            ) {
+                Text(
+                    "${g.title} · codice ${Party.code}", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+                MenuRow("📷  Invita", "QR grande") {
+                    menu = false
+                    invite = true
+                }
+                MenuRow("👥  Giocatori", "${1 + Party.players.size}") {
+                    menu = false
+                    people = true
+                }
+                PhoneParty.menuItems.forEach { item ->
+                    MenuRow(item.label, "gioco") {
+                        menu = false
+                        PhoneParty.menuClick(item.id)
+                    }
+                }
+                MenuRow("↺  Ricomincia", null) {
+                    menu = false
+                    askRestart = true
+                }
+                MenuRow("🎲  Cambia gioco", null) {
+                    menu = false
+                    scope.launch { PhoneParty.selectGame(context, null) }
+                }
+                MenuRow("✕  Chiudi la festa", null, danger = true) {
+                    menu = false
+                    onClose()
+                }
+            }
+        }
+        if (invite) {
+            Column(
+                Modifier.fillMaxSize().background(Color(0xFF0E0F14)).clickable { invite = false }.safeDrawingPadding().padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+            ) {
+                Text("Inquadra per entrare", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                PartyInvite(qrSize = 240.dp, vertical = true)
+                Text("Tocca per tornare al gioco", color = Muted, fontSize = 12.sp)
+            }
+        }
+        if (people) {
+            Column(
+                Modifier.fillMaxSize().background(Color(0xFF0E0F14)).safeDrawingPadding().padding(16.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Giocatori", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    PartyButton("Torna al gioco") { people = false }
+                }
+                PartyCard { PartyPlayers() }
+            }
+        }
+    }
+    if (askRestart) {
+        AlertDialog(
+            onDismissRequest = { askRestart = false },
+            title = { Text("Ricominciare?") },
+            text = { Text("«${g.title}» riparte da capo su tutti i telefoni.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    askRestart = false
+                    PhoneParty.restart()
+                }) { Text("Ricomincia") }
+            },
+            dismissButton = { TextButton(onClick = { askRestart = false }) { Text("Annulla") } },
+        )
+    }
+}
+
+@Composable
+private fun MenuRow(label: String, note: String?, danger: Boolean = false, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, color = if (danger) Danger else Color.White, fontSize = 15.sp, modifier = Modifier.weight(1f))
+        if (note != null) Text(note, color = Muted, fontSize = 12.sp)
+    }
+}
+
+/**
+ * WebView della pagina del gioco (127.0.0.1, porta della festa). Si ricarica quando cambia
+ * [PhoneParty.hostReload] («Ricomincia», gioco nuovo). Solo pagine della festa: altri indirizzi no.
+ */
+@android.annotation.SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun PartyWebView(modifier: Modifier) {
+    val reload = PhoneParty.hostReload
+    val url = "http://127.0.0.1:${PhoneParty.TABLE_PORT}/"
+    androidx.compose.ui.viewinterop.AndroidView(
+        factory = { ctx ->
+            android.webkit.WebView(ctx).apply {
+                // Le pagine dei giochi sono disegnate per il browser: la dimensione dei caratteri di Android non le ingrandisce.
+                settings.textZoom = 100
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                settings.mediaPlaybackRequiresUserGesture = false
+                setBackgroundColor(android.graphics.Color.rgb(14, 15, 20))
+                webViewClient = object : android.webkit.WebViewClient() {
+                    override fun shouldOverrideUrlLoading(view: android.webkit.WebView, request: android.webkit.WebResourceRequest): Boolean {
+                        val u = request.url
+                        return !(u.host == "127.0.0.1" && u.port == PhoneParty.TABLE_PORT)
+                    }
+                }
+                webChromeClient = object : android.webkit.WebChromeClient() {
+                    // Errori della pagina nel log (tag FestaGioco): servono a chi scrive un gioco.
+                    override fun onConsoleMessage(m: android.webkit.ConsoleMessage): Boolean {
+                        if (m.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.ERROR ||
+                            m.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.WARNING
+                        ) {
+                            android.util.Log.w("FestaGioco", "${m.message()} (riga ${m.lineNumber()})")
+                        }
+                        return true
+                    }
+                }
+                tag = reload
+                loadUrl(url)
+            }
+        },
+        update = { web ->
+            if (web.tag != reload) {
+                web.tag = reload
+                web.loadUrl(url)
+            }
+        },
+        onRelease = { it.destroy() },
+        modifier = modifier,
+    )
 }
 
 @Composable
