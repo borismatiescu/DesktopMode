@@ -51,7 +51,8 @@ $('name').addEventListener('focus', () => { typing = true; });
 $('name').addEventListener('blur', () => { typing = false; });
 $('f').addEventListener('submit', e => { e.preventDefault(); Party.setName($('name').value); $('name').blur(); });
 
-Party.onmessage = m => { if (m.t === 'reload') location.reload(); };
+// sync con page > 0 = un gioco è partito mentre eravamo scollegati (reload perso): si ricarica.
+Party.onmessage = m => { if (m.t === 'reload' || (m.t === 'sync' && m.page > 0)) location.reload(); };
 Party.onchange = P => {
   const host = P.players.find(p => p.seat === 0);
   const hostName = host ? host.name : 'chi ospita';

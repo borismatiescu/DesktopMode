@@ -152,9 +152,16 @@ class PhoneTableTest {
 
     @Test
     fun paginaDegliAmiciConLoScript() {
-        val p = PhoneTableCache.friendPage("<!doctype html><html><head><title>X</title></head><body></body></html>")
-        assertTrue(p.contains("<head>" + PhoneTableCache.FRIEND_SCRIPT + "<title>"))
-        assertTrue(PhoneTableCache.friendPage("<p>ciao</p>").startsWith(PhoneTableCache.FRIEND_SCRIPT))
+        val p = PhoneTableCache.friendPage("<!doctype html><html><head><title>X</title></head><body></body></html>", 4)
+        assertTrue(p.contains("<head><script src=\"/fdc-table.js?p=4\"></script><title>"))
+        assertTrue(PhoneTableCache.friendPage("<p>ciao</p>", 1).startsWith(PhoneTableCache.friendScript(1)))
+    }
+
+    @Test
+    fun numeroDellaPaginaNelSync() {
+        val c = PhoneTableCache()
+        assertEquals(7, JSONObject(c.sync(1, 7)).getInt("page"))
+        assertEquals(0, JSONObject(c.sync(1)).getInt("page"))
     }
 
     @Test

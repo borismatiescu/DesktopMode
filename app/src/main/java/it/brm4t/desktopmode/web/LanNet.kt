@@ -17,15 +17,18 @@ object LanNet {
                     .filter { it.isSiteLocalAddress }
                     .map { nif.name to it.hostAddress }
             }
-        fun rank(name: String): Int = when {
-            name.startsWith("wlan") -> 0
-            name.startsWith("ap") || name.startsWith("swlan") -> 1
+        fun rank(name: String, ip: String?): Int = when {
+            // Alcuni telefoni (HyperOS) chiamano wlanN anche l'hotspot: il suo indirizzo è quello del
+            // "router" (finisce con .1), che un telefono collegato a un Wi‑Fi non ha mai. Con Wi‑Fi e
+            // hotspot accesi insieme vince il Wi‑Fi (la rete di casa); con solo l'hotspot si usa quello.
+            name.startsWith("wlan") && ip?.endsWith(".1") != true -> 0
+            name.startsWith("ap") || name.startsWith("swlan") || name.startsWith("wlan") -> 1
             name.startsWith("eth") -> 2
             // Rete mobile e VPN: non raggiungibili dagli altri dispositivi.
             name.startsWith("rmnet") || name.startsWith("ccmni") || name.startsWith("tun") -> 9
             else -> 5
         }
-        return candidates.filter { rank(it.first) < 9 }.minByOrNull { rank(it.first) }?.second
+        return candidates.filter { rank(it.first, it.second) < 9 }.minByOrNull { rank(it.first, it.second) }?.second
     }
 
     /** "IP" o "IP:porta" (la 80 non si scrive). */

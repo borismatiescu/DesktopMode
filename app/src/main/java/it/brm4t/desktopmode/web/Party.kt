@@ -31,6 +31,11 @@ interface PartyHost {
     val title: String get() = "un altro gioco"
     /** Posti per gli amici (1..[Party.MAX_SEATS]); lo 0 è sempre chi gioca col telefono. */
     val seats: Int get() = 3
+    /**
+     * Quanto si tiene il posto a chi si scollega. Un minuto nei giochi veloci; la Festa sul telefono
+     * tiene di più (fra un turno e l'altro gli amici posano il telefono e lo schermo si spegne).
+     */
+    val seatGraceMs: Long get() = 60_000
     /** Pagina propria al posto dell'asset [page] (il pad di una mini-app); null = l'asset. */
     fun pageHtml(): ByteArray? = null
     /** File in più della pagina su `/m/<nome>` (tipo MIME e contenuto); null = non c'è. */
@@ -271,7 +276,7 @@ internal class PartyServer private constructor(
     val tlsPort: Int? get() = tls?.port
 
     private val lock = Any()
-    private val seats = PartySeats((host()?.seats ?: 3).coerceIn(1, Party.MAX_SEATS))
+    private val seats = PartySeats((host()?.seats ?: 3).coerceIn(1, Party.MAX_SEATS), host()?.seatGraceMs ?: 60_000)
     /** Connessione attuale di ogni browser (impronta del gettone → socket). */
     private val byHash = ConcurrentHashMap<String, LanSocket>()
 

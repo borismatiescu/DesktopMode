@@ -64,10 +64,11 @@ private val Danger = Color(0xFFFFB4AB)
 
 /**
  * Schermata della festa: sala d'attesa (QR, giocatori, elenco dei giochi) o gioco a schermo intero.
- * [onLeave] = esce dalla schermata (la festa resta aperta finché non si preme «Chiudi la festa»).
+ * [onFinish] = chiude la schermata (dopo «Chiudi la festa»); [onBackground] = la manda dietro senza
+ * chiuderla («Lasciala aperta»): il gioco sul WebView continua e la notifica riporta qui.
  */
 @Composable
-fun PhonePartyScreen(onLeave: () -> Unit) {
+fun PhonePartyScreen(onFinish: () -> Unit, onBackground: () -> Unit) {
     var askClose by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize().phoneBackdrop()) {
         val g = PhoneParty.game
@@ -87,14 +88,14 @@ fun PhonePartyScreen(onLeave: () -> Unit) {
                 TextButton(onClick = {
                     askClose = false
                     PhoneParty.close()
-                    onLeave()
+                    onFinish()
                 }) { Text("Chiudi la festa", color = Danger) }
             },
             dismissButton = {
                 Row {
                     TextButton(onClick = {
                         askClose = false
-                        onLeave()
+                        onBackground()
                     }) { Text("Lasciala aperta") }
                     TextButton(onClick = { askClose = false }) { Text("Annulla") }
                 }

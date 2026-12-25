@@ -88,9 +88,13 @@ class PhoneTableCache(private val maxSeat: Int = 7) {
         Result(out, menu, errors)
     }
 
-    /** Per l'amico del posto [seat] appena entrato o rientrato: ultimo stato e i suoi dati segreti. */
-    fun sync(seat: Int): String = synchronized(lock) {
-        JSONObject().put("t", "sync")
+    /**
+     * Per l'amico del posto [seat] appena entrato o rientrato: ultimo stato e i suoi dati segreti.
+     * [page] = numero della pagina in corso: chi rientra con la pagina di prima (cambio di gioco o
+     * «Ricomincia» persi mentre era scollegato) la ricarica invece di mescolare due giochi.
+     */
+    fun sync(seat: Int, page: Int = 0): String = synchronized(lock) {
+        JSONObject().put("t", "sync").put("page", page)
             .put("state", state ?: JSONObject.NULL)
             .put("private", privates[seat] ?: JSONObject.NULL)
             .toString()
@@ -154,14 +158,15 @@ class PhoneTableCache(private val maxSeat: Int = 7) {
 
         const val RELOAD = """{"t":"reload"}"""
 
-        /** Script degli amici in testa alla pagina del gioco (servito dal server della festa). */
-        const val FRIEND_SCRIPT = """<script src="/fdc-table.js"></script>"""
+        /** Script degli amici in testa alla pagina del gioco (servito dal server della festa), col numero della pagina. */
+        fun friendScript(page: Int) = """<script src="/fdc-table.js?p=$page"></script>"""
 
         /** Pagina del gioco per gli amici: la stessa dell'host, con `fdc.table` lato amico in testa. */
-        fun friendPage(html: String): String {
+        fun friendPage(html: String, page: Int = 0): String {
+            val s = friendScript(page)
             val head = Regex("<head[^>]*>", RegexOption.IGNORE_CASE).find(html)
-            if (head != null) return html.substring(0, head.range.last + 1) + FRIEND_SCRIPT + html.substring(head.range.last + 1)
-            return FRIEND_SCRIPT + html
+            if (head != null) return html.substring(0, head.range.last + 1) + s + html.substring(head.range.last + 1)
+            return s + html
         }
     }
 }

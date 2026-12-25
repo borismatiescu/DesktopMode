@@ -29,7 +29,9 @@ class PhonePartyActivity : ComponentActivity() {
         PhoneParty.open(this)
         setContent {
             DesktopModeTheme {
-                PhonePartyScreen(onLeave = ::finish)
+                // «Lasciala aperta» manda dietro il task senza distruggere l'activity: il gioco nel
+                // WebView continua a fare da arbitro mentre si usa un'altra app.
+                PhonePartyScreen(onFinish = ::finish, onBackground = { moveTaskToBack(true) })
             }
         }
     }

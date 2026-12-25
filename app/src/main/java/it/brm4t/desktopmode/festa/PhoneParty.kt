@@ -83,16 +83,22 @@ object PhoneParty : PartyHost {
     private var appContext: Context? = null
     /** Pagina del gioco per gli amici (con lo script della festa); null = sala d'attesa. */
     @Volatile private var friendPage: ByteArray? = null
+    /** HTML del gioco in corso (per rifare la pagina degli amici a «Ricomincia»). */
+    private var friendHtml: String? = null
     private val cache = PhoneTableCache(Party.MAX_SEATS)
     /** Eventi per la pagina dell'host, letti dallo stream SSE ([hostStream]). */
     private val events = PartyEventQueue()
     @Volatile private var streamGen = 0
+    /** Numero della pagina degli amici: cresce a ogni gioco nuovo e a ogni «Ricomincia». */
+    @Volatile private var pageGen = 0
 
     // ------------------------------------------------------------------ PartyHost
 
     override val page: String get() = "festa.html"
     override val title: String get() = "Festa sul telefono"
     override val seats: Int get() = Party.MAX_SEATS
+    /** 15 minuti: chi posa il telefono fra un turno e l'altro ritrova il suo posto (e i suoi punti). */
+    override val seatGraceMs: Long get() = 15 * 60_000L
     override fun seatColor(seat: Int): String = MiniAppParty.DEFAULT_COLORS[seat % MiniAppParty.DEFAULT_COLORS.size]
     override fun pageHtml(): ByteArray? = friendPage
 
@@ -109,7 +115,7 @@ object PhoneParty : PartyHost {
     }
 
     /** Chi entra o rientra in un gioco riceve subito l'ultimo stato e i suoi dati segreti. */
-    override fun welcomeMessages(seat: Int): List<String> = if (friendPage != null) listOf(cache.sync(seat)) else emptyList()
+    override fun welcomeMessages(seat: Int): List<String> = listOf(cache.sync(seat, if (friendPage != null) pageGen else 0))
 
     /** Tutti i giocatori per le pagine: tu al posto 0 e gli amici. */
     private fun tableSeats(): List<TableSeat> =
@@ -145,6 +151,7 @@ object PhoneParty : PartyHost {
         Log.i(TAG, "Festa chiusa")
         game = null
         friendPage = null
+        friendHtml = null
         resetTable()
         Party.stop(this)
         MiniAppServer.stop(TABLE_PORT)
@@ -163,8 +170,11 @@ object PhoneParty : PartyHost {
 
     /** «Ricomincia»: stato dimenticato e pagina ricaricata su tutti i telefoni. */
     fun restart() {
-        if (game == null) return
+        val g = game ?: return
+        val html = friendHtml ?: return
         resetTable()
+        friendPage = PhoneTableCache.friendPage(html, ++pageGen).toByteArray(Charsets.UTF_8)
+        Log.i(TAG, "Ricomincia: ${g.title}")
         hostReload++
         Party.broadcast(PhoneTableCache.RELOAD)
     }
@@ -178,7 +188,9 @@ object PhoneParty : PartyHost {
     suspend fun selectGame(context: Context, g: PhoneGame?) {
         if (g == null) {
             friendPage = null
+            friendHtml = null
             game = null
+            pageGen++
             resetTable()
             Party.broadcast(PhoneTableCache.RELOAD)
             return
@@ -193,7 +205,8 @@ object PhoneParty : PartyHost {
             return
         }
         resetTable()
-        friendPage = PhoneTableCache.friendPage(html).toByteArray(Charsets.UTF_8)
+        friendHtml = html
+        friendPage = PhoneTableCache.friendPage(html, ++pageGen).toByteArray(Charsets.UTF_8)
         game = g
         hostReload++
         error = null

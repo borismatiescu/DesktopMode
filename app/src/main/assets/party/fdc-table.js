@@ -10,6 +10,13 @@
   var NAME_KEY = 'fdc_party_name';
   var FINAL = { replaced: 'Gioco aperto in un\'altra scheda', kick: 'Sei stato tolto dalla festa', bye: 'La festa è finita', left: 'Sei uscito dalla festa' };
   var MAX_ACTION = 3800;
+  // Numero della pagina (dato dal telefono nell'indirizzo dello script): se il gioco è cambiato o
+  // ricominciato mentre eravamo scollegati, al rientro "sync" porta un numero diverso e si ricarica.
+  var PAGE = (function () {
+    var s = document.currentScript && document.currentScript.src || '';
+    var m = /[?&]p=(\d+)/.exec(s);
+    return m ? +m[1] : -1;
+  })();
   var h = {}, cbs = [], ready = false, last = null, priv = null;
   var ws = null, conn = 'connecting', opened = false, fails = 0, retry = 0, pingId = 0, pingTimer = 0, rtt = -1;
   var sent = {}, pending = [];
@@ -110,6 +117,7 @@
         show();
         break;
       case 'sync':
+        if (PAGE >= 0 && m.page !== PAGE) { location.reload(); return; }
         last = m.state; priv = m.private;
         if (!ready) {
           ready = true;
