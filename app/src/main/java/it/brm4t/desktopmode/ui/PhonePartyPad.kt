@@ -59,17 +59,30 @@ internal fun PhonePartyPadScreen(onClose: () -> Unit) {
     // La festa finisce (o passa a Curva): si torna al touchpad.
     LaunchedEffect(PhonePartyPad.available) { if (!PhonePartyPad.available) onClose() }
     BackHandler(onBack = onClose)
-    // I pad si usano in orizzontale: finché è aperto il telefono gira da solo.
+    // I pad si usano in orizzontale: finché è aperto il telefono gira da solo. Come il pad del browser
+    // (BrowserPadUi) lo dice anche alla sessione, se no MainActivity rimette l'orientamento salvato.
     DisposableEffect(Unit) {
         val activity = context as? Activity
+        DesktopSession.padOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        onDispose { activity?.requestedOrientation = DesktopSession.orientation }
+        onDispose {
+            DesktopSession.padOrientation = null
+            activity?.requestedOrientation =
+                if (DesktopSession.mirroring) ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED else DesktopSession.orientation
+        }
     }
     Box(Modifier.fillMaxSize().background(Color(0xFF07080B))) {
         if (url != null) {
             AndroidView(
                 factory = { ctx ->
                     WebView(ctx).apply {
+                        // Tutto lo spazio: senza, il WebView prendeva l'altezza minima e la pagina era tagliata.
+                        layoutParams = android.view.ViewGroup.LayoutParams(
+                            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                        )
+                        // Le pagine dei pad sono disegnate in px: la dimensione dei caratteri di Android non le deve ingrandire.
+                        settings.textZoom = 100
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         settings.mediaPlaybackRequiresUserGesture = false

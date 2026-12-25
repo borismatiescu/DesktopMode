@@ -318,7 +318,8 @@ class KartGame(context: Context) : InternalGame, PartyHost {
             maxSpeed = KartSettings.SPEEDS[speedIdx].second,
             driftSens = KartSettings.DRIFTS[driftIdx].second,
             laps = lapCount,
-            names = NAMES,
+            // Il primo kart è chi ha il telefono: col nome scelto nel ⚙ (di serie "Tu").
+            names = listOf(DesktopSession.playerName) + NAMES.drop(1),
             humans = humans,
             bots = KartSettings.BOTS[botsIdx],
         ).also { it.obstacles = obstaclesFor(t) }

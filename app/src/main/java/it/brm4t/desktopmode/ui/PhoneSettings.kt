@@ -292,6 +292,8 @@ internal fun PhoneSettingsDialog(onOrientationChanged: () -> Unit, onDismiss: ()
                 }
             }
 
+            NameSection()
+
             ControllersSection()
 
             // In fondo: si usa di rado. Icona "Desktop Auto" (serve ad Android Auto per mostrare
@@ -315,6 +317,36 @@ internal fun PhoneSettingsDialog(onOrientationChanged: () -> Unit, onDismiss: ()
             BackupSection()
         }
     }
+}
+
+/**
+ * Il tuo nome nei giochi: posto 0 delle feste delle mini-app, pad del telefono («Gioca col pad»),
+ * il tuo kart in Curva e la lista dei giocatori che vedono gli amici. Vuoto = "Tu".
+ */
+@Composable
+private fun NameSection() {
+    remember { DesktopSession.playerName } // carica il valore salvato
+    var text by remember { mutableStateOf(DesktopSession.partyName) }
+    Section("Il tuo nome nei giochi")
+    androidx.compose.foundation.text.BasicTextField(
+        value = text,
+        onValueChange = { v ->
+            // Al massimo 12 caratteri, come gli amici; si salva mentre si scrive (gli spazi in fondo restano nel campo).
+            text = v.take(it.brm4t.desktopmode.web.PartySeats.MAX_NAME + 4)
+            DesktopSession.choosePartyName(text)
+        },
+        singleLine = true,
+        textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 15.sp),
+        cursorBrush = androidx.compose.ui.graphics.SolidColor(Color.White),
+        modifier = Modifier.fillMaxWidth().phoneSurface(RoundedCornerShape(10.dp), Cell).padding(horizontal = 12.dp, vertical = 12.dp),
+        decorationBox = { inner ->
+            Box {
+                if (text.isEmpty()) Text("Tu", color = Dim, fontSize = 15.sp)
+                inner()
+            }
+        },
+    )
+    Text("Lo vedono gli amici nelle feste e in Curva. Vuoto = «Tu».", color = Dim, fontSize = 11.sp)
 }
 
 /**

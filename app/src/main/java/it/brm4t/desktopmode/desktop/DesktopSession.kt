@@ -690,6 +690,33 @@ object DesktopSession {
 
     private const val KEY_GAME_SITES = "browser_game_sites"
 
+    // --- Il tuo nome nei giochi (feste delle mini-app, Curva, pad del telefono) ---
+
+    /** Nome scelto nel ⚙ del telefono (vuoto = "Tu"). Al massimo 12 caratteri, come quelli degli amici. */
+    var partyName by mutableStateOf("")
+        private set
+    private var partyNameLoaded = false
+
+    /** Il nome da mostrare: quello scelto o "Tu". */
+    val playerName: String
+        get() {
+            if (!partyNameLoaded) {
+                partyNameLoaded = true
+                partyName = prefs?.getString(KEY_PARTY_NAME, "").orEmpty()
+            }
+            return partyName.ifBlank { "Tu" }
+        }
+
+    fun choosePartyName(name: String) {
+        partyNameLoaded = true
+        partyName = it.brm4t.desktopmode.web.PartySeats.cleanName(name)
+        prefs?.edit()?.putString(KEY_PARTY_NAME, partyName)?.apply()
+        // Il pad del telefono già dentro una festa cambia nome subito.
+        it.brm4t.desktopmode.web.Party.renamePhone(playerName)
+    }
+
+    private const val KEY_PARTY_NAME = "party_name"
+
     // --- Controller "esterni": giocatori a parte nelle pagine (vedi PadDevices) ---
 
     /**

@@ -209,7 +209,7 @@ l'hotspot del telefono). È lo stesso collegamento di Curva: **un solo gioco par
 | `fdc.party.input(posto)` | ultimo comando del posto, subito (non è una Promise): `{ x, y, a, b, c, d, start, tilt }` (`tilt` = `{ x, y }` da −1 a 1 se l'amico ha acceso l'inclinazione, altrimenti `null`) |
 | `fdc.party.send(posto, dati)` | manda `dati` (qualsiasi valore JSON, fino a 16 KB) al pad di quel posto |
 | `fdc.party.broadcast(dati)` | a tutti i pad |
-| `fdc.party.players()` | `[{ seat, name, color, connected, rtt, host, phone }]`, compreso il posto 0 (`host: true`, `pad` = posto da cui gioca col pad o `null`) |
+| `fdc.party.players()` | `[{ seat, name, color, connected, rtt, host, phone }]`, compreso il posto 0 (`host: true`, `pad` = posto da cui gioca col pad o `null`). Il `name` del posto 0 è il nome scelto da chi ha il telefono (⚙ → «Il tuo nome nei giochi»): usa quello, non scrivere «Tu» fisso |
 | `fdc.party.info()` | come la risposta di `start` |
 | `fdc.party.panel(modo)` | riquadro Amici: `'full'` (QR e posti), `'mini'` (etichetta «Amici 2/3 · CODICE»), `'hidden'` |
 

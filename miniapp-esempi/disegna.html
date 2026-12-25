@@ -337,7 +337,8 @@ if (party) {
   party.on('host', e => setHostPad(e.pad));
   party.start({ seats: 7, name: 'Disegna e indovina' }).then(r => {
     const me = (r.players || []).find(p => p.seat === 0);
-    if (me && bySeat(0)) bySeat(0).col = me.color;
+    if (me && me.name) hostName = me.name;
+    if (me && bySeat(0)) { bySeat(0).col = me.color; bySeat(0).name = hostName; }
     if (me && me.pad != null) setHostPad(me.pad);
     (r.players || []).filter(p => p.seat > 0 && !bySeat(p.seat)).forEach(p =>
       players.push({ seat: p.seat, name: p.name, col: p.color, score: 0 }));
@@ -345,11 +346,11 @@ if (party) {
   }).catch(e => { partyError = e.message || String(e); render(); });
 }
 
-let hostCol = '#22d3ee';
+let hostCol = '#22d3ee', hostName = 'Tu';   // il nome lo dice fdc.party (players()[0].name, scelto nel ⚙ del telefono)
 function setHostPad(pad) {
   const me = bySeat(0);
   if (pad != null && me) { hostCol = me.col; players = players.filter(p => p !== me); }
-  else if (pad == null && !me) players.unshift({ seat: 0, name: 'Tu', col: hostCol, score: 0 });
+  else if (pad == null && !me) players.unshift({ seat: 0, name: hostName, col: hostCol, score: 0 });
   render(); maybeAllGuessed();
 }
 

@@ -9,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import it.brm4t.desktopmode.desktop.DesktopSession
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
@@ -35,7 +36,7 @@ interface PartyHost {
     /** File in più della pagina su `/m/<nome>` (tipo MIME e contenuto); null = non c'è. */
     fun extraFile(name: String): Pair<String, ByteArray>? = null
     /** Nome di chi gioca col telefono nella lista dei giocatori. */
-    val hostName: String get() = "Telefono"
+    val hostName: String get() = DesktopSession.playerName
     /** Colore del posto (`#rrggbb`), uguale a quello del kart sul monitor. */
     fun seatColor(seat: Int): String
 
@@ -184,6 +185,11 @@ object Party {
         server?.broadcast(text)
     }
 
+    /** Il tuo nome è cambiato (⚙ del telefono): il pad aperto sul telefono lo prende subito. */
+    fun renamePhone(name: String) {
+        server?.renamePhone(name)
+    }
+
     /** Manda via l'amico del posto [seat]: dovrà rimettere il codice (che intanto cambia). */
     fun kick(seat: Int) {
         val s = server ?: return
@@ -245,6 +251,9 @@ internal class PartyServer private constructor(
                 if (f == null) LanResponse.text(404, "Non trovato") else LanResponse(200, f.first, f.second)
             }
             CODE_PATH.matches(req.path) -> {
+                // Già dentro (QR inquadrato di nuovo, «Gioca col pad» riaperto): stesso cookie, quindi
+                // stesso posto. Prima un gettone nuovo dava un secondo posto e il primo restava "scollegato".
+                if (authorized) return LanResponse(303, "text/plain", ByteArray(0), listOf("Location: /"))
                 if (Party.auth.isBlocked(req.ip)) {
                     return page(req, loginPage("Troppi tentativi: riprova tra un minuto"), 429)
                 }
@@ -338,8 +347,9 @@ internal class PartyServer private constructor(
         }
         // Il pad aperto sul telefono stesso arriva da 127.0.0.1: è chi ha il telefono.
         val phone = ws.request.ip == "127.0.0.1" || ws.request.ip == "::1"
+        // Il suo nome è quello scelto nel ⚙ del telefono, non quello salvato nella pagina.
         val seat = synchronized(lock) {
-            seats.join(c.hash, if (phone && name.isEmpty()) "Tu (telefono)" else name)?.also { it.phone = phone }
+            seats.join(c.hash, if (phone) DesktopSession.playerName else name)?.also { it.phone = phone }
         }
         greet(ws, c, seat)
         publish()
@@ -398,6 +408,13 @@ internal class PartyServer private constructor(
             val c = ws.tag as? Conn ?: return@forEach
             if (c.hello && c.seat == 0) greet(ws, c, null)
         }
+    }
+
+    fun renamePhone(name: String) {
+        val changed = synchronized(lock) {
+            seats.all().filter { it.phone && it.name != name }.onEach { it.name = name }.isNotEmpty()
+        }
+        if (changed) publish()
     }
 
     fun kick(seat: Int): String? {
