@@ -1,0 +1,392 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="fdc-party" content="telefono">
+<meta name="fdc-permissions" content="ai">
+<meta name="description" content="Festa sul telefono, da 1 a 8: quiz a scelta multipla, ognuno risponde dal suo telefono. Più sei veloce, più punti. Domande dall'elenco o inventate dall'AI del telefono di chi ospita.">
+<meta name="theme-color" content="#0f766e">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>❓</text></svg>">
+<title>Quiz da telefono</title>
+<!--
+  Quiz da telefono: gioco di esempio per la «Festa sul telefono» di DesktopMode (Forced Desktop Caster).
+  Tutti vedono la stessa pagina sul proprio telefono; quello di chi ospita fa da arbitro.
+  - A ogni domanda quattro risposte: la giusta vale 500 punti + fino a 500 per la velocità.
+  - La risposta giusta resta nella memoria dell'arbitro (fdc.table.save) finché non si scopre.
+  - Col permesso "ai" e il modello dell'Assistente scaricato, le domande le inventa l'AI del telefono
+    di chi ospita (fdc.ai.json) sul tema scelto; quelle venute male si scartano e mancano si prendono
+    dall'elenco DOMANDE: [domanda, giusta, sbagliata, sbagliata, sbagliata].
+-->
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { background: linear-gradient(165deg, #0f5a4f, #0b1d22) fixed; color: #ecfdf9; font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+         font-size: 16px; -webkit-tap-highlight-color: transparent; }
+  #app { min-height: 100%; display: flex; flex-direction: column; padding: 12px 14px 16px; gap: 12px; max-width: 560px; margin: 0 auto; }
+  /* In alto a destra resta libero: sul telefono di chi ospita c'è il pulsante ☰ della festa. */
+  header { display: flex; align-items: center; gap: 8px; min-height: 40px; padding-right: 52px; }
+  header b { font-size: 18px; }
+  .chip { font-size: 13px; padding: 3px 10px; border-radius: 12px; background: #ffffff1f; white-space: nowrap; }
+  .bar { height: 8px; border-radius: 6px; background: #ffffff1a; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: #5eead4; transition: width 1s linear; }
+  h1 { margin: 8px 0 0; font-size: 30px; }
+  p { margin: 0; color: #b5d8d1; line-height: 1.45; }
+  .card { background: #ffffff12; border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+  .q { font-size: 21px; font-weight: 650; line-height: 1.35; text-align: center; padding: 8px 2px; }
+  button { font: inherit; border: 0; border-radius: 14px; padding: 13px 16px; color: #fff; background: #0d9488; cursor: pointer; }
+  button:disabled { opacity: .5; }
+  .answers { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .ans { min-height: 88px; font-size: 17px; font-weight: 650; display: flex; align-items: center; justify-content: center; text-align: center; gap: 6px;
+         position: relative; padding: 10px; }
+  .ans .who { position: absolute; left: 8px; right: 8px; bottom: 4px; font-size: 11px; font-weight: 400; opacity: .9; }
+  .a0 { background: #e11d48; } .a1 { background: #2563eb; } .a2 { background: #ca8a04; } .a3 { background: #16a34a; }
+  .ans.sel { box-shadow: 0 0 0 4px #fff; }
+  .ans.dim { opacity: .3; }
+  .ans.good { box-shadow: 0 0 0 4px #fff, 0 0 18px #fff; }
+  .muted { color: #9cc9c0; font-size: 14px; }
+  .players { display: flex; flex-wrap: wrap; gap: 6px; }
+  .pl { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 12px; background: #ffffff14; font-size: 14px; }
+  .pl.done { background: #22c55e40; }
+  .pl.off { opacity: .45; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; flex: none; display: inline-block; }
+  .seg { display: flex; flex-wrap: wrap; gap: 6px; }
+  .seg button { flex: 1 1 auto; padding: 9px 10px; background: #ffffff1a; font-size: 14px; }
+  .seg button.on { background: #5eead4; color: #042f2e; }
+  .rank { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 14px; background: #ffffff12; font-size: 17px; }
+  .rank .pos { width: 26px; color: #9cc9c0; }
+  .rank .gain { color: #86efac; font-size: 14px; }
+  .rank .pts { margin-left: auto; font-weight: 700; }
+  .big { font-size: 22px; font-weight: 700; text-align: center; }
+  .ok { color: #86efac; } .ko { color: #fda4af; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+'use strict';
+const T = window.fdc && window.fdc.table;
+const app = document.getElementById('app');
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const SHAPES = ['▲', '◆', '●', '■'];
+
+// [domanda, risposta giusta, tre sbagliate] (le stesse del Quiz lampo)
+const DOMANDE = [
+  ['Qual è la capitale dell\'Australia?', 'Canberra', 'Sydney', 'Melbourne', 'Perth'],
+  ['Quanti sono i colori dell\'arcobaleno?', '7', '6', '5', '8'],
+  ['Qual è il fiume più lungo d\'Italia?', 'Po', 'Tevere', 'Adige', 'Arno'],
+  ['In che anno è caduto il Muro di Berlino?', '1989', '1991', '1985', '1979'],
+  ['Chi ha dipinto la Gioconda?', 'Leonardo da Vinci', 'Michelangelo', 'Raffaello', 'Caravaggio'],
+  ['Qual è il pianeta più vicino al Sole?', 'Mercurio', 'Venere', 'Marte', 'Terra'],
+  ['Qual è il simbolo chimico dell\'oro?', 'Au', 'Ag', 'Go', 'Or'],
+  ['Quante zampe ha un ragno?', '8', '6', '10', '12'],
+  ['Qual è la montagna più alta d\'Europa occidentale?', 'Monte Bianco', 'Monte Rosa', 'Cervino', 'Gran Paradiso'],
+  ['Chi ha scritto la Divina Commedia?', 'Dante Alighieri', 'Francesco Petrarca', 'Giovanni Boccaccio', 'Alessandro Manzoni'],
+  ['Qual è l\'oceano più grande?', 'Pacifico', 'Atlantico', 'Indiano', 'Artico'],
+  ['Quanti giocatori ha una squadra di calcio in campo?', '11', '10', '9', '12'],
+  ['In che città si trova la Torre Eiffel?', 'Parigi', 'Lione', 'Marsiglia', 'Bruxelles'],
+  ['Qual è il gas più abbondante nell\'aria?', 'Azoto', 'Ossigeno', 'Anidride carbonica', 'Argon'],
+  ['Chi ha scritto I promessi sposi?', 'Alessandro Manzoni', 'Giovanni Verga', 'Ugo Foscolo', 'Italo Calvino'],
+  ['Quanti lati ha un esagono?', '6', '5', '7', '8'],
+  ['Qual è la regione italiana più grande?', 'Sicilia', 'Piemonte', 'Sardegna', 'Lombardia'],
+  ['Qual è il mammifero più grande?', 'Balenottera azzurra', 'Elefante africano', 'Capodoglio', 'Squalo balena'],
+  ['In che anno l\'uomo è sbarcato sulla Luna?', '1969', '1959', '1972', '1965'],
+  ['Qual è la lingua più parlata come lingua madre?', 'Cinese mandarino', 'Inglese', 'Spagnolo', 'Hindi'],
+  ['Quante ore ci sono in una settimana?', '168', '144', '186', '160'],
+  ['Qual è la capitale del Canada?', 'Ottawa', 'Toronto', 'Montréal', 'Vancouver'],
+  ['Chi ha composto Le quattro stagioni?', 'Antonio Vivaldi', 'Giuseppe Verdi', 'Gioachino Rossini', 'Giacomo Puccini'],
+  ['Qual è il punto di ebollizione dell\'acqua al livello del mare?', '100 °C', '90 °C', '110 °C', '120 °C'],
+  ['Quale vulcano ha distrutto Pompei?', 'Vesuvio', 'Etna', 'Stromboli', 'Vulcano'],
+  ['Qual è il paese più grande del mondo?', 'Russia', 'Canada', 'Cina', 'Stati Uniti'],
+  ['Quanti anni dura un mandato del Presidente della Repubblica italiana?', '7', '5', '6', '4'],
+  ['Qual è l\'organo che pompa il sangue?', 'Cuore', 'Fegato', 'Polmoni', 'Reni'],
+  ['Di che colore è il cavallo bianco di Napoleone?', 'Bianco', 'Nero', 'Grigio', 'Marrone'],
+  ['Qual è la valuta del Giappone?', 'Yen', 'Yuan', 'Won', 'Baht'],
+  ['Chi ha formulato la teoria della relatività?', 'Albert Einstein', 'Isaac Newton', 'Galileo Galilei', 'Niels Bohr'],
+  ['Quante corde ha una chitarra classica?', '6', '4', '5', '7'],
+  ['Qual è il lago più grande d\'Italia?', 'Lago di Garda', 'Lago Maggiore', 'Lago di Como', 'Lago Trasimeno'],
+  ['In che continente si trova l\'Egitto?', 'Africa', 'Asia', 'Europa', 'Oceania'],
+  ['Qual è la radice quadrata di 144?', '12', '14', '11', '16'],
+  ['Chi ha dipinto la Notte stellata?', 'Vincent van Gogh', 'Claude Monet', 'Pablo Picasso', 'Paul Cézanne'],
+  ['Quale pianeta è chiamato il pianeta rosso?', 'Marte', 'Giove', 'Saturno', 'Venere'],
+  ['Qual è la capitale della Spagna?', 'Madrid', 'Barcellona', 'Siviglia', 'Valencia'],
+  ['Quanti minuti dura un tempo di una partita di calcio?', '45', '40', '30', '50'],
+  ['Qual è l\'elemento chimico con simbolo O?', 'Ossigeno', 'Oro', 'Osmio', 'Ozono'],
+  ['In quale città si trova il Colosseo?', 'Roma', 'Verona', 'Napoli', 'Firenze'],
+  ['Qual è il deserto caldo più grande del mondo?', 'Sahara', 'Gobi', 'Kalahari', 'Atacama'],
+  ['Chi ha inventato il telefono (brevetto del 1876)?', 'Alexander Graham Bell', 'Thomas Edison', 'Guglielmo Marconi', 'Nikola Tesla'],
+  ['Quante sono le regioni italiane?', '20', '18', '21', '19'],
+  ['Qual è il metallo liquido a temperatura ambiente?', 'Mercurio', 'Piombo', 'Stagno', 'Zinco'],
+  ['Qual è la capitale del Portogallo?', 'Lisbona', 'Porto', 'Madrid', 'Coimbra'],
+  ['Quanti denti ha un adulto (con i denti del giudizio)?', '32', '28', '30', '36'],
+  ['Chi ha scolpito il David di Firenze?', 'Michelangelo', 'Donatello', 'Bernini', 'Canova'],
+  ['Qual è il più piccolo numero primo?', '2', '1', '3', '0'],
+  ['In che anno è iniziata la Seconda guerra mondiale?', '1939', '1940', '1938', '1941'],
+  ['Qual è lo strumento che misura la pressione atmosferica?', 'Barometro', 'Termometro', 'Igrometro', 'Anemometro'],
+  ['Qual è la stella più vicina alla Terra?', 'Il Sole', 'Proxima Centauri', 'Sirio', 'Betelgeuse'],
+  ['Quale animale è il simbolo del WWF?', 'Panda gigante', 'Tigre', 'Koala', 'Orso polare'],
+  ['Qual è la capitale della Grecia?', 'Atene', 'Salonicco', 'Sparta', 'Creta'],
+  ['Quanti secondi ci sono in un\'ora?', '3600', '360', '6000', '1440'],
+  ['Chi ha scritto Romeo e Giulietta?', 'William Shakespeare', 'Charles Dickens', 'Molière', 'Goethe'],
+  ['Qual è l\'isola più grande del Mediterraneo?', 'Sicilia', 'Sardegna', 'Cipro', 'Corsica'],
+  ['Di quale paese è originaria la pizza margherita?', 'Italia', 'Grecia', 'Francia', 'Spagna'],
+  ['Quante facce ha un cubo?', '6', '4', '8', '12'],
+  ['Qual è la velocità della luce nel vuoto, circa?', '300.000 km/s', '30.000 km/s', '3.000 km/s', '3 milioni di km/s'],
+];
+
+const TIME = 20, REVEAL = 7;
+const TEMI = ['misto', 'storia', 'geografia', 'scienza e natura', 'sport', 'cinema, musica e TV', 'arte e letteratura', 'cucina'];
+
+let S = null;  // stato di tutti
+let P = null;  // la mia risposta (privata): {round, a}
+let H = null;  // solo chi ospita: {deck:[[domanda, giusta, …]], good, answers:{seat:{a, ms}}, t0}
+let AI = null, aiState = null;
+
+if (!T) {
+  app.innerHTML = '<h1>❓ Quiz da telefono</h1><p>Questo gioco si gioca con la <b>Festa sul telefono</b> di DesktopMode: ' +
+    'apri DesktopMode sul telefono senza monitor, tocca l\'icona 🎉 e scegli «Quiz da telefono». Gli amici entrano col QR.</p>';
+} else {
+  T.on('state', s => { S = s; render(); });
+  T.on('private', p => { P = p; render(); });
+  T.on('players', () => { if (T.isHost && S) hostPlayers(); render(); });
+  T.ready(() => {
+    if (T.isHost) {
+      H = T.saved();
+      if (!T.state() || !H) { S = fresh(); H = { deck: [], good: -1, answers: {}, t0: 0 }; push(); }
+      // Una generazione interrotta (pagina ricaricata) non riparte da sola: si torna in sala.
+      if (S.phase === 'gen') { S.phase = 'lobby'; push(); }
+      // Un tempo di domanda interrotto riparte da capo per non dare punti a caso.
+      if (S.phase === 'q') H.t0 = performance.now() - (TIME - (S.left || TIME)) * 1000;
+      T.menu([{ id: 'skip', label: '⏭ Avanti subito' }, { id: 'end', label: '🏁 Classifica finale' }]);
+      T.on('menu', id => { if (id === 'skip') advance(); if (id === 'end' && S.phase !== 'lobby') end(); });
+      T.on('action', onAction);
+      AI = window.fdc.ai || null;
+      if (AI) AI.status().then(s => { aiState = s; if (s.ready && S.phase === 'lobby' && S.theme < 0) { S.theme = 0; push(); } render(); })
+        .catch(() => { aiState = null; render(); });
+      setInterval(tick, 1000);
+    }
+    render();
+  });
+}
+
+// ------------------------------------------------------------------ arbitro (telefono di chi ospita)
+
+function fresh() { return { phase: 'lobby', round: 0, total: 10, theme: -1, gen: 0, genErr: '', q: '', opts: [], left: null, done: [], reveal: null, scores: {}, names: {}, ai: false }; }
+function push() { T.save(H); T.state(S); }
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; }
+const active = () => T.players.filter(p => p.connected && S.scores[p.seat] != null).map(p => p.seat);
+function nameOf(seat) { const p = T.player(seat); return p ? p.name : (S && S.names[seat]) || ('Posto ' + seat); }
+
+function hostPlayers() {
+  T.players.forEach(p => { S.names[p.seat] = p.name; });
+  if (S.phase === 'q') checkAllDone();
+  push();
+}
+
+const AI_SYSTEM = 'Sei l\'autore di un quiz televisivo italiano per famiglie. Scrivi domande corrette, chiare e ' +
+  'verificabili, con risposte brevi. Non inventare fatti: se non sei sicuro di una domanda, scegline un\'altra.';
+
+/** Una domanda dell'AI in forma [testo, giusta, 3 sbagliate], o null se è venuta male. */
+function clean(x) {
+  if (!x || typeof x.domanda !== 'string' || typeof x.giusta !== 'string' || !Array.isArray(x.sbagliate)) return null;
+  const t = s => String(s).trim();
+  const all = [t(x.giusta), ...x.sbagliate.slice(0, 3).map(t)];
+  if (all.length < 4 || all.some(s => !s || s.length > 60) || new Set(all.map(s => s.toLowerCase())).size < 4) return null;
+  const q = t(x.domanda);
+  return q.length >= 8 && q.length <= 180 ? [q, ...all] : null;
+}
+
+/** Domande dell'AI sul tema scelto, 5 alla volta (si vede l'avanzamento su tutti i telefoni). */
+async function aiDeck(total, theme) {
+  const out = [];
+  for (let tries = 0; out.length < total && tries < Math.ceil(total / 5) + 2; tries++) {
+    const need = Math.min(5, total - out.length);
+    const avoid = out.length ? ' Non ripetere queste: ' + out.map(o => o[0]).join(' | ') + '.' : '';
+    try {
+      const list = await AI.json(
+        `Inventa ${need} domande da quiz a scelta multipla, in italiano, sul tema «${theme}», difficoltà media. ` +
+        `Ogni domanda ha una sola risposta giusta e tre sbagliate ma credibili, tutte di massimo 5 parole.${avoid} ` +
+        'Formato: [{"domanda":"...","giusta":"...","sbagliate":["...","...","..."]}]',
+        { system: AI_SYSTEM, temperature: 0.9, maxTokens: 1400 });
+      (Array.isArray(list) ? list : [list]).map(clean).filter(Boolean).forEach(x => {
+        if (out.length < total && !out.some(o => o[0].toLowerCase() === x[0].toLowerCase())) out.push(x);
+      });
+    } catch (e) {
+      S.genErr = e.message || String(e);
+      if (/permesso|scaricato/i.test(S.genErr)) break;
+    }
+    if (S.phase !== 'gen') return null; // annullata
+    S.gen = out.length; push();
+  }
+  return out;
+}
+
+async function start() {
+  const total = S.total, theme = S.theme;
+  const keep = { total, theme };
+  S = Object.assign(fresh(), keep);
+  T.players.forEach(p => { S.scores[p.seat] = 0; S.names[p.seat] = p.name; });
+  let deck = [];
+  if (theme >= 0 && AI && aiState && aiState.ready) {
+    S.phase = 'gen'; S.gen = 0; S.ai = true; push();
+    deck = (await aiDeck(total, TEMI[theme])) || [];
+    if (S.phase !== 'gen') return;
+  }
+  shuffle(DOMANDE.slice()).filter(d => !deck.some(o => o[0] === d[0])).slice(0, total - deck.length).forEach(d => deck.push(d));
+  H = { deck, good: -1, answers: {}, t0: 0 };
+  next();
+}
+
+function next() {
+  if (S.round >= S.total) return end();
+  T.players.forEach(p => { if (S.scores[p.seat] == null) S.scores[p.seat] = 0; S.names[p.seat] = p.name; });
+  const [text, good, ...bad] = H.deck[S.round];
+  const opts = shuffle([good, ...bad]);
+  S.round++;
+  S.phase = 'q'; S.q = text; S.opts = opts; S.left = TIME; S.done = []; S.reveal = null;
+  H.good = opts.indexOf(good); H.answers = {}; H.t0 = performance.now();
+  push();
+}
+
+function onAction(seat, a) {
+  if (!S || S.phase !== 'q' || !a || S.scores[seat] == null || a.round !== S.round) return;
+  if (!(a.a >= 0 && a.a < 4) || H.answers[seat]) return;
+  H.answers[seat] = { a: a.a | 0, ms: Math.round(performance.now() - H.t0) };
+  S.done.push(seat);
+  T.private(seat, { round: S.round, a: a.a | 0 });
+  if (!checkAllDone()) push();
+}
+
+function checkAllDone() {
+  const act = active();
+  if (!act.length || !act.every(s => S.done.includes(s))) return false;
+  reveal();
+  return true;
+}
+
+function reveal() {
+  const gains = {}, picks = {};
+  Object.keys(H.answers).forEach(k => {
+    const r = H.answers[k], seat = +k;
+    picks[seat] = r.a;
+    if (r.a === H.good) {
+      const g = 500 + Math.round(500 * Math.max(0, 1 - r.ms / (TIME * 1000)));
+      gains[seat] = g; S.scores[seat] = (S.scores[seat] || 0) + g;
+    }
+  });
+  S.phase = 'reveal'; S.left = REVEAL; S.reveal = { good: H.good, picks, gains };
+  push();
+}
+
+function end() { S.phase = 'end'; S.left = null; push(); }
+
+function advance() {
+  if (S.phase === 'q') reveal();
+  else if (S.phase === 'reveal') next();
+  else if (S.phase === 'gen') { S.phase = 'lobby'; push(); }
+}
+
+function tick() {
+  if (!S || S.left == null || (S.phase !== 'q' && S.phase !== 'reveal')) return;
+  S.left--;
+  if (S.left <= 0) { S.left = 0; advance(); } else T.state(S);
+}
+
+// ------------------------------------------------------------------ pagina (uguale per tutti)
+
+function playersHtml(doneList) {
+  return '<div class="players">' + T.players.filter(p => S.scores[p.seat] != null || S.phase === 'lobby').map(p =>
+    '<span class="pl' + (doneList && doneList.includes(p.seat) ? ' done' : '') + (p.connected ? '' : ' off') + '">' +
+    '<i class="dot" style="background:' + esc(p.color) + '"></i>' + esc(p.name) + (p.seat === T.me.seat ? ' (tu)' : '') + '</span>').join('') + '</div>';
+}
+
+function ranking(withGain) {
+  return Object.keys(S.scores).map(Number).sort((a, b) => S.scores[b] - S.scores[a]).map((s, i) =>
+    '<div class="rank"><span class="pos">' + (i + 1) + '°</span>' + (i === 0 && S.phase === 'end' ? '🏆 ' : '') + esc(nameOf(s)) +
+    (s === T.me.seat ? ' (tu)' : '') + (withGain && S.reveal && S.reveal.gains[s] ? ' <span class="gain">+' + S.reveal.gains[s] + '</span>' : '') +
+    '<span class="pts">' + S.scores[s] + '</span></div>').join('');
+}
+
+function render() {
+  if (!T || !S || !T.me) return;
+  const me = T.me.seat;
+  const host = T.players.find(p => p.seat === 0);
+  const hostName = esc(host ? host.name : 'chi ospita');
+  const playing = S.scores[me] != null;
+  let h = '<header><b>❓ Quiz</b>' + (S.round ? '<span class="chip">' + S.round + '/' + S.total + '</span>' : '') +
+    (S.ai ? '<span class="chip">AI</span>' : '') + '</header>';
+  if (S.phase === 'lobby') {
+    h += '<h1>Quiz da telefono</h1><div class="card"><p>Quattro risposte, una sola giusta: rispondi dal tuo telefono. ' +
+      'La giusta vale 500 punti, più fino a 500 se sei veloce.</p></div>';
+    h += '<div class="card"><p class="muted">Al tavolo</p>' + playersHtml() + '</div>';
+    if (T.isHost) {
+      h += '<div class="card"><p class="muted">Domande</p><div class="seg">' + [5, 10, 15].map(n =>
+        '<button data-n="' + n + '" class="' + (S.total === n ? 'on' : '') + '">' + n + '</button>').join('') + '</div>';
+      if (aiState && aiState.ready) {
+        h += '<p class="muted">Domande dell\'AI sul tema</p><div class="seg">' +
+          '<button data-t="-1" class="' + (S.theme < 0 ? 'on' : '') + '">Elenco</button>' +
+          TEMI.map((t, i) => '<button data-t="' + i + '" class="' + (S.theme === i ? 'on' : '') + '">' + esc(t) + '</button>').join('') + '</div>';
+      } else if (AI) {
+        h += '<p class="muted">Domande dall\'elenco. Per farle inventare all\'AI scarica il modello dall\'app Assistente del desktop.</p>';
+      }
+      h += '<button id="go">Inizia</button></div>';
+    } else {
+      h += '<p class="muted" style="text-align:center">Aspettiamo che ' + hostName + ' inizi…</p>';
+    }
+  } else if (S.phase === 'gen') {
+    h += '<h1>Un attimo…</h1><div class="card"><p class="big">🤖 L\'AI di ' + hostName + ' sta inventando le domande</p>' +
+      '<div class="bar"><i style="width:' + Math.round(100 * S.gen / S.total) + '%"></i></div><p class="muted" style="text-align:center">' +
+      S.gen + ' di ' + S.total + ' (sul tema «' + esc(TEMI[S.theme]) + '»)</p>' + (S.genErr ? '<p class="ko">' + esc(S.genErr) + '</p>' : '') + '</div>';
+    if (T.isHost) h += '<button id="cancel">Annulla</button>';
+  } else if (S.phase === 'q' || S.phase === 'reveal') {
+    const rev = S.phase === 'reveal' ? S.reveal : null;
+    const mine = P && P.round === S.round ? P.a : null;
+    h += '<div class="bar"><i style="width:' + Math.round(100 * (S.left || 0) / (rev ? REVEAL : TIME)) + '%"></i></div>';
+    h += '<div class="card"><div class="q">' + esc(S.q) + '</div></div><div class="answers">';
+    S.opts.forEach((o, i) => {
+      let cls = 'ans a' + i;
+      if (rev) cls += i === rev.good ? ' good' : ' dim';
+      else if (mine != null) cls += i === mine ? ' sel' : ' dim';
+      const who = rev ? Object.keys(rev.picks).filter(k => rev.picks[k] === i).map(k => nameOf(+k)).join(', ') : '';
+      h += '<button class="' + cls + '" data-a="' + i + '"' + (rev || mine != null || !playing ? ' disabled' : '') + '>' +
+        SHAPES[i] + ' ' + esc(o) + (who ? '<span class="who">' + esc(who) + '</span>' : '') + '</button>';
+    });
+    h += '</div>';
+    if (rev) {
+      const g = rev.gains[me];
+      h += '<p class="big ' + (g ? 'ok' : 'ko') + '">' + (!playing ? 'Entri dalla prossima domanda' : g ? '✔ Giusto! +' + g : mine != null || rev.picks[me] != null ? '✘ Sbagliato' : '⏱ Tempo scaduto') + '</p>';
+      h += ranking(true);
+      if (T.isHost) h += '<button id="next">' + (S.round >= S.total ? 'Classifica' : 'Prossima domanda') + '</button>';
+    } else {
+      h += '<p class="muted" style="text-align:center">' + (!playing ? 'Entri dalla prossima domanda' : mine != null ? 'Risposta data: aspettiamo gli altri…' : '⏱ ' + S.left + ' s') +
+        '</p><div class="card"><p class="muted">Hanno risposto ' + S.done.length + ' su ' + Object.keys(S.scores).length + '</p>' + playersHtml(S.done) + '</div>';
+    }
+  } else if (S.phase === 'end') {
+    h += '<h1>Classifica</h1>' + ranking(false);
+    if (T.isHost) h += '<button id="again">Nuova partita</button>';
+    else h += '<p class="muted" style="text-align:center">' + hostName + ' può farne un\'altra.</p>';
+  }
+  app.innerHTML = h;
+}
+
+app.addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b || !T || b.disabled) return;
+  if (b.dataset.a != null) {
+    // Subito evidenziata qui; l'arbitro conferma in privato (resta anche ricaricando la pagina).
+    P = { round: S.round, a: +b.dataset.a };
+    T.action({ round: S.round, a: +b.dataset.a });
+    render();
+    return;
+  }
+  if (!T.isHost) return;
+  if (b.dataset.n) { S.total = +b.dataset.n; push(); }
+  else if (b.dataset.t != null) { S.theme = +b.dataset.t; push(); }
+  else if (b.id === 'go') start();
+  else if (b.id === 'cancel') { S.phase = 'lobby'; push(); }
+  else if (b.id === 'next') advance();
+  else if (b.id === 'again') { const keep = { total: S.total, theme: S.theme }; S = Object.assign(fresh(), keep); T.players.forEach(p => { S.names[p.seat] = p.name; }); push(); }
+});
+</script>
+</body>
+</html>
