@@ -299,7 +299,8 @@ let phase = 'lobby', order = [], turn = 0, drawer = null, word = '', opts = [], 
 let strokes = [], tStart = 0, timer = 0, used = new Set(), firstOk = false;
 
 function statusOf(p) {
-  const base = { phase, turn, score: p.score, gain: p.gain || 0, place: p.place || 0, late: !!p.late };
+  // mine = parola già scelta (null = ancora da scegliere): un pad ricaricato non la fa rifare.
+  const base = { phase, turn, score: p.score, gain: p.gain || 0, place: p.place || 0, late: !!p.late, mine: p.guess == null ? null : p.guess };
   if (phase === 'draw' || phase === 'reveal') {
     base.drawer = p === drawer;
     if (p === drawer) base.word = word; else base.opts = opts;
@@ -316,7 +317,8 @@ if (party) {
     const p = { seat: e.seat, name: e.name, col: e.color, score: 0, late: phase === 'draw' };
     players.push(p); sendTo(p); render();
   });
-  party.on('player', e => { const p = bySeat(e.seat); if (p) { p.name = e.name; p.off = !e.connected; render(); } });
+  // Tornato (schermo riacceso, pad riaperto): la sua pagina può essere ripartita da zero, gli si rimanda lo stato.
+  party.on('player', e => { const p = bySeat(e.seat); if (p) { p.name = e.name; p.off = !e.connected; if (e.connected) sendTo(p); render(); } });
   party.on('leave', e => {
     const p = bySeat(e.seat);
     players = players.filter(q => q.seat !== e.seat);

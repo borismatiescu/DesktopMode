@@ -51,6 +51,17 @@ object PhonePartyPad {
     val available: Boolean get() = MiniAppParty.appId != null && Party.active && Party.localUrl != null
 }
 
+@Composable
+private fun PadPill(label: String, onClick: () -> Unit) {
+    Text(
+        label,
+        color = Color.White,
+        fontSize = 12.sp,
+        modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(Color(0x99000000))
+            .clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 4.dp),
+    )
+}
+
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 internal fun PhonePartyPadScreen(onClose: () -> Unit) {
@@ -96,14 +107,18 @@ internal fun PhonePartyPadScreen(onClose: () -> Unit) {
                 modifier = Modifier.fillMaxSize(),
             )
         }
-        // In alto al centro, piccolo: le pagine dei pad hanno i loro pulsanti ai lati.
-        Text(
-            "✕ Touchpad",
-            color = Color.White,
-            fontSize = 12.sp,
-            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 2.dp)
-                .clip(RoundedCornerShape(10.dp)).background(Color(0x99000000))
-                .clickable(onClick = onClose).padding(horizontal = 10.dp, vertical = 4.dp),
-        )
+        // In alto al centro, piccoli: le pagine dei pad hanno i loro pulsanti ai lati.
+        // Touchpad = resti in gioco col pad (il posto resta tuo, «Torna al pad» lo riapre);
+        // Esci dal pad = lasci il posto e tornano tastiera e controller (posto 0).
+        androidx.compose.foundation.layout.Row(
+            Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 2.dp),
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+        ) {
+            PadPill("✕ Touchpad", onClose)
+            PadPill("Esci dal pad") {
+                Party.releasePhone()
+                onClose()
+            }
+        }
     }
 }

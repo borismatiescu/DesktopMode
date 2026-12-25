@@ -185,6 +185,17 @@ object Party {
         server?.broadcast(text)
     }
 
+    /** Posto del pad aperto sul telefono stesso («Gioca col pad»), anche se ora è chiuso; null = nessuno. */
+    val phoneSeat: Int? get() = players.firstOrNull { it.phone }?.seat
+
+    /**
+     * «Esci dal pad»: il telefono lascia subito il suo posto (senza aspettare il minuto che si tiene a
+     * chi si scollega), così il gioco rimette il posto 0 con tastiera e controller.
+     */
+    fun releasePhone() {
+        server?.releasePhone()
+    }
+
     /** Il tuo nome è cambiato (⚙ del telefono): il pad aperto sul telefono lo prende subito. */
     fun renamePhone(name: String) {
         server?.renamePhone(name)
@@ -408,6 +419,20 @@ internal class PartyServer private constructor(
             val c = ws.tag as? Conn ?: return@forEach
             if (c.hello && c.seat == 0) greet(ws, c, null)
         }
+    }
+
+    fun releasePhone() {
+        val freed = synchronized(lock) { seats.all().filter { it.phone }.onEach { seats.free(it.hash) } }
+        if (freed.isEmpty()) return
+        freed.forEach { s ->
+            byHash.remove(s.hash)?.let { ws ->
+                (ws.tag as? Conn)?.seat = 0
+                ws.sendText("""{"t":"left"}""")
+                lan.later(200) { ws.close() }
+            }
+        }
+        promote()
+        publish(freed.map { it.seat })
     }
 
     fun renamePhone(name: String) {

@@ -275,7 +275,8 @@ const party = window.fdc && fdc.party;
 let partyError = '';
 
 function statusOf(p) {
-  return { phase, n: qi + 1, total: TOTAL, score: p.score, ok: !!p.ok, gain: p.gain || 0, place: p.place || 0, late: !!p.late };
+  // mine = risposta già data (null = ancora da dare): un pad ricaricato non la fa rifare.
+  return { phase, n: qi + 1, total: TOTAL, score: p.score, ok: !!p.ok, gain: p.gain || 0, place: p.place || 0, late: !!p.late, mine: p.answer == null ? null : p.answer };
 }
 function sendTo(p) { if (party && p.seat > 0 && !p.local) party.send(p.seat, statusOf(p)).catch(() => {}); }
 function sendAll() { players.forEach(sendTo); }
@@ -286,7 +287,8 @@ if (party) {
     const p = { seat: e.seat, name: e.name, col: e.color, score: 0, late: phase === 'q' };
     players.push(p); sendTo(p); render();
   });
-  party.on('player', e => { const p = bySeat(e.seat); if (p) { p.name = e.name; p.off = !e.connected; render(); } });
+  // Tornato (schermo riacceso, pad riaperto): la sua pagina può essere ripartita da zero, gli si rimanda lo stato.
+  party.on('player', e => { const p = bySeat(e.seat); if (p) { p.name = e.name; p.off = !e.connected; if (e.connected) sendTo(p); render(); } });
   party.on('leave', e => { players = players.filter(p => p.seat !== e.seat); render(); maybeAllAnswered(); });
   party.on('message', e => {
     if (e.data === 'via') return next();

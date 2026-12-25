@@ -195,7 +195,7 @@ if (party) {
     removeBot();
     sendTo(bySeat(e.seat), statusOf(bySeat(e.seat)));
   });
-  party.on('player', e => { const p = bySeat(e.seat); if (p) { p.name = e.name; p.off = !e.connected; } });
+  party.on('player', e => { const p = bySeat(e.seat); if (p) { p.name = e.name; p.off = !e.connected; if (e.connected) sendTo(p, statusOf(p)); } });
   party.on('leave', e => {
     const p = bySeat(e.seat);
     if (!p) return;

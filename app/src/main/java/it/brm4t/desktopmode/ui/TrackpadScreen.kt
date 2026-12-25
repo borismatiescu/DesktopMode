@@ -350,15 +350,29 @@ fun TrackpadScreen(
             val extras: @Composable () -> Unit = {
                 // Festa di una mini-app: chi ha il telefono può giocare con lo stesso pad degli amici.
                 if (PhonePartyPad.available) {
-                    Text(
-                        "🎮 Gioca anche tu col pad della festa",
-                        color = Color.White,
-                        fontSize = 14.sp,
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                            .background(it.brm4t.desktopmode.ui.theme.Fdc.accentFill)
-                            .clickable { PhonePartyPad.open = true }
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                    )
+                    // Posto ancora tuo (pad chiuso col ✕): si torna al pad, o si esce e tornano tastiera e controller.
+                    val held = it.brm4t.desktopmode.web.Party.phoneSeat != null
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            if (held) "🎮 Torna al pad (sei ancora in gioco)" else "🎮 Gioca anche tu col pad della festa",
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            modifier = Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
+                                .background(it.brm4t.desktopmode.ui.theme.Fdc.accentFill)
+                                .clickable { PhonePartyPad.open = true }
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                        )
+                        if (held) {
+                            Text(
+                                "Esci dal pad",
+                                color = Color.White,
+                                fontSize = 14.sp,
+                                modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(Color(0xFF2E3138))
+                                    .clickable { it.brm4t.desktopmode.web.Party.releasePhone() }
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                            )
+                        }
+                    }
                 }
                 if (!pcKeyboardOpen) {
                     keyboardTarget?.let { target -> KeyboardPanel(target, onClose = ::closeKeyboard, showRequest = showImeRequest) }

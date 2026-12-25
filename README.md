@@ -190,7 +190,9 @@ l'hotspot del telefono). È lo stesso collegamento di Curva: **un solo gioco par
    accumulare gli eventi `input`. Per il resto (pronto, scelte, risposte) usa i messaggi.
 5. Manda ai pad solo quando cambia qualcosa (ogni `send` è una chiamata): fase, punti, «fuori!».
 6. Un amico può cadere e rientrare (il cookie gli ridà lo stesso posto per un minuto): gestisci `player`
-   (`connected: false`) e `leave` (posto liberato davvero).
+   (`connected: false`) e `leave` (posto liberato davvero). Quando torna (`player` con `connected: true`)
+   **rimandagli subito lo stato** (fase, domanda, cosa ha già risposto): la sua pagina può essere ripartita
+   da zero (schermo spento, pad riaperto) e senza aspetterebbe la fase dopo.
 7. Per sterzare **inclinando il telefono** (giochi di guida): nel pad un pulsante che chiama
    `fdc.pad.motion.start()` (serve un tocco; da http il pad passa da solo all'https) e sul monitor
    `fdc.party.input(posto).tilt` (`null` se l'amico non l'ha acceso). Lascia sempre anche i pulsanti.
