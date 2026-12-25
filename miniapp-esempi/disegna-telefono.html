@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="fdc-party" content="telefono">
+<meta name="description" content="Festa sul telefono, da 2 a 8: a turno uno disegna sul suo telefono la parola segreta, gli altri vedono il disegno dal vivo e scrivono cosa è. Più sei veloce, più punti.">
+<meta name="theme-color" content="#c2410c">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>✏️</text></svg>">
+<title>Disegna e indovina da telefono</title>
+<!--
+  Disegna e indovina da telefono: gioco di esempio per la «Festa sul telefono» di DesktopMode.
+  A turno uno disegna la parola segreta (arriva solo a lui, con fdc.table.private), gli altri
+  vedono il disegno dal vivo e scrivono cosa è. Il telefono di chi ospita fa da arbitro.
+  - Il disegno viaggia a pezzetti: chi disegna manda i punti con fdc.table.action (pochi alla
+    volta, molto sotto i 3 KB), l'arbitro li passa subito a tutti con fdc.table.event (non resta)
+    e ogni secondo e mezzo rimette tutto il disegno nello stato (resta: chi rientra lo rivede).
+  - Punti: chi indovina prende di più se è veloce (10, 8, 6, 5, 4…), chi disegna 3 per ognuno
+    che indovina. Coordinate da 0 a 1000 su un foglio quadrato.
+-->
+<style>
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; height: 100%; }
+  body { background: linear-gradient(165deg, #7c2d12, #1c1210) fixed; color: #fff7ed; font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+         font-size: 16px; -webkit-tap-highlight-color: transparent; }
+  #app { min-height: 100%; display: flex; flex-direction: column; padding: 12px 14px 16px; gap: 10px; max-width: 560px; margin: 0 auto; }
+  /* In alto a destra resta libero: sul telefono di chi ospita c'è il pulsante ☰ della festa. */
+  header { display: flex; align-items: center; gap: 8px; min-height: 40px; padding-right: 52px; }
+  header b { font-size: 18px; }
+  .chip { font-size: 13px; padding: 3px 10px; border-radius: 12px; background: #ffffff1f; white-space: nowrap; }
+  .timer.low { background: #ef4444; }
+  h1 { margin: 8px 0 0; font-size: 28px; }
+  p { margin: 0; color: #fed7aa; line-height: 1.45; }
+  .card { background: #ffffff12; border-radius: 16px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+  .muted { color: #fdba74; font-size: 14px; opacity: .9; }
+  button { font: inherit; border: 0; border-radius: 14px; padding: 12px 16px; color: #fff; background: #ea580c; cursor: pointer; }
+  button:disabled { opacity: .5; }
+  .alt { background: #ffffff1f; }
+  .word { font-size: 22px; font-weight: 750; letter-spacing: 4px; text-align: center; }
+  .word.secret { letter-spacing: 1px; color: #fde047; }
+  #sheet { position: relative; width: 100%; aspect-ratio: 1 / 1; background: #fff; border-radius: 14px; overflow: hidden; touch-action: none; }
+  #sheet canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+  #tools { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .sw { width: 34px; height: 34px; border-radius: 50%; border: 3px solid transparent; padding: 0; }
+  .sw.on { border-color: #fff; }
+  .sz { padding: 6px 10px; background: #ffffff1f; font-size: 14px; }
+  .sz.on { background: #fde047; color: #422006; }
+  input { font: inherit; font-size: 18px; width: 100%; padding: 12px 14px; border-radius: 14px; border: 1px solid #ffffff33; background: #1c1210; color: #fff; outline: none; }
+  input:focus { border-color: #fde047; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .grow { flex: 1; min-width: 0; }
+  .feed { display: flex; flex-direction: column; gap: 3px; max-height: 140px; overflow: auto; font-size: 14px; }
+  .feed .ok { color: #86efac; font-weight: 700; }
+  .players { display: flex; flex-wrap: wrap; gap: 6px; }
+  .pl { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 12px; background: #ffffff14; font-size: 14px; }
+  .pl.done { background: #22c55e40; }
+  .pl.drawer { background: #fde04740; }
+  .pl.off { opacity: .45; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; flex: none; display: inline-block; }
+  .seg { display: flex; gap: 6px; }
+  .seg button { flex: 1; padding: 9px 0; background: #ffffff1a; }
+  .seg button.on { background: #fde047; color: #422006; }
+  .rank { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 14px; background: #ffffff12; font-size: 17px; }
+  .rank .pos { width: 26px; color: #fdba74; }
+  .rank .pts { margin-left: auto; font-weight: 700; }
+  .hint { color: #fca5a5; font-size: 14px; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+'use strict';
+const T = window.fdc && window.fdc.table;
+const app = document.getElementById('app');
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+const PAROLE = ['gatto', 'cane', 'casa', 'albero', 'sole', 'luna', 'stella', 'pesce', 'fiore', 'mela', 'banana', 'pizza', 'gelato',
+  'bicicletta', 'macchina', 'aereo', 'nave', 'treno', 'ombrello', 'occhiali', 'chiave', 'cappello', 'scarpa', 'orologio', 'telefono',
+  'chitarra', 'libro', 'candela', 'farfalla', 'ragno', 'serpente', 'elefante', 'giraffa', 'coniglio', 'tartaruga', 'balena', 'castello',
+  'montagna', 'vulcano', 'nuvola', 'arcobaleno', 'fulmine', 'pupazzo di neve', 'razzo', 'robot', 'fantasma', 'corona', 'spada', 'faro',
+  'ponte', 'tenda', 'palloncino', 'torta', 'caffè', 'forchetta', 'lampadina', 'forbici', 'martello', 'matita', 'zaino', 'regalo',
+  'bandiera', 'ancora', 'cuore', 'pinguino', 'lumaca', 'ape', 'fragola', 'carota', 'uovo', 'piramide', 'drago', 'sirena', 'pirata',
+  'aquilone', 'altalena', 'scala', 'finestra', 'divano', 'televisore', 'computer', 'microfono', 'tamburo', 'trombone', 'cactus', 'fungo'];
+const COLORI = ['#111111', '#ef4444', '#3b82f6', '#22c55e', '#f59e0b', '#a855f7', '#ffffff'];
+const TURN_S = 80, REVEAL_S = 6, PUSH_MS = 1500;
+
+let S = null, P = null, H = null;
+// Chi disegna: il suo disegno locale vale più dello stato (che arriva un po' in ritardo).
+let mine = null, color = COLORI[0], size = 6, pending = null, flushTimer = 0, drawing = null, myTurnKey = '';
+
+if (!T) {
+  app.innerHTML = '<h1>✏️ Disegna e indovina</h1><p>Questo gioco si gioca con la <b>Festa sul telefono</b> di DesktopMode: ' +
+    'apri DesktopMode sul telefono senza monitor, tocca l\'icona 🎉 e scegli «Disegna e indovina da telefono». Gli amici entrano col QR.</p>';
+}
+
+// ------------------------------------------------------------------ pagina: zone fisse
+// Foglio, strumenti e campo della risposta non si ridisegnano mai (perderebbero disegno, testo e tastiera).
+if (T) app.innerHTML = '<div id="hd"></div><div id="top"></div>' +
+  '<div id="sheet" hidden><canvas id="cv"></canvas></div>' +
+  '<div id="tools" hidden>' + COLORI.map((c, i) => '<button class="sw' + (i === 0 ? ' on' : '') + '" data-c="' + c + '" style="background:' + c + '"></button>').join('') +
+  '<button class="sz" data-s="3">fine</button><button class="sz on" data-s="6">medio</button><button class="sz" data-s="14">grosso</button>' +
+  '<button class="sz" id="clear">🗑</button></div>' +
+  '<form id="guessForm" class="row" hidden><input id="guess" class="grow" maxlength="30" autocomplete="off" placeholder="Cos\'è?"><button>Prova</button></form>' +
+  '<p class="hint" id="hint"></p><div id="bot" style="display:flex;flex-direction:column;gap:10px"></div>';
+const $ = id => document.getElementById(id);
+const cv = $('cv'), ctx = cv ? cv.getContext('2d') : null;
+
+function fit() {
+  if (!cv) return;
+  const r = cv.getBoundingClientRect();
+  const w = Math.max(1, Math.round(r.width * (window.devicePixelRatio || 1)));
+  if (cv.width !== w) { cv.width = w; cv.height = w; repaint(); }
+}
+addEventListener('resize', fit);
+
+function strokeTo(st, from) {
+  const k = cv.width / 1000, p = st.p;
+  ctx.strokeStyle = st.c; ctx.fillStyle = st.c; ctx.lineWidth = st.w * k; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  if (p.length === 2 && from === 0) { ctx.beginPath(); ctx.arc(p[0] * k, p[1] * k, st.w * k / 2, 0, 7); ctx.fill(); return; }
+  ctx.beginPath();
+  const s = Math.max(0, from - 2);
+  ctx.moveTo(p[s] * k, p[s + 1] * k);
+  for (let i = s + 2; i < p.length; i += 2) ctx.lineTo(p[i] * k, p[i + 1] * k);
+  ctx.stroke();
+}
+function repaint() {
+  if (!ctx) return;
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  const list = iDraw() && mine ? mine : (S && S.strokes) || [];
+  list.forEach(st => strokeTo(st, 0));
+}
+
+function iDraw() { return S && S.phase === 'draw' && T.me && S.drawer === T.me.seat; }
+
+// --- disegnare (solo chi ha il turno)
+function pt(e) {
+  const r = cv.getBoundingClientRect();
+  return [Math.round(Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * 1000), Math.round(Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) * 1000)];
+}
+if (cv) {
+  cv.addEventListener('pointerdown', e => {
+    if (!iDraw()) return;
+    e.preventDefault();
+    try { cv.setPointerCapture(e.pointerId); } catch (_) { /* alcuni browser: tocco già finito */ }
+    const p = pt(e);
+    drawing = { s: mine.length, c: color, w: size, p: p.slice() };
+    mine.push(drawing);
+    strokeTo(drawing, 0);
+    queue(drawing.s, p, true);
+  });
+  cv.addEventListener('pointermove', e => {
+    if (!drawing) return;
+    const p = pt(e), q = drawing.p;
+    if (Math.abs(p[0] - q[q.length - 2]) + Math.abs(p[1] - q[q.length - 1]) < 4) return;
+    q.push(p[0], p[1]);
+    strokeTo(drawing, q.length - 2);
+    queue(drawing.s, p, false);
+  });
+  const up = () => { if (drawing) { drawing = null; flush(); } };
+  cv.addEventListener('pointerup', up);
+  cv.addEventListener('pointercancel', up);
+}
+/** I punti nuovi partono a gruppi ogni 70 ms (ogni messaggio molto sotto i 3 KB). */
+function queue(s, p, first) {
+  if (pending && pending.s !== s) flush();
+  if (!pending) pending = { s, p: [] };
+  if (first) { pending.c = color; pending.w = size; }
+  pending.p.push(p[0], p[1]);
+  if (pending.p.length >= 120) flush();
+  else if (!flushTimer) flushTimer = setTimeout(flush, 70);
+}
+function flush() {
+  clearTimeout(flushTimer); flushTimer = 0;
+  if (!pending) return;
+  const d = pending; pending = null;
+  if (T.isHost) hostStroke(0, d); else T.action({ d });
+}
+
+// ------------------------------------------------------------------ arbitro (telefono di chi ospita)
+
+function fresh(rounds) { return { phase: 'lobby', rounds, turn: 0, turns: 0, drawer: -1, hint: '', left: null, strokes: [], guessed: [], feed: [], scores: {}, names: {}, word: '' }; }
+let dirty = false;
+function push() { dirty = false; T.save(H); T.state(S); }
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function nameOf(seat) { const p = T.player(seat); return p ? p.name : (S && S.names[seat]) || ('Posto ' + seat); }
+const norm = s => String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+const online = s => { const p = T.player(s); return !!(p && p.connected); };
+function guessers() { return Object.keys(S.scores).map(Number).filter(s => s !== S.drawer && online(s)); }
+
+function lev(a, b) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++)
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[a.length][b.length];
+}
+
+function hintOf(word, show) { return word.split('').map((ch, i) => ch === ' ' ? '  ' : (i < show ? ch.toUpperCase() : '_')).join(' '); }
+
+function start(rounds) {
+  S = fresh(rounds);
+  T.players.forEach(p => { S.scores[p.seat] = 0; S.names[p.seat] = p.name; });
+  const order = shuffle(Object.keys(S.scores).map(Number));
+  S.turns = order.length * rounds;
+  H = { order, words: shuffle(PAROLE.slice()), word: '', t0: 0, changed: false };
+  nextTurn();
+}
+
+function nextTurn() {
+  // Chi è entrato dopo l'inizio entra in fondo al giro.
+  T.players.forEach(p => { if (S.scores[p.seat] == null) { S.scores[p.seat] = 0; H.order.push(p.seat); S.turns += S.rounds; } S.names[p.seat] = p.name; });
+  // Si salta chi non c'è più (scollegato) senza perdere il conto dei turni.
+  let tries = 0, drawer;
+  do { drawer = H.order[S.turn % H.order.length]; S.turn++; } while (!online(drawer) && ++tries < H.order.length && S.turn < S.turns);
+  if (S.turn > S.turns || !online(drawer)) return end();
+  H.word = H.words.pop() || PAROLE[Math.random() * PAROLE.length | 0];
+  H.changed = false; H.t0 = Date.now();
+  S.phase = 'draw'; S.drawer = drawer; S.left = TURN_S; S.strokes = []; S.guessed = []; S.feed = []; S.word = '';
+  S.hint = hintOf(H.word, 0);
+  T.players.forEach(p => T.private(p.seat, p.seat === drawer ? { word: H.word, turn: S.turn } : { turn: S.turn }));
+  T.event({ clear: true, by: -1 });
+  push();
+}
+
+function changeWord() {
+  if (H.changed || S.strokes.length) return;
+  H.changed = true;
+  H.word = H.words.pop() || H.word;
+  S.hint = hintOf(H.word, 0);
+  T.private(S.drawer, { word: H.word, turn: S.turn, changed: true });
+  push();
+}
+
+/** Pezzo di disegno di [seat] (l'arbitro stesso o un amico): nello stato e subito a tutti. */
+function hostStroke(seat, d) {
+  if (S.phase !== 'draw' || seat !== S.drawer || !d || !Array.isArray(d.p)) return;
+  if (d.clear) { S.strokes = []; T.event({ clear: true, by: seat }); push(); return; }
+  const s = d.s | 0;
+  if (s > S.strokes.length || S.strokes.length > 2000) return;
+  if (s === S.strokes.length) S.strokes.push({ c: COLORI.includes(d.c) ? d.c : '#111111', w: Math.min(30, Math.max(1, d.w | 0)), p: [] });
+  const st = S.strokes[s];
+  const p = d.p.filter(n => Number.isFinite(n)).map(n => Math.min(1000, Math.max(0, n | 0)));
+  for (let i = 0; i + 1 < p.length; i += 2) st.p.push(p[i], p[i + 1]);
+  T.event({ by: seat, s, c: st.c, w: st.w, p });
+  dirty = true;
+}
+
+function onAction(seat, a) {
+  if (!S || !a) return;
+  if (a.d) return hostStroke(seat, a.d);
+  if (a.clear) return hostStroke(seat, { clear: true, p: [] });
+  if (a.change && seat === S.drawer) return changeWord();
+  if (typeof a.guess === 'string' && S.phase === 'draw' && seat !== S.drawer && S.scores[seat] != null && !S.guessed.includes(seat)) {
+    const g = a.guess.trim().slice(0, 30);
+    if (!g) return;
+    if (norm(g) === norm(H.word)) {
+      const pts = [10, 8, 6, 5, 4][S.guessed.length] || 3;
+      S.guessed.push(seat);
+      S.scores[seat] += pts;
+      S.scores[S.drawer] = (S.scores[S.drawer] || 0) + 3;
+      S.feed.push({ seat, ok: true, t: '+' + pts });
+      if (guessers().every(s => S.guessed.includes(s))) return reveal();
+    } else {
+      const close = norm(H.word).length >= 5 && lev(norm(g), norm(H.word)) === 1;
+      if (close) T.private(seat, { turn: S.turn, close: g });
+      S.feed.push({ seat, ok: false, t: g });
+      if (S.feed.length > 40) S.feed.splice(0, S.feed.length - 40);
+    }
+    push();
+  }
+}
+
+function reveal() { S.phase = 'reveal'; S.left = REVEAL_S; S.word = H.word; push(); }
+function end() { S.phase = 'end'; S.left = null; S.drawer = -1; push(); }
+function advance() { if (S.phase === 'draw') reveal(); else if (S.phase === 'reveal') nextTurn(); }
+
+function tick() {
+  if (!S || S.left == null) return;
+  S.left--;
+  if (S.phase === 'draw' && S.left === Math.floor(TURN_S / 2)) S.hint = hintOf(H.word, 1);
+  if (S.phase === 'draw' && !guessers().length) S.left = Math.min(S.left, 3);
+  if (S.left <= 0) { S.left = 0; advance(); } else push();
+}
+
+if (T) {
+  T.on('state', s => { const old = S; S = s; onState(old); render(); });
+  T.on('private', p => { P = p; render(); });
+  T.on('event', e => {
+    if (!e || !ctx || iDraw()) return;
+    if (e.clear) { if (S) S.strokes = []; repaint(); return; }
+    if (!S || S.phase !== 'draw') return;
+    // Pezzo nuovo dal vivo: lo si aggiunge alla copia locale e si disegna solo quello.
+    const list = S.strokes;
+    if (e.s === list.length) list.push({ c: e.c, w: e.w, p: [] });
+    const st = list[e.s];
+    if (!st) return;
+    const from = st.p.length;
+    st.p.push.apply(st.p, e.p);
+    strokeTo(st, from);
+  });
+  T.on('players', () => { if (T.isHost && S) { T.players.forEach(p => { S.names[p.seat] = p.name; }); push(); } render(); });
+  T.ready(() => {
+    if (T.isHost) {
+      H = T.saved();
+      if (!T.state() || !H) { S = fresh(1); H = { order: [], words: [], word: '', t0: 0, changed: false }; push(); }
+      T.menu([{ id: 'skip', label: '⏭ Salta il turno' }, { id: 'end', label: '🏁 Classifica finale' }]);
+      T.on('menu', id => { if (id === 'skip') advance(); if (id === 'end' && S.phase !== 'lobby') end(); });
+      T.on('action', onAction);
+      setInterval(tick, 1000);
+      // Il disegno intero torna nello stato ogni tanto (chi rientra lo rivede tutto).
+      setInterval(() => { if (dirty) push(); }, PUSH_MS);
+    }
+    render();
+  });
+}
+
+function onState(old) {
+  // Turno nuovo (o pagina appena aperta): chi disegna riparte dal disegno dello stato.
+  const key = S.phase + ':' + S.turn + ':' + S.drawer;
+  if (key !== myTurnKey) {
+    myTurnKey = key;
+    mine = S.strokes.map(st => ({ c: st.c, w: st.w, p: st.p.slice() }));
+    drawing = null; pending = null;
+  }
+  if (!iDraw()) repaint();
+}
+
+// ------------------------------------------------------------------ pagina
+
+function playersHtml() {
+  return '<div class="players">' + T.players.filter(p => S.scores[p.seat] != null || S.phase === 'lobby').map(p =>
+    '<span class="pl' + (S.guessed.includes(p.seat) ? ' done' : '') + (p.seat === S.drawer ? ' drawer' : '') + (p.connected ? '' : ' off') + '">' +
+    '<i class="dot" style="background:' + esc(p.color) + '"></i>' + esc(p.name) + (p.seat === S.drawer ? ' ✏️' : '') +
+    (S.scores[p.seat] != null && S.phase !== 'lobby' ? ' <b>' + S.scores[p.seat] + '</b>' : '') + '</span>').join('') + '</div>';
+}
+
+let lastTop = '', lastBot = '', guessTurn = -1;
+function render() {
+  if (!T || !S || !T.me) return;
+  const me = T.me.seat;
+  const host = T.players.find(p => p.seat === 0);
+  const hostName = esc(host ? host.name : 'chi ospita');
+  const playing = S.scores[me] != null;
+  const myWord = P && P.turn === S.turn ? P.word : null;
+  let hd = '<header><b>✏️ Disegna</b>' + (S.turns ? '<span class="chip">' + Math.min(S.turn, S.turns) + '/' + S.turns + '</span>' : '') +
+    (S.left != null ? '<span class="chip timer' + (S.left <= 10 ? ' low' : '') + '" style="margin-left:auto">⏱ ' + S.left + ' s</span>' : '') + '</header>';
+  let top = '', bot = '';
+  const sheet = S.phase === 'draw' || S.phase === 'reveal';
+  if (S.phase === 'lobby') {
+    top = '<h1>Disegna e indovina</h1><div class="card"><p>A turno uno <b>disegna</b> la parola segreta sul suo telefono, ' +
+      'gli altri vedono il disegno dal vivo e <b>scrivono</b> cosa è.</p><p>Chi indovina prima prende più punti; chi disegna 3 per ognuno che indovina.</p></div>' +
+      '<div class="card"><p class="muted">Al tavolo</p>' + playersHtml() + '</div>';
+    if (T.isHost) top += '<div class="card"><p class="muted">Giri (ognuno disegna una volta per giro)</p><div class="seg">' +
+      [1, 2, 3].map(n => '<button data-r="' + n + '" class="' + (S.rounds === n ? 'on' : '') + '">' + n + '</button>').join('') + '</div>' +
+      '<button id="go">Inizia</button>' + (T.players.length < 2 ? '<p class="muted">Servono almeno 2 giocatori: fai entrare gli amici col QR (menu ☰ → Invita).</p>' : '') + '</div>';
+    else top += '<p class="muted" style="text-align:center">Aspettiamo che ' + hostName + ' inizi…</p>';
+  } else if (S.phase === 'draw') {
+    if (S.drawer === me) {
+      top = '<div class="card"><p class="muted" style="text-align:center">Disegna (niente lettere!):</p><div class="word secret">' + esc(myWord || '…').toUpperCase() + '</div>' +
+        (!S.strokes.length && !(P && P.changed) ? '<button class="alt" id="change">Cambia parola</button>' : '') + '</div>';
+    } else {
+      top = '<div class="card"><p class="muted" style="text-align:center">Disegna ' + esc(nameOf(S.drawer)) + '</p><div class="word">' + esc(S.hint) + '</div></div>';
+    }
+    bot = '<div class="card"><div class="feed">' + (S.feed.length ? S.feed.slice(-12).map(f => f.ok
+      ? '<span class="ok">✔ ' + esc(nameOf(f.seat)) + ' ha indovinato! ' + esc(f.t) + '</span>'
+      : '<span>' + esc(nameOf(f.seat)) + ': ' + esc(f.t) + '</span>').join('') : '<span class="muted">Le risposte compaiono qui</span>') + '</div></div>' +
+      '<div class="card">' + playersHtml() + '</div>';
+  } else if (S.phase === 'reveal') {
+    top = '<div class="card"><p class="muted" style="text-align:center">Era</p><div class="word secret">' + esc(S.word).toUpperCase() + '</div></div>';
+    bot = '<div class="card"><p>' + (S.guessed.length ? 'Hanno indovinato: ' + S.guessed.map(nameOf).map(esc).join(', ') : 'Nessuno ha indovinato') + '</p></div>' +
+      '<div class="card">' + playersHtml() + '</div>' + (T.isHost ? '<button id="next">' + (S.turn >= S.turns ? 'Classifica' : 'Prossimo turno') + '</button>' : '');
+  } else if (S.phase === 'end') {
+    top = '<h1>Classifica</h1>' + Object.keys(S.scores).map(Number).sort((a, b) => S.scores[b] - S.scores[a]).map((s, i) =>
+      '<div class="rank"><span class="pos">' + (i + 1) + '°</span>' + (i === 0 ? '🏆 ' : '') + esc(nameOf(s)) + (s === me ? ' (tu)' : '') +
+      '<span class="pts">' + S.scores[s] + '</span></div>').join('') +
+      (T.isHost ? '<button id="again">Nuova partita</button>' : '<p class="muted" style="text-align:center">' + hostName + ' può farne un\'altra.</p>');
+  }
+  $('hd').innerHTML = hd;
+  if (top !== lastTop) { $('top').innerHTML = top; lastTop = top; }
+  if (bot !== lastBot) { $('bot').innerHTML = bot; lastBot = bot; }
+  const wasHidden = $('sheet').hidden;
+  $('sheet').hidden = !sheet;
+  if (sheet && wasHidden) { fit(); repaint(); }
+  $('tools').hidden = !iDraw();
+  const canGuess = S.phase === 'draw' && playing && S.drawer !== me && !S.guessed.includes(me);
+  if (S.turn !== guessTurn) { $('guess').value = ''; guessTurn = S.turn; }
+  $('guessForm').hidden = !canGuess;
+  $('hint').textContent = canGuess && P && P.turn === S.turn && P.close ? '«' + P.close + '»: ci sei quasi!' : !playing && sheet ? 'Entri dal prossimo turno.' : '';
+}
+
+if (T) {
+  app.addEventListener('submit', e => {
+    if (e.target.id !== 'guessForm') return;
+    e.preventDefault();
+    const v = $('guess').value.trim();
+    if (v) { T.action({ guess: v }); $('guess').value = ''; }
+  });
+  app.addEventListener('click', e => {
+    const b = e.target.closest('button');
+    if (!b || b.type === 'submit' && b.closest('form')) return;
+    if (b.dataset.c) { color = b.dataset.c; document.querySelectorAll('.sw').forEach(x => x.classList.toggle('on', x === b)); return; }
+    if (b.dataset.s) { size = +b.dataset.s; document.querySelectorAll('.sz[data-s]').forEach(x => x.classList.toggle('on', x === b)); return; }
+    if (b.id === 'clear' && iDraw()) { mine = []; repaint(); if (T.isHost) hostStroke(0, { clear: true, p: [] }); else T.action({ clear: true }); return; }
+    if (b.id === 'change') { if (T.isHost) changeWord(); else T.action({ change: true }); return; }
+    if (!T.isHost) return;
+    if (b.dataset.r) { S.rounds = +b.dataset.r; push(); }
+    else if (b.id === 'go') start(S.rounds);
+    else if (b.id === 'next') advance();
+    else if (b.id === 'again') { const r = S.rounds; S = fresh(r); T.players.forEach(p => { S.names[p.seat] = p.name; }); push(); }
+  });
+}
+</script>
+</body>
+</html>
