@@ -158,6 +158,15 @@ class PhoneTableTest {
     }
 
     @Test
+    fun versioneDelloStato() {
+        val c = PhoneTableCache()
+        assertEquals(0, JSONObject(c.sync(1)).getInt("v"))
+        val r = c.apply(ops(op("state").put("d", 1), op("event").put("d", 2), op("state").put("d", 3)))
+        assertEquals(listOf(1, 2), r.out.filter { JSONObject(it.text).getString("t") == "state" }.map { JSONObject(it.text).getInt("v") })
+        assertEquals(2, JSONObject(c.sync(1)).getInt("v"))
+    }
+
+    @Test
     fun numeroDellaPaginaNelSync() {
         val c = PhoneTableCache()
         assertEquals(7, JSONObject(c.sync(1, 7)).getInt("page"))

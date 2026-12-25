@@ -17,7 +17,7 @@
     var m = /[?&]p=(\d+)/.exec(s);
     return m ? +m[1] : -1;
   })();
-  var h = {}, cbs = [], ready = false, last = null, priv = null;
+  var h = {}, cbs = [], ready = false, synced = false, lastV = -1, last = null, priv = null;
   var ws = null, conn = 'connecting', opened = false, fails = 0, retry = 0, pingId = 0, pingTimer = 0, rtt = -1;
   var sent = {}, pending = [];
 
@@ -91,9 +91,17 @@
       clearInterval(pingTimer);
       sent = {};
       if (FINAL[conn]) { show(); return; }
-      // Rifiutato più volte prima di aprirsi: cookie scaduto o tolto, la pagina chiede il codice.
-      if (!opened && ++fails >= 3) { location.reload(); return; }
       conn = 'lost'; show();
+      // Rifiutato più volte prima di aprirsi: se il telefono risponde è il cookie (scaduto o tolto) e la
+      // pagina ricaricata chiede il codice; se non risponde è la rete (Wi‑Fi che si riaccende dopo lo
+      // schermo spento) e si riprova: ricaricare ora darebbe la pagina d'errore del browser.
+      if (!opened && ++fails >= 3) {
+        fails = 0;
+        fetch('/fdc-table.js', { cache: 'no-store' })
+          .then(function (r) { if (r.ok) location.reload(); else setTimeout(connect, 2000); })
+          .catch(function () { setTimeout(connect, 2000); });
+        return;
+      }
       setTimeout(connect, Math.min(4000, 400 * (++retry)));
     };
   }
@@ -102,6 +110,16 @@
     pingId++;
     sent[pingId] = performance.now();
     send({ t: 'ping', id: pingId, rtt: rtt });
+  }
+
+  /** Pronto quando ci sono sia l'ultimo stato (sync) sia la lista dei giocatori (lobby, arriva subito dopo). */
+  function maybeReady() {
+    if (ready || !synced || !t.players.length) return;
+    ready = true;
+    cbs.splice(0).forEach(function (cb) { try { cb(t); } catch (x) { console.error(x); } });
+    emit('players', t.players);
+    if (last != null) emit('state', cp(last));
+    if (priv != null) emit('private', cp(priv));
   }
 
   function seatOf(p) { return { seat: p.seat, name: p.name, color: p.color, connected: p.on !== false, host: p.seat === 0 }; }
@@ -118,11 +136,11 @@
         break;
       case 'sync':
         if (PAGE >= 0 && m.page !== PAGE) { location.reload(); return; }
-        last = m.state; priv = m.private;
-        if (!ready) {
-          ready = true;
-          cbs.splice(0).forEach(function (cb) { try { cb(t); } catch (x) { console.error(x); } });
-        }
+        // Uno stato più nuovo può essere già arrivato (preparato dopo questo sync): quello resta.
+        if (m.v == null || m.v >= lastV) { last = m.state; lastV = m.v == null ? lastV : m.v; }
+        priv = m.private;
+        synced = true;
+        if (!ready) { maybeReady(); break; }
         emit('players', t.players);
         if (last != null) emit('state', cp(last));
         if (priv != null) emit('private', cp(priv));
@@ -133,10 +151,12 @@
         var me = t.me && t.players.filter(function (p) { return p.seat === t.me.seat; })[0];
         if (me) t.me = me;
         diff(old, t.players);
-        if (ready) emit('players', t.players);
+        if (ready) emit('players', t.players); else maybeReady();
         break;
       }
-      case 'state': last = m.d; emit('state', cp(m.d)); break;
+      case 'state':
+        if (m.v != null) { if (m.v < lastV) return; lastV = m.v; }
+        last = m.d; emit('state', cp(m.d)); break;
       case 'private': priv = m.d; emit('private', cp(m.d)); break;
       case 'event': emit('event', cp(m.d)); break;
       case 'reload': location.reload(); break;
@@ -170,8 +190,12 @@
       // Col numero della pagina: un'azione partita un attimo prima di un cambio di gioco non va al gioco nuovo.
       var m = { t: 'act', d: o === undefined ? null : o };
       if (PAGE >= 0) m.p = PAGE;
-      if (JSON.stringify(m).length > MAX_ACTION) { console.warn('fdc.table.action: troppo grande (massimo 3 KB)'); return t; }
-      if (!send(m) && pending.length < 30) pending.push(m);
+      // In byte (il telefono conta i byte: accenti ed emoji ne valgono più di uno).
+      var json = JSON.stringify(m);
+      var size = window.TextEncoder ? new TextEncoder().encode(json).length : json.length * 3;
+      if (size > MAX_ACTION) { console.warn('fdc.table.action: troppo grande (massimo 3 KB)'); return t; }
+      // Solo da seduti: appena riaperto il collegamento il telefono scarta le azioni fino al welcome.
+      if ((conn !== 'seated' || !send(m)) && pending.length < 30) pending.push(m);
       return t;
     },
     event: hostOnly('event'), menu: hostOnly('menu'), save: hostOnly('save'),

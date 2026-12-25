@@ -316,7 +316,7 @@ private fun PartyLobby(onClose: () -> Unit) {
             else -> list.forEach { g ->
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFF1C1E24))
-                        .clickable(enabled = PhoneParty.active) { scope.launch { PhoneParty.selectGame(context, g) } }
+                        .clickable(enabled = PhoneParty.active && !PhoneParty.loading) { scope.launch { PhoneParty.selectGame(context, g) } }
                         .padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -405,7 +405,7 @@ internal fun PartyPlayers() {
             PlayerRow(PhoneParty.seatColor(p.seat), p.name, p.connected, if (!p.connected) "scollegato" else null) {
                 Text(
                     "Togli", color = Danger, fontSize = 12.sp,
-                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { Party.kick(p.seat) }.padding(horizontal = 6.dp, vertical = 2.dp),
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { PhoneParty.kick(p.seat) }.padding(horizontal = 6.dp, vertical = 2.dp),
                 )
             }
         }

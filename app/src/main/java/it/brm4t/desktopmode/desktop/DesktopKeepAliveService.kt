@@ -199,6 +199,12 @@ class DesktopKeepAliveService : Service() {
          */
         fun refresh(context: Context) = update(context, monitorOn)
 
+        /** Codice della festa cambiato («Togli»): la notifica mostra quello nuovo. */
+        fun repostFesta(context: Context) {
+            if (alive && shownFesta) alive = false
+            refresh(context)
+        }
+
         /** Ripubblica la notifica (es. appena concesso il permesso delle notifiche). */
         fun repost(context: Context) {
             if (!alive) return

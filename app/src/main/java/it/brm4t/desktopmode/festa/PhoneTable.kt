@@ -34,6 +34,11 @@ class PhoneTableCache(private val maxSeat: Int = 7) {
 
     private val lock = Any()
     private var state: Any? = null
+    /**
+     * Versione dello stato (cresce a ogni `state`): va con lo stato e col `sync`, così un amico appena
+     * entrato che riceve prima uno stato nuovo e poi il `sync` (preparato un attimo prima) non torna indietro.
+     */
+    private var version = 0
     private val privates = HashMap<Int, Any>()
     private var saved: Any? = null
 
@@ -68,7 +73,8 @@ class PhoneTableCache(private val maxSeat: Int = 7) {
             when (type) {
                 "state" -> {
                     state = d.takeIf { it != JSONObject.NULL }
-                    out += Out(null, JSONObject().put("t", "state").put("d", d).toString())
+                    version++
+                    out += Out(null, JSONObject().put("t", "state").put("d", d).put("v", version).toString())
                 }
                 "private" -> {
                     val seat = op.optInt("seat", -1)
@@ -94,7 +100,7 @@ class PhoneTableCache(private val maxSeat: Int = 7) {
      * «Ricomincia» persi mentre era scollegato) la ricarica invece di mescolare due giochi.
      */
     fun sync(seat: Int, page: Int = 0): String = synchronized(lock) {
-        JSONObject().put("t", "sync").put("page", page)
+        JSONObject().put("t", "sync").put("page", page).put("v", version)
             .put("state", state ?: JSONObject.NULL)
             .put("private", privates[seat] ?: JSONObject.NULL)
             .toString()

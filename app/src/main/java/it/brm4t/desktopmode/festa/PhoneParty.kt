@@ -103,8 +103,16 @@ object PhoneParty : PartyHost {
     override fun pageHtml(): ByteArray? = friendPage
 
     override fun onPlayers(players: List<PartyPlayer>) {
-        events.add(PhoneTableCache.playersEvent(tableSeats()))
+        // La lista arriva anche quando cambia solo il ping di un amico (ogni paio di secondi): alla pagina
+        // si manda solo se cambia davvero chi c'è (prima Disegna ritrasmetteva tutto il disegno a ogni ping).
+        val seats = tableSeats()
+        if (seats == lastSeats) return
+        lastSeats = seats
+        events.add(PhoneTableCache.playersEvent(seats))
     }
+
+    /** Ultima lista dei giocatori mandata alla pagina dell'host (solo thread principale). */
+    private var lastSeats: List<TableSeat>? = null
 
     override fun onSeatFreed(seat: Int) {
         cache.clearSeat(seat)
@@ -117,7 +125,18 @@ object PhoneParty : PartyHost {
     }
 
     /** Chi entra o rientra in un gioco riceve subito l'ultimo stato e i suoi dati segreti. */
-    override fun welcomeMessages(seat: Int): List<String> = listOf(cache.sync(seat, if (friendPage != null) pageGen else 0))
+    override fun welcomeMessages(seat: Int): List<String> = synchronized(tableLock) {
+        listOf(cache.sync(seat, if (friendPage != null) pageGen else 0))
+    }
+
+    /** Fermo fra un lotto in corso e un cambio di gioco: controllo della pagina, cache e invii insieme. */
+    private val tableLock = Any()
+
+    /** «Togli»: l'amico se ne va e il codice cambia (anche quello nella notifica). */
+    fun kick(seat: Int) {
+        Party.kick(seat)
+        appContext?.let { DesktopKeepAliveService.repostFesta(it) }
+    }
 
     /** Tutti i giocatori per le pagine: tu al posto 0 e gli amici. */
     private fun tableSeats(): List<TableSeat> =
@@ -164,18 +183,30 @@ object PhoneParty : PartyHost {
         appContext?.let { DesktopKeepAliveService.refresh(it) }
     }
 
-    private fun resetTable() {
-        cache.clear()
+    /**
+     * Pagina nuova (gioco nuovo, «Ricomincia», sala d'attesa): numero di pagina in avanti e cache
+     * vuota nello stesso momento, così un lotto della pagina di prima non ci scrive più; lo stream
+     * della pagina di prima smette (quella nuova ne apre un altro). Restituisce il numero nuovo.
+     */
+    private fun resetTable(): Int {
+        val page = synchronized(tableLock) {
+            cache.clear()
+            events.clear()
+            ++pageGen
+        }
+        streamGen++
+        events.wake()
         menuItems = emptyList()
-        events.clear()
+        lastSeats = null
+        return page
     }
 
     /** «Ricomincia»: stato dimenticato e pagina ricaricata su tutti i telefoni. */
     fun restart() {
         val g = game ?: return
         val html = friendHtml ?: return
-        resetTable()
-        friendPage = PhoneTableCache.friendPage(html, ++pageGen).toByteArray(Charsets.UTF_8)
+        val page = resetTable()
+        friendPage = PhoneTableCache.friendPage(html, page).toByteArray(Charsets.UTF_8)
         Log.i(TAG, "Ricomincia: ${g.title}")
         hostReload++
         Party.broadcast(PhoneTableCache.RELOAD)
@@ -192,29 +223,39 @@ object PhoneParty : PartyHost {
             friendPage = null
             friendHtml = null
             game = null
-            pageGen++
             resetTable()
             Party.broadcast(PhoneTableCache.RELOAD)
             return
         }
-        val html = withContext(Dispatchers.IO) {
-            runCatching {
-                readHtml(context, g).also { File(hostDir(context), "index.html").writeText(it) }
-            }.onFailure { Log.w(TAG, "Gioco ${g.title} non letto", it) }.getOrNull()
+        // Doppio tocco su due giochi: vale il primo (prima l'host poteva vedere un gioco e gli amici l'altro).
+        if (loading) return
+        loading = true
+        val html = try {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    readHtml(context, g).also { File(hostDir(context), "index.html").writeText(it) }
+                }.onFailure { Log.w(TAG, "Gioco ${g.title} non letto", it) }.getOrNull()
+            }
+        } finally {
+            loading = false
         }
         if (html == null) {
             error = "Non riesco a leggere «${g.title}»"
             return
         }
-        resetTable()
+        val page = resetTable()
         friendHtml = html
-        friendPage = PhoneTableCache.friendPage(html, ++pageGen).toByteArray(Charsets.UTF_8)
+        friendPage = PhoneTableCache.friendPage(html, page).toByteArray(Charsets.UTF_8)
         game = g
         hostReload++
         error = null
         Log.i(TAG, "Gioco: ${g.title}")
         Party.broadcast(PhoneTableCache.RELOAD)
     }
+
+    /** Un gioco si sta caricando (la lista non accetta altri tocchi). */
+    var loading by mutableStateOf(false)
+        private set
 
     fun clearError() {
         error = null
@@ -285,12 +326,9 @@ object PhoneParty : PartyHost {
         val result: Any = when (val action = req.optString("action")) {
             "info" -> JSONObject().put("name", g.title).put("permissions", JSONArray(if (g.ai) listOf(MiniAppMeta.PERM_AI) else emptyList<String>()))
                 .put("folder", JSONObject.NULL)
-            "table.batch" -> {
-                // Lotto della pagina di prima ancora in volo dopo un cambio di gioco o «Ricomincia»:
-                // non deve finire nello stato del gioco nuovo.
-                if (args.optInt("page", -1) != pageGen) throw MiniAppBridge.BridgeError("Pagina vecchia")
-                batch(args.optJSONArray("ops") ?: JSONArray())
-            }
+            // Lotto della pagina di prima ancora in volo dopo un cambio di gioco o «Ricomincia»:
+            // non deve finire nello stato del gioco nuovo (controllo dentro batch, sotto il fermo).
+            "table.batch" -> batch(args.optJSONArray("ops") ?: JSONArray(), args.optInt("page", -1))
             else -> when {
                 action.startsWith("ai.") -> {
                     if (!g.ai) throw MiniAppBridge.BridgeError("Permesso \"ai\" non concesso a questo gioco")
@@ -310,12 +348,14 @@ object PhoneParty : PartyHost {
         local = true, permissions = setOf(MiniAppMeta.PERM_AI),
     )
 
-    private fun batch(ops: JSONArray): Boolean {
+    private fun batch(ops: JSONArray, page: Int): Boolean {
         if (!active) throw MiniAppBridge.BridgeError("Festa chiusa")
-        val r = cache.apply(ops)
+        val r = synchronized(tableLock) {
+            if (page != pageGen) throw MiniAppBridge.BridgeError("Pagina vecchia")
+            cache.apply(ops).also { r -> r.out.forEach { o -> if (o.seat == null) Party.broadcast(o.text) else Party.send(o.seat, o.text) } }
+        }
         r.errors.forEach { Log.w(TAG, "fdc.table: $it") }
-        r.out.forEach { o -> if (o.seat == null) Party.broadcast(o.text) else Party.send(o.seat, o.text) }
-        r.menu?.let { m -> Party.onMain { menuItems = m } }
+        r.menu?.let { m -> Party.onMain { if (page == pageGen) menuItems = m } }
         if (r.errors.isNotEmpty()) throw MiniAppBridge.BridgeError(r.errors.first())
         return true
     }
@@ -338,8 +378,8 @@ object PhoneParty : PartyHost {
                 ("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\nCache-Control: no-store\r\n" +
                     "X-Content-Type-Options: nosniff\r\nConnection: keep-alive\r\n\r\nretry: 1000\n\n").toByteArray(Charsets.UTF_8),
             )
-            // Eventi vecchi (di una pagina di prima) via: il saluto contiene già tutto.
-            events.clear()
+            // Niente svuotamento qui: le azioni arrivate fra «Ricomincia» e l'apertura di questo stream
+            // sono già della pagina nuova (quelle della vecchia le scarta il numero di pagina).
             val hello = cache.hello(TableSeat(0, myName, seatColor(0), true), tableSeats(), game?.title.orEmpty())
             out.write("data: [$hello]\n\n".toByteArray(Charsets.UTF_8))
             out.flush()

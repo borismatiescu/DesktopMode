@@ -335,6 +335,7 @@ object MiniAppServer {
      */
     private fun bridge(port: Int, site: Site, headers: Map<String, String>, input: InputStream, out: OutputStream) {
         val appId = site.bridgeAppId ?: return error(out, 404, "Not Found")
+        if (appId == PhoneParty.BRIDGE_ID && !loopbackHost(port, headers)) return error(out, 403, "Forbidden")
         val origin = headers["origin"]
         if (origin != null && origin != "http://${MiniApps.LOOPBACK}:$port") return error(out, 403, "Forbidden")
         if (headers[MiniAppBridge.TOKEN_HEADER] != MiniAppBridge.tokenFor(appId)) return error(out, 403, "Forbidden")
@@ -371,6 +372,12 @@ object MiniAppServer {
         MiniAppParty.stream(appId, out)
     }
 
+    /**
+     * La pagina della Festa sul telefono ha dati segreti (memoria dell'arbitro): solo richieste per
+     * 127.0.0.1, non per un nome che un sito ha fatto puntare qui (DNS rebinding).
+     */
+    private fun loopbackHost(port: Int, headers: Map<String, String>): Boolean = headers["host"] == "${MiniApps.LOOPBACK}:$port"
+
     private fun tokenOf(target: String): String? = target.substringAfter('?', "").split('&')
         .firstOrNull { it.startsWith("token=") }?.substringAfter('=')
         ?.let { runCatching { URLDecoder.decode(it, "UTF-8") }.getOrNull() }
@@ -378,6 +385,7 @@ object MiniAppServer {
     /** Eventi della Festa sul telefono per la pagina del gioco sul telefono dell'host (`fdc.table`). */
     private fun tableStream(port: Int, site: Site, headers: Map<String, String>, target: String, out: OutputStream) {
         if (site.bridgeAppId != PhoneParty.BRIDGE_ID) return error(out, 404, "Not Found")
+        if (!loopbackHost(port, headers)) return error(out, 403, "Forbidden")
         val origin = headers["origin"]
         if (origin != null && origin != "http://${MiniApps.LOOPBACK}:$port") return error(out, 403, "Forbidden")
         if (tokenOf(target) != MiniAppBridge.tokenFor(PhoneParty.BRIDGE_ID)) return error(out, 403, "Forbidden")
