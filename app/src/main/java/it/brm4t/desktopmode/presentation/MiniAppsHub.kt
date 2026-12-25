@@ -56,8 +56,11 @@ private const val TAG = "MiniAppsHub"
 private const val EXAMPLES_DIR = "esempi"
 private const val AI_DIR = "ai"
 
-/** Un esempio negli asset: nome del file, titolo, descrizione, icona, se è un gioco party. */
-private class Example(val file: String, val title: String, val description: String?, val icon: Bitmap?, val party: Boolean)
+/**
+ * Un esempio negli asset: nome del file, titolo, descrizione, icona, se è un gioco party (monitor) o
+ * della Festa sul telefono ([phone]: si gioca dall'icona 🎉 del telefono, anche senza installarlo).
+ */
+private class Example(val file: String, val title: String, val description: String?, val icon: Bitmap?, val party: Boolean, val phone: Boolean)
 
 /** Istruzioni per l'AI: [parts] = sezioni del README (in ordine) da copiare insieme. */
 private class AiGuide(val title: String, val text: String, val parts: List<String>)
@@ -95,7 +98,11 @@ fun MiniAppsHubApp(window: InternalWindow, controller: PresentationController) {
                         }
                         Column(Modifier.weight(1f)) {
                             Text(
-                                ex.title + if (ex.party) "  · gioco con gli amici" else "",
+                                ex.title + when {
+                                    ex.phone -> "  · Festa sul telefono"
+                                    ex.party -> "  · gioco con gli amici"
+                                    else -> ""
+                                },
                                 color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                             )
                             ex.description?.let { Text(it, color = Muted, fontSize = 12.sp) }
@@ -181,6 +188,7 @@ private suspend fun loadExamples(context: Context): List<Example> = withContext(
                 description = MiniAppMeta.description(html),
                 icon = MiniAppMeta.icon(html)?.let(WebAppIcons::fromPage),
                 party = MiniAppMeta.PERM_PARTY in MiniAppMeta.declared(html),
+                phone = MiniAppMeta.phoneParty(html),
             )
         }.onFailure { Log.w(TAG, "Esempio $name non letto", it) }.getOrNull()
     }

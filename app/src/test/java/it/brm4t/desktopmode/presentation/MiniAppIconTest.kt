@@ -72,15 +72,20 @@ class MiniAppIconTest {
 
     @Test
     fun ogniEsempioHaIconaDescrizioneEPermessi() {
-        // Gli esempi finiscono nell'app "Mini-app": tutti devono avere icona, descrizione e permesso party.
+        // Gli esempi finiscono nell'app "Mini-app": tutti devono avere icona e descrizione. Quelli del
+        // monitor hanno il permesso party e il pad; quelli della Festa sul telefono il segno fdc-party.
         val files = java.io.File("../miniapp-esempi").listFiles { f -> f.extension == "html" }!!.sortedBy { it.name }
-        assertTrue(files.map { it.name }.containsAll(listOf("disegna.html", "quiz.html", "scia.html")))
+        assertTrue(files.map { it.name }.containsAll(listOf("disegna.html", "quiz.html", "scia.html", "bugiardo.html")))
         files.forEach { f ->
             val html = f.readText()
             assertTrue(f.name, MiniAppMeta.icon(html) != null)
             assertTrue(f.name, MiniAppMeta.description(html) != null)
-            assertTrue(f.name, MiniAppMeta.PERM_PARTY in MiniAppMeta.declared(html))
-            assertTrue(f.name, PadPage.fromTemplate(html) != null)
+            if (MiniAppMeta.phoneParty(html)) {
+                assertTrue(f.name, MiniAppMeta.PERM_PARTY !in MiniAppMeta.declared(html))
+            } else {
+                assertTrue(f.name, MiniAppMeta.PERM_PARTY in MiniAppMeta.declared(html))
+                assertTrue(f.name, PadPage.fromTemplate(html) != null)
+            }
         }
         // Quiz: l'icona è un'emoji sul colore del tema.
         assertEquals(

@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="fdc-party" content="telefono">
+<meta name="description" content="Festa sul telefono, da 2 a 8: ognuno inventa una risposta falsa a una domanda strana, poi tutti cercano quella vera. Punti a chi indovina e a chi inganna.">
+<meta name="theme-color" content="#7c3aed">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🤥</text></svg>">
+<title>Bugiardo</title>
+<!--
+  Bugiardo: gioco di esempio per la «Festa sul telefono» di DesktopMode (Forced Desktop Caster).
+  Si gioca solo sui telefoni: chi ospita apre la Festa (icona 🎉), gli amici entrano col QR e tutti
+  vedono questa stessa pagina. Il telefono di chi ospita fa da arbitro (fdc.table.isHost).
+  - Scrivi: a ogni domanda ognuno inventa una risposta FALSA ma credibile.
+  - Vota: tra le risposte di tutti più quella vera, scegli quella che credi vera (la tua non si può).
+  - Punti: +2 se trovi la vera, +1 per ogni amico che ci casca con la tua bugia.
+  Le risposte vere stanno solo in memoria sul telefono di chi ospita (fdc.table.save), mai nello
+  stato che vedono tutti. Le domande sono nell'elenco DOMANDE: [domanda con ___, risposta vera].
+-->
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { background: linear-gradient(160deg, #3b1d5a, #14122b) fixed; color: #f3efff; font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+         font-size: 16px; -webkit-tap-highlight-color: transparent; }
+  #app { min-height: 100%; display: flex; flex-direction: column; padding: 12px 14px 16px; gap: 12px; max-width: 560px; margin: 0 auto; }
+  /* In alto a destra resta libero: sul telefono di chi ospita c'è il pulsante ☰ della festa. */
+  header { display: flex; align-items: center; gap: 8px; min-height: 40px; padding-right: 52px; }
+  header b { font-size: 18px; }
+  .chip { font-size: 13px; padding: 3px 10px; border-radius: 12px; background: #ffffff1f; white-space: nowrap; }
+  .timer { margin-left: auto; font-variant-numeric: tabular-nums; }
+  .timer.low { background: #ef4444; }
+  h1 { margin: 8px 0 0; font-size: 30px; }
+  h2 { margin: 0; font-size: 21px; line-height: 1.3; }
+  p { margin: 0; color: #cfc6e6; line-height: 1.45; }
+  .card { background: #ffffff12; border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+  .q { font-size: 20px; font-weight: 650; line-height: 1.35; }
+  .q u { text-decoration: none; border-bottom: 3px solid #ffcc4d; padding: 0 18px; }
+  button { font: inherit; border: 0; border-radius: 14px; padding: 13px 16px; color: #fff; background: #7c3aed; cursor: pointer; }
+  button:disabled { opacity: .45; }
+  button.alt { background: #ffffff1f; }
+  .opt { text-align: left; width: 100%; background: #ffffff14; border: 1px solid #ffffff2a; font-size: 17px; }
+  .opt.mine { opacity: .5; }
+  .opt.sel { background: #ffcc4d; color: #2b1a00; border-color: #ffcc4d; }
+  input { font: inherit; font-size: 18px; width: 100%; padding: 13px 14px; border-radius: 14px; border: 1px solid #ffffff33; background: #0d0b1c; color: #fff; outline: none; }
+  input:focus { border-color: #ffcc4d; }
+  .err { color: #ffb4ab; font-size: 14px; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .grow { flex: 1; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; flex: none; display: inline-block; }
+  .players { display: flex; flex-wrap: wrap; gap: 6px; }
+  .pl { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 12px; background: #ffffff14; font-size: 14px; }
+  .pl.done { background: #22c55e33; }
+  .pl.off { opacity: .45; }
+  .rev { padding: 11px 12px; border-radius: 14px; background: #ffffff12; display: flex; flex-direction: column; gap: 4px; }
+  .rev.truth { background: #22c55e2e; border: 1px solid #22c55e; }
+  .rev .t { font-size: 17px; font-weight: 650; }
+  .rev small { color: #cfc6e6; font-size: 13px; }
+  .gain { color: #86efac; font-weight: 700; }
+  .rank { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 14px; background: #ffffff12; font-size: 17px; }
+  .rank .pos { width: 26px; color: #cfc6e6; }
+  .rank .pts { margin-left: auto; font-weight: 700; }
+  .seg { display: flex; gap: 6px; }
+  .seg button { flex: 1; padding: 10px 0; background: #ffffff1a; }
+  .seg button.on { background: #ffcc4d; color: #2b1a00; }
+  .muted { color: #b9b0d4; font-size: 14px; }
+  footer { margin-top: auto; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+'use strict';
+const T = window.fdc && window.fdc.table;
+const app = document.getElementById('app');
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// [domanda con ___ al posto della risposta, risposta vera]
+const DOMANDE = [
+  ["L'animale nazionale della Scozia è ___", "l'unicorno"],
+  ["Il primo nome del motore di ricerca Google era ___", 'BackRub'],
+  ['Il primo oggetto venduto su eBay fu ___', 'un puntatore laser rotto'],
+  ['Per non allontanarsi mentre dormono, le lontre marine ___', 'si tengono per mano'],
+  ['Il cuore di un gamberetto si trova ___', 'nella testa'],
+  ['In inglese un gruppo di fenicotteri si chiama ___', 'flamboyance'],
+  ["D'estate, col caldo, la Torre Eiffel diventa più alta di circa ___", '15 centimetri'],
+  ['Il miele trovato nelle tombe degli antichi egizi era ___', 'ancora commestibile'],
+  ['Il vombato fa la cacca a forma di ___', 'cubo'],
+  ['Il nome «Lego» viene dal danese «leg godt», che vuol dire ___', 'gioca bene'],
+  ['Un polpo ha ___ cuori', 'tre'],
+  ['Le banane sono leggermente ___', 'radioattive'],
+  ['Prima di chiamarsi Topolino (Mickey), il topo di Walt Disney doveva chiamarsi ___', 'Mortimer'],
+  ['Quando fu inventata, la Coca-Cola si vendeva come ___', 'medicina'],
+  ['I koala hanno le impronte digitali quasi uguali a quelle ___', 'degli esseri umani'],
+  ['La lingua di una balenottera azzurra pesa quanto ___', 'un elefante'],
+  ['I rivetti di metallo sui jeans furono messi per ___', 'rinforzare le tasche'],
+  ['Il primo videogioco giocato nello spazio fu ___', 'Tetris'],
+  ['Gli abitanti di Chieti si chiamano ___', 'teatini'],
+  ['Gli abitanti di Sansepolcro si chiamano ___', 'biturgensi'],
+  ['Gli abitanti di Gubbio si chiamano ___', 'eugubini'],
+  ['La «zarzuela» è ___', 'un teatro musicale spagnolo'],
+  ['Il quokka è ___', 'un piccolo marsupiale australiano'],
+  ['Il nome scientifico del gorilla occidentale di pianura è ___', 'Gorilla gorilla gorilla'],
+  ['Il primo francobollo della storia si chiamava ___', 'Penny Black'],
+  ['Nella base di McMurdo, in Antartide, c\'è perfino ___', 'un bancomat'],
+  ['Il theremin è uno strumento musicale che si suona ___', 'senza toccarlo'],
+  ['Per i botanici, la noce di cocco è ___', 'una drupa'],
+  ['Su Venere un giorno dura ___', "più di un anno"],
+  ['Chi soffre di nictofobia ha paura ___', 'del buio'],
+  ['La pizza margherita prende il nome ___', 'da una regina'],
+  ['Le giraffe, in natura, dormono ___ al giorno', 'meno di due ore'],
+];
+
+const WRITE_S = 75, VOTE_S = 40, REVEAL_S = 14;
+
+let S = null;   // stato di tutti (arriva da fdc.table)
+let P = null;   // i miei dati segreti: {mine:[id…], err}
+let H = null;   // solo chi ospita: memoria dell'arbitro (risposte vere, bugie, voti)
+
+if (!T) {
+  app.innerHTML = '<h1>🤥 Bugiardo</h1><p>Questo gioco si gioca con la <b>Festa sul telefono</b> di DesktopMode: ' +
+    'apri DesktopMode sul telefono senza monitor, tocca l\'icona 🎉 e scegli «Bugiardo». Gli amici entrano col QR.</p>';
+} else {
+  T.on('state', s => { S = s; render(); });
+  T.on('private', p => { P = p; render(); });
+  T.on('players', () => { if (T.isHost) hostPlayers(); render(); });
+  T.ready(() => {
+    if (T.isHost) {
+      H = T.saved();
+      if (!T.state() || !H) { S = fresh(5); H = { deck: [], lies: {}, votes: {}, opts: [] }; push(); }
+      T.menu([{ id: 'skip', label: '⏭ Avanti subito' }, { id: 'end', label: '🏁 Classifica finale' }]);
+      T.on('menu', id => { if (id === 'skip') advance(); if (id === 'end' && S.phase !== 'lobby') end(); });
+      T.on('action', onAction);
+      setInterval(tick, 1000);
+    }
+    render();
+  });
+}
+
+// ------------------------------------------------------------------ arbitro (telefono di chi ospita)
+
+function fresh(total) { return { phase: 'lobby', round: 0, total, q: '', left: null, done: [], options: [], reveal: null, scores: {}, names: {} }; }
+function push() { T.save(H); T.state(S); }
+const active = () => T.players.filter(p => p.connected && S.scores[p.seat] != null).map(p => p.seat);
+function nameOf(seat) { const p = T.player(seat); return p ? p.name : (S && S.names[seat]) || ('Posto ' + seat); }
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+const norm = s => String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim()
+  .replace(/^(il|lo|la|i|gli|le|un|uno|una|l) /, '');
+
+function hostPlayers() {
+  if (!S) return;
+  T.players.forEach(p => { S.names[p.seat] = p.name; });
+  // Chi si scollega non blocca la fase: se ora hanno finito tutti quelli collegati si va avanti.
+  if (S.phase === 'write' || S.phase === 'vote') checkAllDone();
+  push();
+}
+
+function start(total) {
+  S = fresh(total);
+  T.players.forEach(p => { S.scores[p.seat] = 0; S.names[p.seat] = p.name; });
+  H = { deck: shuffle(DOMANDE.map((_, i) => i)).slice(0, total), lies: {}, votes: {}, opts: [] };
+  nextQ();
+}
+
+function nextQ() {
+  if (S.round >= S.total) return end();
+  // Chi è entrato a partita iniziata gioca da questa domanda.
+  T.players.forEach(p => { if (S.scores[p.seat] == null) S.scores[p.seat] = 0; S.names[p.seat] = p.name; });
+  const [q] = DOMANDE[H.deck[S.round]];
+  S.round++;
+  S.phase = 'write'; S.q = q; S.left = WRITE_S; S.done = []; S.options = []; S.reveal = null;
+  H.lies = {}; H.votes = {}; H.opts = [];
+  T.players.forEach(p => T.private(p.seat, {}));
+  push();
+}
+
+function truth() { return DOMANDE[H.deck[S.round - 1]][1]; }
+
+function onAction(seat, a) {
+  if (!S || !a || S.scores[seat] == null) return;
+  if (S.phase === 'write' && typeof a.lie === 'string') {
+    const lie = a.lie.trim().slice(0, 60);
+    if (!lie) return;
+    if (norm(lie) === norm(truth())) { T.private(seat, { err: 'Hai scritto proprio la risposta vera! Inventane una falsa.' }); return; }
+    H.lies[seat] = lie;
+    T.private(seat, {});
+    if (!S.done.includes(seat)) S.done.push(seat);
+    if (!checkAllDone()) push();
+  } else if (S.phase === 'vote' && Number.isInteger(a.vote)) {
+    const o = H.opts[a.vote];
+    if (!o || o.seats.includes(seat) || H.votes[seat] != null) return;
+    H.votes[seat] = a.vote;
+    if (!S.done.includes(seat)) S.done.push(seat);
+    if (!checkAllDone()) push();
+  }
+}
+
+/** Hanno finito tutti quelli collegati? Allora si passa subito alla fase dopo (true = già fatto). */
+function checkAllDone() {
+  const act = active();
+  if (!act.length || !act.every(s => S.done.includes(s))) return false;
+  advance();
+  return true;
+}
+
+function toVote() {
+  const t = truth();
+  const opts = [{ text: t, seats: [], truth: true }];
+  Object.keys(H.lies).forEach(k => {
+    const seat = +k, lie = H.lies[k];
+    const same = opts.find(o => !o.truth && norm(o.text) === norm(lie));
+    if (same) same.seats.push(seat); else opts.push({ text: lie, seats: [seat], truth: false });
+  });
+  // Da soli (o con poche bugie) si aggiungono risposte di altre domande, per avere almeno 3 scelte.
+  shuffle(DOMANDE.map(d => d[1]).filter(x => x !== t)).forEach(x => { if (opts.length < 3) opts.push({ text: x, seats: [], truth: false }); });
+  H.opts = shuffle(opts);
+  H.votes = {};
+  S.phase = 'vote'; S.left = VOTE_S; S.done = [];
+  S.options = H.opts.map((o, id) => ({ id, text: o.text }));
+  T.players.forEach(p => T.private(p.seat, { mine: H.opts.map((o, id) => o.seats.includes(p.seat) ? id : -1).filter(id => id >= 0) }));
+  push();
+}
+
+function toReveal() {
+  const gains = {};
+  const add = (s, n) => { gains[s] = (gains[s] || 0) + n; S.scores[s] = (S.scores[s] || 0) + n; };
+  const rows = H.opts.map((o, id) => {
+    const voters = Object.keys(H.votes).filter(k => H.votes[k] === id).map(Number);
+    if (o.truth) voters.forEach(v => add(v, 2));
+    else o.seats.forEach(s => add(s, voters.length));
+    return { text: o.text, truth: o.truth, by: o.seats, fooled: voters };
+  }).sort((a, b) => (a.truth ? 1 : 0) - (b.truth ? 1 : 0));
+  S.phase = 'reveal'; S.left = REVEAL_S; S.done = [];
+  S.reveal = { rows, gains };
+  push();
+}
+
+function end() { S.phase = 'end'; S.left = null; S.done = []; push(); }
+
+function advance() {
+  if (S.phase === 'write') toVote();
+  else if (S.phase === 'vote') toReveal();
+  else if (S.phase === 'reveal') nextQ();
+}
+
+function tick() {
+  if (!S || S.left == null) return;
+  S.left--;
+  if (S.left <= 0) { S.left = 0; advance(); } else T.state(S);
+}
+
+// ------------------------------------------------------------------ pagina (uguale per tutti)
+
+function playersHtml(doneList) {
+  return '<div class="players">' + T.players.filter(p => S.scores[p.seat] != null || S.phase === 'lobby').map(p =>
+    '<span class="pl' + (doneList && doneList.includes(p.seat) ? ' done' : '') + (p.connected ? '' : ' off') + '">' +
+    '<i class="dot" style="background:' + esc(p.color) + '"></i>' + esc(p.name) + (p.seat === T.me.seat ? ' (tu)' : '') + '</span>').join('') + '</div>';
+}
+
+function scoresHtml() {
+  const list = Object.keys(S.scores).map(Number).sort((a, b) => S.scores[b] - S.scores[a]);
+  return '<div class="players">' + list.map(s => '<span class="pl">' + esc(nameOf(s)) + ' <b>' + S.scores[s] + '</b></span>').join('') + '</div>';
+}
+
+function header() {
+  const t = S.left != null ? '<span class="chip timer' + (S.left <= 10 ? ' low' : '') + '">⏱ ' + S.left + ' s</span>' : '';
+  return '<header><b>🤥 Bugiardo</b>' + (S.round ? '<span class="chip">' + S.round + '/' + S.total + '</span>' : '') + t + '</header>';
+}
+
+// La pagina ha tre zone ridisegnate (in alto, centro, in basso) e il modulo della bugia, che NON si
+// ridisegna mai: rifarlo a ogni secondo (il timer) chiuderebbe la tastiera e perderebbe il testo.
+if (T) app.innerHTML = '<div id="hd"></div><div id="main" style="display:flex;flex-direction:column;gap:12px"></div>' +
+  '<form id="lieForm" class="card" hidden><p>Scrivi una risposta <b>falsa</b> che possa sembrare vera:</p>' +
+  '<div class="row"><input id="lie" class="grow" maxlength="60" autocomplete="off" placeholder="La tua bugia"><button>Invia</button></div>' +
+  '<p class="err" id="lieErr"></p></form><div id="bot" style="display:flex;flex-direction:column;gap:12px;flex:1"></div>';
+const $ = id => document.getElementById(id);
+let lieRound = -1, lastView = '';
+
+function render() {
+  if (!T || !S || !T.me) return;
+  const me = T.me.seat;
+  const host = T.players.find(p => p.seat === 0);
+  const playing = S.scores[me] != null;
+  let main = '', bot = '';
+  if (S.phase === 'lobby') {
+    main += '<h1>Chi mente meglio?</h1><div class="card"><p>A ogni domanda strana <b>inventa una risposta falsa</b> ma credibile. ' +
+      'Poi tra tutte le risposte <b>trova quella vera</b>.</p><p>+2 punti se trovi la vera, +1 per ogni amico che crede alla tua bugia.</p></div>';
+    main += '<div class="card"><p class="muted">Al tavolo</p>' + playersHtml() + '</div>';
+    if (T.isHost) {
+      main += '<div class="card"><p class="muted">Domande</p><div class="seg">' + [5, 8, 12].map(n =>
+        '<button type="button" data-n="' + n + '" class="' + (S.total === n ? 'on' : '') + '">' + n + '</button>').join('') + '</div>' +
+        '<button type="button" id="go">Inizia</button>' +
+        (T.players.length < 2 ? '<p class="muted">Si gioca meglio in 3 o più: fai entrare gli amici col QR (menu ☰ → Invita).</p>' : '') + '</div>';
+    } else {
+      main += '<p class="muted" style="text-align:center">Aspettiamo che ' + esc(host ? host.name : 'chi ospita') + ' inizi…</p>';
+    }
+  } else if (S.phase === 'write') {
+    main += '<div class="card"><div class="q">' + esc(S.q).replace('___', '<u></u>') + '</div></div>';
+    if (!playing) main += '<p class="muted">Entri dalla prossima domanda.</p>';
+    else if (S.done.includes(me)) main += '<div class="card"><p>✅ Bugia consegnata! Aspettiamo gli altri…</p></div>';
+    bot += '<div class="card"><p class="muted">Hanno scritto ' + S.done.length + ' su ' + Object.keys(S.scores).length + '</p>' + playersHtml(S.done) + '</div>';
+  } else if (S.phase === 'vote') {
+    main += '<div class="card"><div class="q">' + esc(S.q).replace('___', '<u></u>') + '</div></div>';
+    const mine = (P && P.mine) || [];
+    const voted = S.done.includes(me);
+    main += '<p>' + (playing ? (voted ? '✅ Votato. Aspettiamo gli altri…' : 'Qual è quella <b>vera</b>?') : 'Guardi questa domanda: entri dalla prossima.') + '</p>';
+    S.options.forEach(o => {
+      const isMine = mine.includes(o.id);
+      main += '<button type="button" class="opt' + (isMine ? ' mine' : '') + '" data-v="' + o.id + '"' + (isMine || voted || !playing ? ' disabled' : '') + '>' +
+        esc(o.text) + (isMine ? '  · la tua' : '') + '</button>';
+    });
+    bot += '<div class="card"><p class="muted">Hanno votato ' + S.done.length + ' su ' + Object.keys(S.scores).length + '</p>' + playersHtml(S.done) + '</div>';
+  } else if (S.phase === 'reveal') {
+    main += '<div class="card"><div class="q">' + esc(S.q).replace('___', '<u>' + esc(S.reveal.rows.find(r => r.truth).text) + '</u>') + '</div></div>';
+    S.reveal.rows.forEach(r => {
+      main += '<div class="rev' + (r.truth ? ' truth' : '') + '"><span class="t">' + (r.truth ? '✔ ' : '') + esc(r.text) + '</span>' +
+        '<small>' + (r.truth ? 'LA VERA' : r.by.length ? 'bugia di ' + r.by.map(nameOf).map(esc).join(', ') : 'messa dal gioco') +
+        (r.fooled.length ? ' · ' + (r.truth ? 'l\'hanno trovata: ' : 'ci sono cascati: ') + r.fooled.map(nameOf).map(esc).join(', ') : '') + '</small></div>';
+    });
+    const g = S.reveal.gains[me];
+    if (g) main += '<p class="gain">+' + g + ' per te</p>';
+    if (T.isHost) main += '<button type="button" id="next">' + (S.round >= S.total ? 'Classifica' : 'Prossima domanda') + '</button>';
+    bot += '<footer>' + scoresHtml() + '</footer>';
+  } else if (S.phase === 'end') {
+    main += '<h1>Classifica</h1>';
+    Object.keys(S.scores).map(Number).sort((a, b) => S.scores[b] - S.scores[a]).forEach((s, i) => {
+      main += '<div class="rank"><span class="pos">' + (i + 1) + '°</span>' + (i === 0 ? '🏆 ' : '') + esc(nameOf(s)) + (s === me ? ' (tu)' : '') +
+        '<span class="pts">' + S.scores[s] + '</span></div>';
+    });
+    if (T.isHost) main += '<button type="button" id="again">Nuova partita</button>';
+    else main += '<p class="muted" style="text-align:center">' + esc(host ? host.name : 'Chi ospita') + ' può farne un\'altra.</p>';
+  }
+  $('hd').innerHTML = header();
+  // Il centro e il fondo si rifanno solo se cambiano (non a ogni secondo del timer).
+  const view = main + '\u0000' + bot;
+  if (view !== lastView) { $('main').innerHTML = main; $('bot').innerHTML = bot; lastView = view; }
+  // Modulo della bugia: visibile solo mentre devo ancora scrivere; svuotato a ogni domanda nuova.
+  const form = $('lieForm');
+  const writing = S.phase === 'write' && playing && !S.done.includes(me);
+  if (S.round !== lieRound) { $('lie').value = ''; lieRound = S.round; }
+  const wasHidden = form.hidden;
+  form.hidden = !writing;
+  $('lieErr').textContent = (P && P.err) || '';
+  if (writing && wasHidden) setTimeout(() => $('lie').focus(), 60);
+}
+
+app.addEventListener('submit', e => {
+  if (e.target.id !== 'lieForm') return;
+  e.preventDefault();
+  const v = $('lie').value.trim();
+  if (v) T.action({ lie: v });
+});
+app.addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b || !T || b.type === 'submit') return;
+  if (b.dataset.v != null) { T.action({ vote: +b.dataset.v }); return; }
+  if (!T.isHost) return;
+  if (b.dataset.n) { S.total = +b.dataset.n; push(); }
+  else if (b.id === 'go') start(S.total);
+  else if (b.id === 'next') advance();
+  else if (b.id === 'again') { const n = S.total; S = fresh(n); T.players.forEach(p => { S.names[p.seat] = p.name; }); push(); }
+});
+</script>
+</body>
+</html>
