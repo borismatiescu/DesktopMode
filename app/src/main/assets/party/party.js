@@ -65,7 +65,13 @@ const Party = (() => {
         rtts.push(P.rtt); if (rtts.length > 20) rtts.shift();
         break;
       }
-      case 'lobby': P.players = m.players || []; P.waiting = m.waiting || 0; break;
+      case 'lobby': {
+        P.players = m.players || []; P.waiting = m.waiting || 0;
+        // Il nome giusto è quello del telefono (cambiato da qui o dal ⚙ del telefono).
+        const me = P.state === 'seated' && P.players.find(p => p.seat === P.seat);
+        if (me && me.name) P.name = me.name;
+        break;
+      }
       case 'tls': P.tls = m.port || 0; break;
       case 'replaced': case 'kick': case 'bye': P.state = m.t; break;
       default: if (P.onmessage) P.onmessage(m); return;
@@ -96,6 +102,10 @@ const Party = (() => {
     if (!n) return;
     localStorage.setItem(NAME_KEY, n);
     send({ t: 'name', name: n });
+    // Subito anche qui: prima Party.name restava quello vecchio e le pagine (Curva: 5 volte al secondo)
+    // rimettevano nel campo il nome di prima, come se il cambio non fosse riuscito.
+    P.name = n;
+    changed();
   };
   P.leave = () => { send({ t: 'leave' }); P.state = 'left'; changed(); };
   /** Per provare la riconnessione: chiude la connessione, che si riapre da sola. */
