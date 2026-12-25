@@ -93,6 +93,9 @@ object FdcIcons {
     val Phone by icon(rect(7f, 3f, 10f, 18f, 2f), "M11 18h2")
     val Tv by icon(rect(3f, 6f, 18f, 12f, 2f), "M9 3l3 3 3-3")
     val Headphones by icon("M4 15v-3a8 8 0 0 1 16 0v3", rect(3f, 14f, 4.5f, 6f, 1.5f), rect(16.5f, 14f, 4.5f, 6f, 1.5f))
+    /** Assistente (AI): scintilla grande e piccola, come l'icona dell'app. */
+    val Spark by icon("M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z", "M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z")
+    val Stop by icon(fill = listOf(rect(7f, 7f, 10f, 10f, 2f)))
     val Cast by icon("M3 8V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6", "M3 12a8 8 0 0 1 8 8M3 16a4 4 0 0 1 4 4M3 20h.01")
 
     private const val SPEAKER = "M4 10v4h4l5 4V6L8 10z"

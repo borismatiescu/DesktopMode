@@ -329,6 +329,7 @@ fun PresentationDesktop(
                                 APP_WEBAPP_EDIT -> WebAppEditorApp(w, controller)
                                 APP_MINIAPP -> MiniAppInstallerApp(w, controller)
                 APP_MINIAPPS -> MiniAppsHubApp(w, controller)
+        APP_ASSISTANT -> AssistantApp(w, controller)
                                 APP_PDF -> PdfViewerApp(w)
                                 APP_ARCHIVE -> ArchiveApp(w, controller)
                                 // Web app: FireBrowser senza schede né barra degli indirizzi.

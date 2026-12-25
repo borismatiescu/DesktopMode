@@ -245,6 +245,7 @@ class PresentationController(private val context: Context) : PresentationHost, S
         internalApp(APP_TASKS, "Attività", R.drawable.ic_app_tasks, "tasks"),
         internalApp(APP_TERMINAL, "Terminale", R.drawable.ic_app_terminal, "terminal"),
         internalApp(APP_MINIAPPS, "Mini-app", R.drawable.ic_app_miniapp, "miniapp"),
+        internalApp(APP_ASSISTANT, "Assistente", R.drawable.ic_app_assistant, "assistant"),
     )
 
     /** App interne mostrate nel menu e sul desktop: quelle fisse e le web app create da FireBrowser. */
@@ -310,7 +311,7 @@ class PresentationController(private val context: Context) : PresentationHost, S
         closePanels()
         // FireBrowser già aperto: lo portiamo in primo piano invece di aprirne uno vuoto.
         if ((appId == APP_FIRE || appId == APP_TONDINO || appId == APP_KART || appId == APP_SCREENS || appId == APP_TASKS ||
-                appId == APP_MINIAPPS) && state == null
+                appId == APP_MINIAPPS || appId == APP_ASSISTANT) && state == null
         ) {
             windows.lastOrNull { it.appId == appId }?.let {
                 focus(it)
@@ -333,7 +334,7 @@ class PresentationController(private val context: Context) : PresentationHost, S
         // Si apre a schermo intero; □ la riduce alla dimensione sopra.
         // Si apre a schermo intero, tranne le impostazioni degli schermi (piccole, centrate).
         val small = appId == APP_SCREENS || appId == APP_INSTALLER || appId == APP_TASKS || appId == APP_WEBAPP_EDIT ||
-            appId == APP_MINIAPP || appId == APP_ARCHIVE || appId == APP_MINIAPPS
+            appId == APP_MINIAPP || appId == APP_ARCHIVE || appId == APP_MINIAPPS || appId == APP_ASSISTANT
         w.maximized = !small
         if (small && area != IntSize.Zero) {
             w.width = (area.width * (if (appId == APP_INSTALLER) 0.35f else 0.5f)).coerceAtLeast(700f).coerceAtMost(area.width.toFloat())
@@ -438,6 +439,7 @@ class PresentationController(private val context: Context) : PresentationHost, S
         APP_TONDINO -> TondinoGame()
         APP_KART -> KartGame(context)
         APP_TERMINAL -> TerminalState()
+        APP_ASSISTANT -> AssistantState()
         else -> null
     }
 
@@ -940,6 +942,13 @@ class PresentationController(private val context: Context) : PresentationHost, S
                 escapeUsed = false
                 return true
             }
+            // Assistente che sta scrivendo: Esc ferma la risposta (come scritto sotto la casella).
+            val assistant = topWindow?.state as? AssistantState
+            if (down && event.repeatCount == 0 && assistant?.busy == true) {
+                assistant.stop()
+                escapeUsed = true
+                return true
+            }
         }
         if (event.isAltPressed && !event.isCtrlPressed &&
             (code == android.view.KeyEvent.KEYCODE_TAB || code == android.view.KeyEvent.KEYCODE_GRAVE)
@@ -1288,6 +1297,8 @@ class PresentationController(private val context: Context) : PresentationHost, S
                     // Gioco: in partita Indietro mette in pausa, in pausa riduce la finestra.
                     game != null && game.handleBack() -> Unit
                     media != null && media.fullscreen -> media.fullscreen = false
+                    // Assistente che sta scrivendo: Indietro/Esc ferma la risposta.
+                    (w.state as? AssistantState)?.busy == true -> (w.state as AssistantState).stop()
                     files != null && files.canGoUp() -> files.goUp()
                     (w.state as? ArchiveState)?.folder?.isNotEmpty() == true -> (w.state as ArchiveState).goUp()
                     else -> minimize(w)
@@ -1347,6 +1358,7 @@ class PresentationController(private val context: Context) : PresentationHost, S
                 val tab = s.active ?: return
                 requestKeyboard(if (tab.fieldFocused) tab.fieldTarget else FireUrlTarget(tab))
             }
+            is AssistantState -> requestKeyboard(AssistantTextTarget(s))
             else -> noField()
         }
     }
@@ -1356,6 +1368,8 @@ class PresentationController(private val context: Context) : PresentationHost, S
         return when (val s = topWindow?.state) {
             is NotesState -> if (s.loaded && !s.readOnly) NoteTextTarget(s) else null
             is FireState -> s.active?.takeIf { it.fieldFocused }?.fieldTarget
+            // L'Assistente ha una riga sola: ci si scrive sempre, senza doverci cliccare.
+            is AssistantState -> AssistantTextTarget(s)
             // Altre app (Terminale…): il campo su cui si è cliccato, se è ancora quello.
             else -> pendingText?.takeIf { s != null && it !== replyTarget }
         }
@@ -1656,6 +1670,8 @@ class PresentationController(private val context: Context) : PresentationHost, S
                     APP_SCREENS, APP_TASKS, APP_MINIAPPS -> Unit
                     // Il terminale riparte pulito (non salviamo l'output).
                     APP_TERMINAL -> TerminalState()
+                    // Anche la chat riparte vuota (la conversazione stava nella memoria del modello).
+                    APP_ASSISTANT -> AssistantState()
                     APP_IMAGE -> {
                         val f = o.optString("file").takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.isFile }
                             ?: continue

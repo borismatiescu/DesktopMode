@@ -118,5 +118,12 @@ internal object GlassGlyphs {
                 GlyphLayer(GlyphRole.D, false, "M10.6,11h2.8a1.1,1.1 0 0 1 1.1,1.1v0a1.1,1.1 0 0 1 -1.1,1.1h-2.8a1.1,1.1 0 0 1 -1.1,-1.1v-0a1.1,1.1 0 0 1 1.1,-1.1z"),
             ),
         ),
+        "assistant" to Glyph(
+            Color(0xFFC4A1FF), Color(0xFF5B5BF0),
+            listOf(
+                GlyphLayer(GlyphRole.S, false, "M18.5,14.5l1,2.5 2.5,1 -2.5,1 -1,2.5 -1,-2.5 -2.5,-1 2.5,-1z"),
+                GlyphLayer(GlyphRole.M, false, "M10.5,2.5l2.2,6.3 6.3,2.2 -6.3,2.2 -2.2,6.3 -2.2,-6.3 -6.3,-2.2 6.3,-2.2z"),
+            ),
+        ),
     )
 }

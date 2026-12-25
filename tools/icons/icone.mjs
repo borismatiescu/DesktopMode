@@ -81,6 +81,10 @@ export const APPS = [
     s: [rr(3, 4, 18, 4.8, 1.5)],
     m: [rr(4, 8, 16, 12.5, 2)],
     d: [rr(9.5, 11, 5, 2.2, 1.1)] },
+  // Scintilla grande + piccola: il simbolo dell'AI (come nell'anteprima approvata).
+  { id: 'assistant', label: 'Assistente', c: ['#C4A1FF', '#5B5BF0'],
+    s: ['M18.5,14.5l1,2.5 2.5,1 -2.5,1 -1,2.5 -1,-2.5 -2.5,-1 2.5,-1z'],
+    m: ['M10.5,2.5l2.2,6.3 6.3,2.2 -6.3,2.2 -2.2,6.3 -2.2,-6.3 -6.3,-2.2 6.3,-2.2z'] },
 ]
 
 // ---------- colori ----------

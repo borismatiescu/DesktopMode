@@ -67,6 +67,8 @@ android {
             optimization {
                 enable = true
             }
+            // Regole nostre per le librerie che non ne portano (LiteRT-LM dell'Assistente).
+            proguardFiles("proguard-rules.pro")
         }
     }
     compileOptions {
@@ -143,6 +145,9 @@ dependencies {
     implementation(libs.zxing.core)
     // Effetto vetro: sfocatura reale di ciò che sta sotto taskbar e menu (RenderEffect, Android 12+)
     implementation(libs.haze.blur)
+    // Assistente: modello di linguaggio sul telefono (Gemma), su GPU o CPU. Il modello (~2,5 GB)
+    // si scarica dall'app, non sta nell'APK; la libreria aggiunge ~23 MB di codice nativo arm64.
+    implementation(libs.litertlm.android)
     testImplementation(libs.junit)
     // Nei test sul PC (JVM) org.json di Android è solo uno scheletro vuoto: serve quello vero.
     testImplementation(libs.org.json)
