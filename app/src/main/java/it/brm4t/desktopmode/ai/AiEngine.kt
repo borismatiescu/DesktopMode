@@ -3,6 +3,8 @@ package it.brm4t.desktopmode.ai
 import android.content.Context
 import android.util.Log
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.google.ai.edge.litertlm.Backend
@@ -11,6 +13,7 @@ import com.google.ai.edge.litertlm.Conversation
 import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
+import com.google.ai.edge.litertlm.Message
 import com.google.ai.edge.litertlm.SamplerConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -31,12 +34,15 @@ import java.util.concurrent.Executors
  * passano tutti di lì (la libreria non è pensata per chiamate da più thread). Si prova la GPU e,
  * se non va (anche se l'errore arriva solo alla prima risposta), si ricarica sulla CPU.
  *
- * Il modello occupa memoria (~1 GB sulla GPU, di più sulla CPU): dopo [IDLE_UNLOAD_MS] senza
- * domande si toglie, e si ricarica (3–4 s) alla domanda successiva.
+ * La conversazione "vera" sta nella memoria del modello. Chi chiede ([chat]) passa anche la
+ * cronologia che mostra: se non corrisponde (riavvio dell'app, Rigenera, impostazioni cambiate)
+ * la conversazione si ricrea con quei messaggi, tagliati a [ChatTurns.MAX_CONTEXT_CHARS].
+ *
+ * Il modello occupa memoria: dopo [AiSettings.unloadMinutes] senza domande si toglie, e si
+ * ricarica (3–4 s, la prima volta ~11) alla domanda successiva.
  */
 object AiEngine {
-    private const val TAG = "FDC-AI"
-    private const val IDLE_UNLOAD_MS = 5 * 60_000L
+    private const val TAG = "Assistente"
 
     enum class Status { NO_MODEL, IDLE, LOADING, READY, ERROR }
 
@@ -48,6 +54,14 @@ object AiEngine {
     var lastError by mutableStateOf<String?>(null)
         private set
 
+    // Misure mostrate nelle impostazioni (0 = non ancora).
+    var lastLoadMs by mutableLongStateOf(0L)
+        private set
+    var lastFirstMs by mutableLongStateOf(0L)
+        private set
+    var lastWordsPerSecond by mutableDoubleStateOf(0.0)
+        private set
+
     private val executor = Executors.newSingleThreadExecutor { r -> Thread(r, "fdc-ai").apply { isDaemon = true } }
     private val dispatcher = executor.asCoroutineDispatcher()
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
@@ -55,7 +69,10 @@ object AiEngine {
     private lateinit var app: Context
     private var engine: Engine? = null
     private var conversation: Conversation? = null
-    private var systemPrompt: String? = null
+    /** Messaggi che la conversazione nel modello contiene (per capire se è ancora quella mostrata). */
+    private var knownTurns = 0
+    /** Stile o istruzioni cambiati: la conversazione va ricreata alla prossima domanda. */
+    @Volatile private var configDirty = false
     /** La GPU ha già fallito una volta in questa sessione: si va diretti sulla CPU. */
     private var gpuBroken = false
     @Volatile private var generating = false
@@ -64,15 +81,13 @@ object AiEngine {
     /** Da chiamare all'apertura dell'Assistente: aggiorna lo stato (modello presente o no). */
     fun init(context: Context) {
         if (!::app.isInitialized) app = context.applicationContext
-        if (status == Status.NO_MODEL || status == Status.IDLE) {
-            status = if (AiDownloader.isReady(app)) Status.IDLE else Status.NO_MODEL
-        }
+        modelChanged()
     }
 
     /** Il file del modello è arrivato (o è stato tolto). */
     fun modelChanged() {
         if (!::app.isInitialized) return
-        if (status == Status.NO_MODEL || status == Status.IDLE) {
+        if (status == Status.NO_MODEL || status == Status.IDLE || status == Status.ERROR) {
             status = if (AiDownloader.isReady(app)) Status.IDLE else Status.NO_MODEL
         }
     }
@@ -83,26 +98,33 @@ object AiEngine {
     }
 
     /** Ricomincia la chat da capo (il modello resta caricato). */
-    fun newChat(system: String? = systemPrompt) {
+    fun newChat() {
         scope.launch {
-            systemPrompt = system
-            conversation?.close()
+            runCatching { conversation?.close() }
             conversation = null
-            engine?.let { conversation = it.createConversation(conversationConfig()) }
+            knownTurns = 0
+            engine?.let { conversation = it.createConversation(conversationConfig(emptyList())) }
         }
     }
 
+    /** Stile o istruzioni cambiati: valgono dalla prossima domanda (la chat resta). */
+    fun configChanged() {
+        configDirty = true
+    }
+
     /**
-     * Manda [text] nella chat e restituisce la risposta a pezzi. I pezzi arrivano sul thread del
-     * modello: chi li raccoglie può aggiornare lo stato Compose direttamente.
+     * Manda [text] dopo i messaggi [history] (quelli mostrati, senza [text]) e restituisce la
+     * risposta a pezzi, raccolti sul thread di chi ascolta.
      */
-    fun chat(text: String): Flow<String> = flow {
+    fun chat(text: String, history: List<ChatTurn>): Flow<String> = flow {
         ensureLoaded()
         idleJob?.cancel()
+        if (configDirty || knownTurns != history.size) rebuild(history)
         val t0 = System.nanoTime()
         var first = 0L
         val sb = StringBuilder()
         generating = true
+        var ok = false
         try {
             try {
                 stream(text, sb) { if (first == 0L) first = System.nanoTime(); emit(it) }
@@ -118,20 +140,18 @@ object AiEngine {
                 gpuBroken = true
                 unloadNow()
                 ensureLoaded()
+                rebuild(history)
                 stream(text, sb) { if (first == 0L) first = System.nanoTime(); emit(it) }
             }
+            ok = true
         } finally {
             generating = false
-            val ms = (System.nanoTime() - t0) / 1_000_000
-            val firstMs = if (first == 0L) -1 else (first - t0) / 1_000_000
-            val writeMs = if (first == 0L) 0 else (System.nanoTime() - first) / 1_000_000
-            // Log temporaneo per la prova sul telefono (da togliere col passo 2).
-            Log.i(
-                TAG,
-                "Risposta su $backendName: primo pezzo ${firstMs} ms, totale $ms ms, ${sb.length} caratteri, " +
-                    "${AiText.words(sb.toString())} parole, " +
-                    String.format(java.util.Locale.ITALY, "%.1f", AiText.wordsPerSecond(sb.toString(), writeMs)) + " parole/s",
-            )
+            // Anche una risposta fermata a metà resta nella conversazione: domanda + pezzo scritto.
+            knownTurns = if (ok || sb.isNotEmpty()) history.size + 2 else -1
+            if (first != 0L) {
+                lastFirstMs = (first - t0) / 1_000_000
+                lastWordsPerSecond = AiText.wordsPerSecond(sb.toString(), (System.nanoTime() - first) / 1_000_000)
+            }
             scheduleIdleUnload()
         }
     }.flowOn(dispatcher)
@@ -142,11 +162,19 @@ object AiEngine {
         if (generating) runCatching { conversation?.cancelProcess() }
     }
 
-    /** Toglie il modello dalla memoria (es. prima di eliminarlo). */
+    /** Toglie il modello dalla memoria (es. prima di eliminarlo, o per cambiare GPU/CPU). */
     fun unload() {
         stop()
         scope.launch { unloadNow() }
     }
+
+    /** Il tempo prima di togliere il modello è cambiato. */
+    fun rescheduleUnload() {
+        scope.launch { if (engine != null && !generating) scheduleIdleUnload() }
+    }
+
+    /** true se il modello è in memoria adesso. */
+    val loaded: Boolean get() = status == Status.READY
 
     private suspend fun stream(text: String, sb: StringBuilder, emit: suspend (String) -> Unit) {
         val conv = conversation ?: error("Conversazione non pronta")
@@ -157,6 +185,17 @@ object AiEngine {
                 emit(piece)
             }
         }
+    }
+
+    /** Ricrea la conversazione con la cronologia [history] e le impostazioni di adesso. */
+    private fun rebuild(history: List<ChatTurn>) {
+        val e = engine ?: return
+        runCatching { conversation?.close() }
+        val kept = ChatTurns.forContext(history)
+        conversation = e.createConversation(conversationConfig(kept))
+        // La conversazione ora ha i messaggi tenuti; per chi chiede conta la cronologia intera.
+        knownTurns = history.size
+        configDirty = false
     }
 
     private suspend fun ensureLoaded() = withContext(dispatcher) {
@@ -170,7 +209,7 @@ object AiEngine {
         lastError = null
         val path = AiDownloader.modelFile(app).path
         val cache = app.cacheDir.resolve("ai").apply { mkdirs() }.path
-        val tries = if (gpuBroken) listOf<Backend>(Backend.CPU()) else listOf(Backend.GPU(), Backend.CPU())
+        val tries = if (gpuBroken || !AiSettings.useGpu) listOf<Backend>(Backend.CPU()) else listOf(Backend.GPU(), Backend.CPU())
         var last: Throwable? = null
         for (backend in tries) {
             val name = if (backend is Backend.GPU) "GPU" else "CPU"
@@ -180,10 +219,14 @@ object AiEngine {
                 e.initialize()
                 // Salvato solo dopo initialize: chiudere un motore non inizializzato lancia un'eccezione.
                 engine = e
-                conversation = e.createConversation(conversationConfig())
+                conversation = e.createConversation(conversationConfig(emptyList()))
+                // Conversazione nuova e vuota: chat() la riallinea alla cronologia mostrata.
+                knownTurns = 0
+                configDirty = false
                 backendName = name
                 status = Status.READY
-                Log.i(TAG, "Modello caricato su $name in ${(System.nanoTime() - t0) / 1_000_000} ms")
+                lastLoadMs = (System.nanoTime() - t0) / 1_000_000
+                Log.i(TAG, "Modello caricato su $name in $lastLoadMs ms")
                 scheduleIdleUnload()
                 return@withContext
             } catch (t: Throwable) {
@@ -198,11 +241,15 @@ object AiEngine {
         throw IllegalStateException(lastError, last)
     }
 
-    private fun conversationConfig() = ConversationConfig(
-        systemInstruction = Contents.of(systemPrompt ?: DEFAULT_SYSTEM),
-        // "Equilibrate": temperatura media (le impostazioni arrivano col passo 2).
-        samplerConfig = SamplerConfig(topK = 40, topP = 0.95, temperature = 0.7),
-    )
+    private fun conversationConfig(history: List<ChatTurn>): ConversationConfig {
+        val style = AiSettings.style
+        val extra = AiSettings.instructions.trim()
+        return ConversationConfig(
+            systemInstruction = Contents.of(if (extra.isEmpty()) DEFAULT_SYSTEM else "$DEFAULT_SYSTEM\n\nIstruzioni dell'utente: $extra"),
+            initialMessages = history.map { if (it.user) Message.user(it.text) else Message.model(it.text) },
+            samplerConfig = SamplerConfig(topK = style.topK, topP = 0.95, temperature = style.temperature),
+        )
+    }
 
     private fun unloadNow() {
         runCatching { conversation?.close() }
@@ -210,15 +257,18 @@ object AiEngine {
         runCatching { engine?.close() }
         engine = null
         backendName = null
+        knownTurns = -1
         if (status == Status.READY || status == Status.LOADING) status = Status.IDLE
     }
 
     private fun scheduleIdleUnload() {
         idleJob?.cancel()
+        val minutes = AiSettings.unloadMinutes
+        if (minutes <= 0) return
         idleJob = scope.launch {
-            delay(IDLE_UNLOAD_MS)
+            delay(minutes * 60_000L)
             if (!generating && engine != null) {
-                Log.i(TAG, "Nessuna domanda da ${IDLE_UNLOAD_MS / 60_000} min: tolgo il modello dalla memoria")
+                Log.i(TAG, "Nessuna domanda da $minutes min: tolgo il modello dalla memoria")
                 unloadNow()
             }
         }

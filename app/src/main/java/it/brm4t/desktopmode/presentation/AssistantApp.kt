@@ -50,6 +50,8 @@ import androidx.compose.ui.unit.sp
 import it.brm4t.desktopmode.ai.AiDownloader
 import it.brm4t.desktopmode.ai.AiEngine
 import it.brm4t.desktopmode.ai.AiModel
+import it.brm4t.desktopmode.ai.AiSettings
+import it.brm4t.desktopmode.ai.ChatTurn
 import it.brm4t.desktopmode.ai.AiText
 import it.brm4t.desktopmode.ai.DownloadMath
 import it.brm4t.desktopmode.desktop.TextTarget
@@ -70,44 +72,75 @@ import kotlinx.coroutines.launch
  */
 const val APP_ASSISTANT = "assistant"
 
-private const val TAG = "FDC-AI"
+private const val TAG = "Assistente"
 private val AiGradient = Brush.linearGradient(listOf(Color(0xFFC4A1FF), Color(0xFF5B5BF0)))
 
-/** Stato della finestra: la chat e la riga in scrittura. La chat riparte vuota a ogni avvio dell'app. */
+/** Domande pronte della chat vuota: titolo, dettaglio (insieme = la domanda mandata). */
+private val SUGGESTIONS = listOf(
+    "Scrivimi una mail" to "per spostare la riunione a lunedì",
+    "Spiegami in parole semplici" to "cos'è l'inflazione",
+    "Traduci in inglese" to "«Arrivo tra dieci minuti, scusa il ritardo»",
+    "Dammi tre idee" to "per una cena con amici vegetariani",
+)
+
+/**
+ * Stato della finestra: la chat e la riga in scrittura. La chat si salva a ogni risposta e si
+ * ritrova riaprendo l'app (il modello la rilegge alla prima domanda).
+ */
 class AssistantState {
     class Msg(val user: Boolean, text: String = "") {
         var text by mutableStateOf(text)
-        /** Risposta finita (anche interrotta): compaiono Copia e la velocità. */
-        var done by mutableStateOf(user)
+        /** Risposta finita (anche interrotta): compaiono Copia, In Note, Rigenera e la velocità. */
+        var done by mutableStateOf(true)
         var stopped by mutableStateOf(false)
         var failed by mutableStateOf(false)
         var info by mutableStateOf("")
     }
 
-    val messages = mutableStateListOf<Msg>()
+    val messages = mutableStateListOf<Msg>().apply {
+        AiSettings.loadChat().forEach { add(Msg(it.user, it.text)) }
+    }
     var input by mutableStateOf("")
     var selection by mutableStateOf<Pair<Int, Int>?>(null)
     var busy by mutableStateOf(false)
         private set
+    /** Pannello delle impostazioni aperto al posto della chat. */
+    var showSettings by mutableStateOf(false)
 
     // Della finestra, non della composizione: la risposta continua anche a finestra ridotta.
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var job: Job? = null
 
-    fun send() {
-        val text = input.trim()
+    fun send(textToSend: String = input) {
+        val text = textToSend.trim()
         if (text.isEmpty() || busy) return
         input = ""
         selection = null
+        val history = turns()
         messages.add(Msg(user = true, text = text))
-        val reply = Msg(user = false)
+        ask(text, history)
+    }
+
+    /** Rifà l'ultima risposta: stessa domanda, stessa cronologia di prima. */
+    fun regenerate() {
+        if (busy || messages.size < 2 || messages.last().user) return
+        messages.removeAt(messages.lastIndex)
+        val question = messages.last().text
+        ask(question, turns().dropLast(1))
+    }
+
+    private fun turns() = messages.filter { it.text.isNotEmpty() }.map { ChatTurn(it.user, it.text) }
+
+    private fun ask(text: String, history: List<ChatTurn>) {
+        val reply = Msg(user = false).apply { done = false }
         messages.add(reply)
         busy = true
+        showSettings = false
         val t0 = System.currentTimeMillis()
         var first = 0L
         job = scope.launch {
             try {
-                AiEngine.chat(text).collect { piece ->
+                AiEngine.chat(text, history).collect { piece ->
                     if (first == 0L) first = System.currentTimeMillis()
                     reply.text += piece
                 }
@@ -128,6 +161,7 @@ class AssistantState {
                 }
                 reply.done = true
                 busy = false
+                AiSettings.saveChat(turns())
             }
         }
     }
@@ -142,7 +176,17 @@ class AssistantState {
         stop()
         job?.cancel()
         messages.clear()
+        showSettings = false
+        AiSettings.saveChat(emptyList())
         AiEngine.newChat()
+    }
+
+    /** Apre la risposta nel Blocco note, come nota nuova da salvare. */
+    fun toNotes(controller: PresentationController, m: Msg) {
+        controller.open(APP_NOTES, NotesState(null).apply {
+            text = m.text
+            dirty = true
+        })
     }
 }
 
@@ -184,19 +228,47 @@ fun AssistantApp(window: InternalWindow, controller: PresentationController) {
             StatusPill()
             Spacer(Modifier.weight(1f))
             if (modelReady) ToolButton(FdcIcons.Plus, "Nuova chat") { state.newChat() }
+            ToolButton(FdcIcons.Settings, "Impostazioni", active = state.showSettings) { state.showSettings = !state.showSettings }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
+                state.showSettings -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                    AiSettingsPanel(controller, Modifier.widthIn(max = 760.dp))
+                }
                 !modelReady -> DownloadPanel(context)
                 state.messages.isEmpty() -> Hero(
                     title = "Cosa ti serve?",
                     text = "Risponde il modello sul telefono, senza internet: quello che scrivi resta qui. " +
                         "Può sbagliare, controlla le cose importanti.",
-                )
-                else -> Messages(state, context)
+                ) {
+                    Suggestions { state.send(it) }
+                }
+                else -> Messages(state, controller, context)
             }
         }
-        if (modelReady) Composer(state, onClick = ::keyboard)
+        if (modelReady && !state.showSettings) Composer(state, onClick = ::keyboard)
+    }
+}
+
+/** Le quattro domande pronte, su due colonne. */
+@Composable
+private fun Suggestions(onPick: (String) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SUGGESTIONS.chunked(2).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { (title, detail) ->
+                    Column(
+                        Modifier.weight(1f)
+                            .hoverClickable(shape = Fdc.R10, rest = Fdc.Raised) { onPick("$title $detail") }
+                            .border(1.dp, Fdc.Line, Fdc.R10)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                    ) {
+                        Text(title, color = Fdc.Text, fontSize = 13.sp)
+                        Text(detail, color = Fdc.Text3, fontSize = 12.sp, maxLines = 1)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -299,7 +371,7 @@ private fun DownloadPanel(context: Context) {
 }
 
 @Composable
-private fun Messages(state: AssistantState, context: Context) {
+private fun Messages(state: AssistantState, controller: PresentationController, context: Context) {
     val list = rememberLazyListState()
     val last = state.messages.lastOrNull()
     // Sempre in fondo mentre la risposta cresce.
@@ -308,9 +380,19 @@ private fun Messages(state: AssistantState, context: Context) {
     }
     LazyColumn(state = list, modifier = Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         item { Spacer(Modifier.height(16.dp)) }
-        itemsIndexed(state.messages) { _, m ->
+        itemsIndexed(state.messages) { i, m ->
             Box(Modifier.widthIn(max = 760.dp).fillMaxWidth().padding(horizontal = 22.dp)) {
-                if (m.user) UserBubble(m) else AiReply(m, context)
+                if (m.user) {
+                    UserBubble(m)
+                } else {
+                    // Rigenera solo sull'ultima risposta: le altre hanno già un seguito.
+                    val canRegenerate = i == state.messages.lastIndex && !state.busy
+                    AiReply(
+                        m, context,
+                        onNotes = { state.toNotes(controller, m) },
+                        onRegenerate = if (canRegenerate) state::regenerate else null,
+                    )
+                }
             }
         }
         item { Spacer(Modifier.height(8.dp)) }
@@ -336,7 +418,7 @@ private fun UserBubble(m: AssistantState.Msg) {
 }
 
 @Composable
-private fun AiReply(m: AssistantState.Msg, context: Context) {
+private fun AiReply(m: AssistantState.Msg, context: Context, onNotes: () -> Unit, onRegenerate: (() -> Unit)?) {
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         Box(Modifier.size(28.dp).clip(RoundedCornerShape(9.dp)).background(AiGradient), contentAlignment = Alignment.Center) {
             Icon(FdcIcons.Spark, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
@@ -355,23 +437,31 @@ private fun AiReply(m: AssistantState.Msg, context: Context) {
                 if (m.failed) Text("Non è riuscito a rispondere: ${m.info}", color = Fdc.Danger, fontSize = 12.sp)
                 Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (m.text.isNotEmpty()) {
-                        Row(
-                            Modifier.hoverClickable {
-                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                cm.setPrimaryClip(ClipData.newPlainText("Risposta dell'Assistente", m.text))
-                                Toast.makeText(context, "Risposta copiata", Toast.LENGTH_SHORT).show()
-                            }.padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(FdcIcons.Copy, contentDescription = null, tint = Fdc.Text3, modifier = Modifier.size(13.dp))
-                            Spacer(Modifier.size(5.dp))
-                            Text("Copia", color = Fdc.Text3, fontSize = 12.sp)
+                        ReplyAction(FdcIcons.Copy, "Copia") {
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cm.setPrimaryClip(ClipData.newPlainText("Risposta dell'Assistente", m.text))
+                            Toast.makeText(context, "Risposta copiata", Toast.LENGTH_SHORT).show()
                         }
+                        ReplyAction(FdcIcons.Note, "In Note", onNotes)
                     }
+                    onRegenerate?.let { ReplyAction(FdcIcons.Reload, "Rigenera", it) }
                     if (!m.failed && m.info.isNotEmpty()) Text(m.info, color = Fdc.Text3, fontSize = 11.sp, modifier = Modifier.padding(start = 6.dp))
                 }
             }
         }
+    }
+}
+
+/** Pulsantino sotto una risposta: icona + scritta grigie, velo al passaggio del mouse. */
+@Composable
+private fun ReplyAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    Row(
+        Modifier.hoverClickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = Fdc.Text3, modifier = Modifier.size(13.dp))
+        Spacer(Modifier.size(5.dp))
+        Text(label, color = Fdc.Text3, fontSize = 12.sp)
     }
 }
 

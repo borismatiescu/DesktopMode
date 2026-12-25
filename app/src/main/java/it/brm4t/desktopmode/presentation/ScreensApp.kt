@@ -177,6 +177,18 @@ fun ScreensApp(window: InternalWindow, controller: PresentationController) {
 
         PointerSettings()
 
+        // Assistente (AI sul telefono): lo stesso pannello che c'è nella sua finestra.
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(it.brm4t.desktopmode.ui.theme.Fdc.Surface),
+        ) {
+            Text(
+                "Assistente (AI)",
+                color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(start = 14.dp, top = 14.dp),
+            )
+            AiSettingsPanel(controller, scroll = false)
+        }
+
         AdvancedSettings()
 
         // Versione e numero di build (stesso numero dell'artifact su GitHub): per capire quale APK è installato.

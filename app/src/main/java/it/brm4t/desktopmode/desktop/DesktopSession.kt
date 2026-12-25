@@ -133,6 +133,7 @@ object DesktopSession {
         it.brm4t.desktopmode.shizuku.AdvancedPrefs.init(p)
         it.brm4t.desktopmode.presentation.WebApps.init(context.applicationContext, p)
         it.brm4t.desktopmode.presentation.PadSettings.init(p)
+        it.brm4t.desktopmode.ai.AiSettings.init(p)
         // Nome nei giochi letto qui (thread principale): il getter playerName resta in sola lettura.
         partyName = p.getString(KEY_PARTY_NAME, "").orEmpty()
         PadDevices.listen(context)

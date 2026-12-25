@@ -30,7 +30,7 @@ import java.net.URL
  * condivisione nel browser, così continua anche a schermo spento.
  */
 object AiDownloader {
-    private const val TAG = "FDC-AI"
+    private const val TAG = "Assistente"
     private const val BUFFER = 1 shl 20
 
     enum class Phase { IDLE, RUNNING, FAILED }
