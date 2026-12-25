@@ -30,13 +30,28 @@ function gear(cx, cy, ro, ri, teeth) {
   return `M${pts.join('L')}z`
 }
 
+// FireBrowser: globo bianco (cerchio + meridiani) e solo il quarto in alto a destra arancione,
+// fatto a fiamma: due lingue escono dal bordo verso l'alto e due rientrano verso il centro.
+// Coordinate polari attorno al centro del globo (gradi: -90 = in alto, 0 = a destra).
+function fireQuarter() {
+  const P = (deg, rho) => { const a = (deg * Math.PI) / 180; return `${n(12 + rho * Math.cos(a))},${n(12 + rho * Math.sin(a))}` }
+  const arc = (to) => `A9,9 0 0 1 ${P(to, 9)}`
+  // Lingua sul bordo tra th0 e th1, alta h oltre il cerchio, con la punta che pende verso l'alto.
+  const tongue = (th0, th1, h) => `C${P(th0 + 2, 9 + h * 0.45)} ${P(th0, 9 + h * 0.85)} ${P(th0 - 3, 9 + h)}` +
+    `C${P(th0 + (th1 - th0) * 0.35, 9 + h * 0.8)} ${P(th1 - 4, 9.3)} ${P(th1, 9)}`
+  // Bordo interno: dal fianco destro risale alla cima con due lingue verso il centro.
+  const inner = `C${P(-4, 7)} ${P(-10, 5)} ${P(-20, 3.4)}C${P(-23, 5)} ${P(-27, 5.9)} ${P(-34, 6.1)}` +
+    `C${P(-42, 4.4)} ${P(-50, 3)} ${P(-60, 2.2)}C${P(-63, 4.4)} ${P(-67, 5.9)} ${P(-73, 6.3)}C${P(-80, 6.7)} ${P(-86, 7.9)} ${P(-90, 9)}z`
+  return `M${P(-90, 9)}${arc(-74)}${tongue(-74, -54, 2.4)}${arc(-44)}${tongue(-44, -24, 2)}${arc(0)}${inner}`
+}
+
 // ---------- simboli ----------
 // Livelli, disegnati in quest'ordine: s (secondario), m (principale), t (secondario sopra m),
 // d (dettaglio pieno), dl (dettaglio a tratto). ml = tratto col colore principale.
 export const APPS = [
   { id: 'firebrowser', label: 'FireBrowser', c: ['#FF9A4D', '#E8384F'],
-    m: [circle(12, 12, 9)],
-    dl: ['M3,12h18 M12,3c2.5,2.5 3.6,5.6 3.6,9s-1.1,6.5 -3.6,9c-2.5,-2.5 -3.6,-5.6 -3.6,-9s1.1,-6.5 3.6,-9z'] },
+    m: [fireQuarter()],
+    dl: [circle(12, 12, 9), 'M3,12h18 M12,3c2.5,2.5 3.6,5.6 3.6,9s-1.1,6.5 -3.6,9c-2.5,-2.5 -3.6,-5.6 -3.6,-9s1.1,-6.5 3.6,-9z'] },
   { id: 'files', label: 'File', c: ['#FFD166', '#F0960E'],
     s: ['M2.5,6.5a2,2 0 0 1 2,-2h4.6l2,2h8.4a2,2 0 0 1 2,2v9a2,2 0 0 1 -2,2h-15a2,2 0 0 1 -2,-2z'],
     m: [rr(2.5, 9, 19, 10.5, 2)] },
