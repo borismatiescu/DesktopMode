@@ -130,6 +130,8 @@ $('fs').onclick = async () => {
     if (screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape');
   } catch (_) {}
 };
+// Senza schermo intero (iPhone) il tasto non farebbe niente: lo si nasconde.
+if (!document.fullscreenEnabled && !document.webkitFullscreenEnabled) $('fs').style.display = 'none';
 // Tastiera (amico al PC): ← → o A D per girare, Spazio o Invio = Via!
 addEventListener('keydown', e => {
   const k = e.key.toLowerCase();

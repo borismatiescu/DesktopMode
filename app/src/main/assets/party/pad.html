@@ -355,13 +355,19 @@ document.addEventListener('contextmenu', e => e.preventDefault());
 
 // ---------------------------------------------------------------- Schermo intero, nome, impostazioni
 async function fullscreen() {
+  const el = document.documentElement;
   try {
-    if (!document.fullscreenElement) await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+    if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+      if (el.requestFullscreen) await el.requestFullscreen({ navigationUI: 'hide' });
+      else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+    }
     if (screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape');
-  } catch (_) { /* iPhone e PC: niente schermo intero o rotazione bloccata */ }
+  } catch (_) { /* PC: rotazione non bloccabile */ }
 }
 $('fsBtn').onclick = fullscreen;
 $('fsBtn2').onclick = fullscreen;
+// Senza schermo intero (iPhone) il tasto non farebbe niente: lo si nasconde.
+if (!document.fullscreenEnabled && !document.webkitFullscreenEnabled) { $('fsBtn').style.display = 'none'; $('fsBtn2').style.display = 'none'; }
 $('lobbyBtn').onclick = () => { releaseAll(); userLobby = true; render(); };
 $('nameBtn').onclick = () => pad.setName($('name').value);
 $('name').addEventListener('keydown', e => { if (e.key === 'Enter') { pad.setName($('name').value); e.target.blur(); } });

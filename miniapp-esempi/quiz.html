@@ -180,6 +180,8 @@ $('go').onclick = () => pad.send('via');
 $('fs').onclick = async () => {
   try { if (!document.fullscreenElement) await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); } catch (_) {}
 };
+// Senza schermo intero (iPhone) il tasto non farebbe niente: lo si nasconde.
+if (!document.fullscreenEnabled && !document.webkitFullscreenEnabled) $('fs').style.display = 'none';
 // Tastiera (amico al PC): 1 2 3 4 per rispondere, Spazio o Invio = Via!
 addEventListener('keydown', e => {
   if (e.repeat) return;

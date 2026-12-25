@@ -264,6 +264,8 @@ $('fs').onclick = async () => {
     if (screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape');
   } catch (_) {}
 };
+// Senza schermo intero (iPhone) il tasto non farebbe niente: lo si nasconde.
+if (!document.fullscreenEnabled && !document.webkitFullscreenEnabled) $('fs').style.display = 'none';
 addEventListener('keydown', e => {
   const n = '1234'.indexOf(e.key);
   if (n >= 0 && !$('guess').classList.contains('hidden')) $('guess').children[n].click();

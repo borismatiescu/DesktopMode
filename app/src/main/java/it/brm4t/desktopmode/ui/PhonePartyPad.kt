@@ -72,21 +72,31 @@ internal fun PhonePartyPadScreen(onClose: () -> Unit) {
     BackHandler(onBack = onClose)
     // I pad si usano in orizzontale: finché è aperto il telefono gira da solo. Come il pad del browser
     // (BrowserPadUi) lo dice anche alla sessione, se no MainActivity rimette l'orientamento salvato.
+    // Barre di sistema nascoste mentre il pad è aperto (come il pad del browser): il pad è già a tutto schermo.
     DisposableEffect(Unit) {
         val activity = context as? Activity
         DesktopSession.padOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        val insets = activity?.let { androidx.core.view.WindowCompat.getInsetsController(it.window, it.window.decorView) }
+        insets?.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        insets?.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
         onDispose {
             DesktopSession.padOrientation = null
             activity?.requestedOrientation =
                 if (DesktopSession.mirroring) ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED else DesktopSession.orientation
+            insets?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
         }
     }
     Box(Modifier.fillMaxSize().background(Color(0xFF07080B))) {
         if (url != null) {
             AndroidView(
                 factory = { ctx ->
-                    WebView(ctx).apply {
+                    // Contenitore: «Schermo intero» della pagina (requestFullscreen) nel WebView funziona solo se
+                    // l'app mostra la vista che il WebView le passa (onShowCustomView); prima il tasto ⛶ non faceva niente.
+                    val frame = android.widget.FrameLayout(ctx)
+                    val web = WebView(ctx)
+                    frame.addView(web, android.view.ViewGroup.LayoutParams(-1, -1))
+                    web.apply {
                         // Tutto lo spazio: senza, il WebView prendeva l'altezza minima e la pagina era tagliata.
                         layoutParams = android.view.ViewGroup.LayoutParams(
                             android.view.ViewGroup.LayoutParams.MATCH_PARENT,
@@ -98,12 +108,28 @@ internal fun PhonePartyPadScreen(onClose: () -> Unit) {
                         settings.domStorageEnabled = true
                         settings.mediaPlaybackRequiresUserGesture = false
                         webViewClient = WebViewClient()
-                        webChromeClient = WebChromeClient()
+                        webChromeClient = object : WebChromeClient() {
+                            private var full: android.view.View? = null
+                            private var callback: CustomViewCallback? = null
+                            override fun onShowCustomView(view: android.view.View, cb: CustomViewCallback) {
+                                full?.let { frame.removeView(it) }
+                                full = view
+                                callback = cb
+                                frame.addView(view, android.view.ViewGroup.LayoutParams(-1, -1))
+                            }
+                            override fun onHideCustomView() {
+                                full?.let { frame.removeView(it) }
+                                full = null
+                                callback?.onCustomViewHidden()
+                                callback = null
+                            }
+                        }
                         setBackgroundColor(android.graphics.Color.rgb(7, 8, 11))
                         loadUrl(url)
                     }
+                    frame
                 },
-                onRelease = { it.destroy() },
+                onRelease = { frame -> (frame.getChildAt(0) as? WebView)?.destroy() },
                 modifier = Modifier.fillMaxSize(),
             )
         }
