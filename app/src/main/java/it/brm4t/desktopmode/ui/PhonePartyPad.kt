@@ -108,13 +108,11 @@ internal fun PhonePartyPadScreen(onClose: () -> Unit) {
                     // l'app mostra la vista che il WebView le passa (onShowCustomView); prima il tasto ⛶ non faceva niente.
                     val frame = android.widget.FrameLayout(ctx)
                     val web = WebView(ctx)
-                    frame.addView(web, android.view.ViewGroup.LayoutParams(-1, -1))
+                    // Tutto lo spazio: senza, il WebView prendeva l'altezza minima e la pagina era tagliata.
+                    // Parametri del FrameLayout (con i margini): dei ViewGroup.LayoutParams semplici messi dopo
+                    // l'addView facevano crashare la misura (ClassCastException in measureChildWithMargins).
+                    frame.addView(web, android.widget.FrameLayout.LayoutParams(-1, -1))
                     web.apply {
-                        // Tutto lo spazio: senza, il WebView prendeva l'altezza minima e la pagina era tagliata.
-                        layoutParams = android.view.ViewGroup.LayoutParams(
-                            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
-                            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
-                        )
                         // Le pagine dei pad sono disegnate in px: la dimensione dei caratteri di Android non le deve ingrandire.
                         settings.textZoom = 100
                         settings.javaScriptEnabled = true
@@ -128,7 +126,7 @@ internal fun PhonePartyPadScreen(onClose: () -> Unit) {
                                 full?.let { frame.removeView(it) }
                                 full = view
                                 callback = cb
-                                frame.addView(view, android.view.ViewGroup.LayoutParams(-1, -1))
+                                frame.addView(view, android.widget.FrameLayout.LayoutParams(-1, -1))
                             }
                             override fun onHideCustomView() {
                                 full?.let { frame.removeView(it) }
