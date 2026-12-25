@@ -145,6 +145,21 @@ class KartTest {
     }
 
     @Test
+    fun classificaInOrdineDArrivo() {
+        // Arrivi a 10 secondi di distanza: prima erano pari (1e9 - tempo in Float va a passi di 64) e
+        // vinceva l'ordine dei kart. Chi non è arrivato viene dopo, in ordine di strada fatta.
+        val race = KartRace(anello(), 600f, 1f, 3, listOf("Tu", "A", "B", "C"), humans = 1, seed = 1)
+        val (k0, k1, k2, k3) = race.karts
+        k2.finish = 50f
+        race.finishOrder += k2
+        k0.finish = 60f
+        race.finishOrder += k0
+        k1.lap = 3
+        k3.lap = 2
+        assertEquals(listOf(k2, k0, k1, k3), race.ranks())
+    }
+
+    @Test
     fun siRaccoglieUnOggetto() {
         val race = KartRace(anello(), 600f, 1f, 3, listOf("Tu"), humans = 1, seed = 1)
         val p = race.pickups.first()

@@ -331,8 +331,15 @@ class KartRace(
         }
     }
 
-    /** Classifica: prima chi è arrivato (in ordine), poi chi è più avanti. Calcolata una volta per passo. */
-    fun ranks(): List<Kart> = ranksCache ?: karts.sortedByDescending { progress(it) }.also { ranksCache = it }
+    /**
+     * Classifica: prima chi è arrivato (nell'ordine d'arrivo), poi chi è più avanti. Calcolata una volta per
+     * passo. Gli arrivati vengono da [finishOrder] e non da un punteggio: prima era 1e9 - tempo in Float, che
+     * vicino a un miliardo va a passi di 64 e rendeva pari arrivi distanti meno di un minuto (vinceva
+     * l'ordine dei kart, non il tempo).
+     */
+    fun ranks(): List<Kart> = ranksCache
+        ?: (finishOrder.filter { it in karts } + karts.filter { !it.done }.sortedByDescending { progress(it) })
+            .also { ranksCache = it }
 
     private var ranksCache: List<Kart>? = null
     private var leadHuman = -1f
