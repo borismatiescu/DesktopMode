@@ -290,8 +290,8 @@ if (party) {
     players.push(p); sendTo(p); render();
   });
   // Tornato (schermo riacceso, pad riaperto): la sua pagina può essere ripartita da zero, gli si rimanda lo stato.
-  party.on('player', e => { const p = bySeat(e.seat); if (p) { p.name = e.name; p.off = !e.connected; if (e.connected) sendTo(p); render(); } });
-  party.on('leave', e => { players = players.filter(p => p.seat !== e.seat); render(); maybeAllAnswered(); });
+  party.on('player', e => { const p = bySeat(e.seat); if (p) { p.name = e.name; p.off = !e.connected; if (e.connected) sendTo(p); render(); maybeAllAnswered(); } });
+  party.on('leave', e => { const gone = bySeat(e.seat); if (gone && gone.seat === hostPadSeat) hostScore = gone.score; players = players.filter(p => p.seat !== e.seat); render(); maybeAllAnswered(); });
   party.on('message', e => {
     if (e.data === 'via') return next();
     if (e.data && typeof e.data.a === 'number') answer(bySeat(e.seat), e.data.a);
@@ -309,11 +309,12 @@ if (party) {
   }).catch(e => { partyError = e.message || String(e); render(); });
 }
 
-let hostCol = '#a78bfa', hostName = 'Tu';   // il nome lo dice fdc.party (players()[0].name, scelto nel ⚙ del telefono)
+let hostCol = '#a78bfa', hostName = 'Tu', hostPadSeat = null, hostScore = 0;   // il nome lo dice fdc.party (players()[0].name, scelto nel ⚙ del telefono)
 function setHostPad(pad) {
   const me = bySeat(0);
-  if (pad != null && me) { hostCol = me.col; players = players.filter(p => p !== me); }
-  else if (pad == null && !me) players.unshift({ seat: 0, name: hostName, col: hostCol, score: 0 });
+  // Il punteggio passa dal posto 0 al posto del pad (e ritorna uscendo dal pad).
+  if (pad != null && me) { hostCol = me.col; hostPadSeat = pad; const pp = bySeat(pad); if (pp) pp.score += me.score; players = players.filter(p => p !== me); }
+  else if (pad == null && !me) { players.unshift({ seat: 0, name: hostName, col: hostCol, score: hostScore }); hostScore = 0; hostPadSeat = null; }
   render(); maybeAllAnswered();
 }
 
@@ -354,7 +355,7 @@ function answer(p, i) {
   render(); maybeAllAnswered();
 }
 function maybeAllAnswered() {
-  if (phase === 'q' && players.every(p => p.answer != null || p.late || p.off)) { clearTimeout(timer); setTimeout(reveal, 600); }
+  if (phase === 'q' && players.every(p => p.answer != null || p.late || p.off)) { clearTimeout(timer); timer = setTimeout(reveal, 600); }
 }
 
 function reveal() {
@@ -469,7 +470,9 @@ function render() {
     $('status').innerHTML = phase === 'reveal' ? 'In testa: ' + top + ' — Spazio per la prossima' : 'Rispondete dal telefono · tu con 1 2 3 4';
   } else {
     const sorted = [...players].sort((a, b) => b.score - a.score);
-    $('board-title').textContent = sorted[0] ? '🏆 ' + sorted[0].name + ' vince!' : 'Classifica';
+    const top = sorted.filter(p => p.place === 1);
+    $('board-title').textContent = top.length > 1 ? '🤝 Pareggio: ' + top.map(p => p.name).join(', ')
+      : sorted[0] ? '🏆 ' + sorted[0].name + ' vince!' : 'Classifica';
     $('rows').innerHTML = sorted.map(p =>
       `<div class="row"><span class="pos">${p.place}°</span><i style="background:${p.col}"></i><span class="nm">${esc(p.name)}</span><span class="pts">${p.score}</span></div>`).join('');
     $('board-go').innerHTML = 'Spazio · A del controller · «Via!» sul telefono<small>per una nuova partita con altre domande</small>';

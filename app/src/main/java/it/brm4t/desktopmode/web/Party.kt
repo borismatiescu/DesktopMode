@@ -171,9 +171,10 @@ object Party {
     private fun currentHost(): PartyHost? = host
 
     private fun refreshAddress() {
-        val p = server?.port ?: return
-        val a = LanNet.address(p)
+        val s = server ?: return
+        val a = LanNet.address(s.port)
         if (a != address) address = a
+        s.ensureTls(LanNet.localIp())
     }
 
     /** Manda un messaggio di testo all'amico del posto [seat] (da qualsiasi thread). */
@@ -232,6 +233,35 @@ internal class PartyServer private constructor(
      */
     @Volatile private var tls: LanServer? = null
     @Volatile private var stopped = false
+    /** IP per cui c'è (o sta partendo) l'https: il certificato vale solo per quello. */
+    @Volatile private var tlsIp: String? = null
+
+    /**
+     * Avvia l'https per [ip] se non c'è o se l'IP è cambiato (chiamata all'avvio e ogni 5 secondi).
+     * Prima partiva una volta sola: senza rete all'apertura (hotspot acceso dopo) non partiva mai, e
+     * con l'IP cambiato restava il certificato del vecchio indirizzo. In un thread: la prima volta la
+     * chiave RSA richiede circa un secondo.
+     */
+    fun ensureTls(ip: String?) {
+        if (ip == null || stopped) return
+        synchronized(this) {
+            if (ip == tlsIp) return
+            tlsIp = ip
+        }
+        Thread({
+            val ctx = LanTls.context(context, ip) ?: return@Thread
+            val old = synchronized(this) { tls.also { tls = null } }
+            old?.stop(300)
+            val t = LanServer.start(TLS_PORTS, this, options(), "FDC-Party", ctx) ?: return@Thread
+            val keep = synchronized(this) { if (stopped || tlsIp != ip) false else { tls = t; true } }
+            if (!keep) {
+                t.stop(0)
+                return@Thread
+            }
+            // I pad già collegati scoprono dov'è l'https (per "Attiva il movimento").
+            broadcast("""{"t":"tls","port":${t.port}}""")
+        }, "FDC-Party-tls").apply { isDaemon = true }.start()
+    }
     val tlsPort: Int? get() = tls?.port
 
     private val lock = Any()
@@ -239,7 +269,8 @@ internal class PartyServer private constructor(
     /** Connessione attuale di ogni browser (impronta del gettone → socket). */
     private val byHash = ConcurrentHashMap<String, LanSocket>()
 
-    private class Conn(val hash: String) {
+    /** [phone] = pad aperto sul telefono stesso (connessione da 127.0.0.1, «Gioca col pad»). */
+    private class Conn(val hash: String, val phone: Boolean) {
         @Volatile var seat = 0
         @Volatile var hello = false
     }
@@ -300,7 +331,8 @@ internal class PartyServer private constructor(
     override fun allowSocket(req: LanRequest): Boolean = host() != null && Party.auth.isAuthorized(req.cookie)
 
     override fun onSocketOpen(ws: LanSocket) {
-        ws.tag = Conn(Party.auth.hashOfCookie(ws.request.cookie).orEmpty())
+        val ip = ws.request.ip
+        ws.tag = Conn(Party.auth.hashOfCookie(ws.request.cookie).orEmpty(), phone = ip == "127.0.0.1" || ip == "::1")
     }
 
     override fun onText(ws: LanSocket, text: String) {
@@ -356,11 +388,10 @@ internal class PartyServer private constructor(
             old.sendText("""{"t":"replaced"}""")
             lan.later(200) { old.close() }
         }
-        // Il pad aperto sul telefono stesso arriva da 127.0.0.1: è chi ha il telefono.
-        val phone = ws.request.ip == "127.0.0.1" || ws.request.ip == "::1"
-        // Il suo nome è quello scelto nel ⚙ del telefono, non quello salvato nella pagina.
+        // Il pad aperto sul telefono stesso arriva da 127.0.0.1: è chi ha il telefono. Il suo nome è
+        // quello scelto nel ⚙ del telefono, non quello salvato nella pagina.
         val seat = synchronized(lock) {
-            seats.join(c.hash, if (phone) DesktopSession.playerName else name)?.also { it.phone = phone }
+            seats.join(c.hash, if (c.phone) DesktopSession.playerName else name)?.also { it.phone = c.phone }
         }
         greet(ws, c, seat)
         publish()
@@ -408,6 +439,11 @@ internal class PartyServer private constructor(
                 next to seats.join(next, "")
             } ?: break
             val ws = byHash[hash]
+            // Il pad del telefono che entra dalla fila: anche qui segnato come telefono, col suo nome
+            // (prima diventava «Amico N» e la mini-app non sapeva che era chi ha il telefono).
+            if ((ws?.tag as? Conn)?.phone == true) {
+                synchronized(lock) { seat?.phone = true; seat?.name = DesktopSession.playerName }
+            }
             if (ws == null || seat == null) {
                 // In fila ma non più collegato: niente posto.
                 synchronized(lock) { seats.free(hash) }
@@ -482,11 +518,14 @@ internal class PartyServer private constructor(
     }
 
     fun stop() {
-        stopped = true
+        // Insieme al thread che avvia l'https: non deve restare aperto un server partito a festa chiusa.
+        val t = synchronized(this) {
+            stopped = true
+            tls.also { tls = null }
+        }
         broadcast("""{"t":"bye"}""")
         lan.stop(300)
-        tls?.stop(300)
-        tls = null
+        t?.stop(300)
         synchronized(lock) { seats.clear() }
         byHash.clear()
     }
@@ -509,19 +548,7 @@ internal class PartyServer private constructor(
         fun start(context: Context, host: () -> PartyHost?): PartyServer? {
             val s = PartyServer(context, host)
             s.lan = LanServer.start(PORTS, s, options(), "FDC-Party") ?: return null
-            // https in un thread: la prima volta la chiave RSA richiede circa un secondo.
-            Thread({
-                val ip = LanNet.localIp() ?: return@Thread
-                val ctx = LanTls.context(context, ip) ?: return@Thread
-                val t = LanServer.start(TLS_PORTS, s, options(), "FDC-Party", ctx) ?: return@Thread
-                if (s.stopped) {
-                    t.stop(0)
-                    return@Thread
-                }
-                s.tls = t
-                // I pad già collegati scoprono che c'è anche l'https (per "Attiva il movimento").
-                s.broadcast("""{"t":"tls","port":${t.port}}""")
-            }, "FDC-Party-tls").apply { isDaemon = true }.start()
+            s.ensureTls(LanNet.localIp())
             return s
         }
     }

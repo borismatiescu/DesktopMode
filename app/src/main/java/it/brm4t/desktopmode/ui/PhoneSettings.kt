@@ -325,7 +325,6 @@ internal fun PhoneSettingsDialog(onOrientationChanged: () -> Unit, onDismiss: ()
  */
 @Composable
 private fun NameSection() {
-    remember { DesktopSession.playerName } // carica il valore salvato
     var text by remember { mutableStateOf(DesktopSession.partyName) }
     Section("Il tuo nome nei giochi")
     androidx.compose.foundation.text.BasicTextField(

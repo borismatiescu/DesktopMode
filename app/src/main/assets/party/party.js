@@ -73,7 +73,8 @@ const Party = (() => {
         break;
       }
       case 'tls': P.tls = m.port || 0; break;
-      case 'replaced': case 'kick': case 'bye': P.state = m.t; break;
+      // left = il telefono ha liberato il posto («Esci dal pad»): niente riconnessione.
+      case 'replaced': case 'kick': case 'bye': case 'left': P.state = m.t; break;
       default: if (P.onmessage) P.onmessage(m); return;
     }
     changed();

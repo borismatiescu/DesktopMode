@@ -201,6 +201,7 @@ if (party) {
   party.on('leave', e => {
     const p = bySeat(e.seat);
     if (!p) return;
+    if (p.seat === hostPadSeat) hostScore = p.score;   // era il telefono col pad: il punteggio torna al posto 0
     if (p.alive && phase === 'play') kill(p);
     players = players.filter(q => q !== p);
   });
@@ -218,11 +219,12 @@ if (party) {
   }).catch(e => { partyError = e.message || String(e); });
 }
 
-let hostCol = '#60A5FA', hostName = 'Tu';   // il nome lo dice fdc.party (players()[0].name, scelto nel ⚙ del telefono)
+let hostCol = '#60A5FA', hostName = 'Tu', hostPadSeat = null, hostScore = 0;   // il nome lo dice fdc.party (players()[0].name, scelto nel ⚙ del telefono)
 function setHostPad(pad) {
   const me = bySeat(0);
-  if (pad != null && me) { hostCol = me.col; players = players.filter(p => p !== me); }
-  else if (pad == null && !me) players.unshift({ seat: 0, name: hostName, col: hostCol, bot: false, score: 0 });
+  // Il punteggio passa dal posto 0 al posto del pad (e ritorna uscendo dal pad).
+  if (pad != null && me) { hostCol = me.col; hostPadSeat = pad; const pp = bySeat(pad); if (pp) pp.score += me.score; players = players.filter(p => p !== me); }
+  else if (pad == null && !me) { players.unshift({ seat: 0, name: hostName, col: hostCol, bot: false, score: hostScore }); hostScore = 0; hostPadSeat = null; }
 }
 
 // Da soli si gioca contro un robot (tolto quando entra un amico).

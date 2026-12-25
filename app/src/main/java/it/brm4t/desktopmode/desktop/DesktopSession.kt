@@ -133,6 +133,9 @@ object DesktopSession {
         it.brm4t.desktopmode.shizuku.AdvancedPrefs.init(p)
         it.brm4t.desktopmode.presentation.WebApps.init(context.applicationContext, p)
         it.brm4t.desktopmode.presentation.PadSettings.init(p)
+        // Nome nei giochi letto qui (thread principale): il getter playerName resta in sola lettura.
+        partyName = p.getString(KEY_PARTY_NAME, "").orEmpty()
+        PadDevices.listen(context)
         initAdvanced(context.applicationContext)
         TempFiles.cleanOld(context)
     }
@@ -695,20 +698,14 @@ object DesktopSession {
     /** Nome scelto nel ⚙ del telefono (vuoto = "Tu"). Al massimo 12 caratteri, come quelli degli amici. */
     var partyName by mutableStateOf("")
         private set
-    private var partyNameLoaded = false
-
-    /** Il nome da mostrare: quello scelto o "Tu". */
+    /**
+     * Il nome da mostrare: quello scelto o "Tu". Solo lettura (si legge anche dal thread del server
+     * della festa): il valore salvato lo carica [init].
+     */
     val playerName: String
-        get() {
-            if (!partyNameLoaded) {
-                partyNameLoaded = true
-                partyName = prefs?.getString(KEY_PARTY_NAME, "").orEmpty()
-            }
-            return partyName.ifBlank { "Tu" }
-        }
+        get() = partyName.ifBlank { "Tu" }
 
     fun choosePartyName(name: String) {
-        partyNameLoaded = true
         partyName = it.brm4t.desktopmode.web.PartySeats.cleanName(name)
         prefs?.edit()?.putString(KEY_PARTY_NAME, partyName)?.apply()
         // Il pad del telefono già dentro una festa cambia nome subito.

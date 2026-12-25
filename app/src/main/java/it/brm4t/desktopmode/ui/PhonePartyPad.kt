@@ -44,8 +44,21 @@ import it.brm4t.desktopmode.web.Party
  * `players()[0].pad`). Da 127.0.0.1 la pagina è sicura per il browser: l'inclinazione va senza https.
  */
 object PhonePartyPad {
-    /** Pad aperto sul telefono. */
-    var open by mutableStateOf(false)
+    /** Festa per cui il pad è aperto (mini-app + gioco che tiene la festa); null = chiuso. */
+    private var openFor by mutableStateOf<String?>(null)
+
+    private fun partyKey(): String? =
+        MiniAppParty.appId?.let { id -> "$id:${System.identityHashCode(Party.owner)}" }
+
+    /**
+     * Pad aperto sul telefono, solo per la festa in cui lo si è aperto: se la festa finisce mentre il
+     * touchpad non è a schermo (monitor staccato) non si riapre da solo alla festa dopo.
+     */
+    var open: Boolean
+        get() = openFor != null && openFor == partyKey()
+        set(v) {
+            openFor = if (v) partyKey() else null
+        }
 
     /** C'è una festa di una mini-app a cui unirsi col pad. */
     val available: Boolean get() = MiniAppParty.appId != null && Party.active && Party.localUrl != null

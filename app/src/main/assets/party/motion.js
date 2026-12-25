@@ -15,7 +15,7 @@ const PartyMotion = (() => {
   const clamp = v => Math.max(-1, Math.min(1, v));
   const handlers = {};
   const emit = (t, e) => (handlers[t] || []).slice().forEach(f => { try { f(e); } catch (x) { console.error(x); } });
-  let active = false, error = '', zero = null, smooth = null, gotData = false, tilt = null;
+  let active = false, error = '', zero = null, smooth = null, gotData = false, tilt = null, check = 0;
 
   function onMotion(e) {
     const g = e.accelerationIncludingGravity;
@@ -77,7 +77,8 @@ const PartyMotion = (() => {
       addEventListener('devicemotion', onMotion);
       active = true; zero = null; smooth = null; gotData = false; tilt = null;
       localStorage.setItem(MOTION_KEY, '1');
-      setTimeout(() => {
+      clearTimeout(check);
+      check = setTimeout(() => {
         if (active && !gotData) { M.stop(); error = 'Il telefono non manda dati dai sensori'; emit('change', M); }
       }, 2000);
       emit('change', M);
@@ -86,6 +87,8 @@ const PartyMotion = (() => {
     /** Spegne i sensori. */
     stop() {
       removeEventListener('devicemotion', onMotion);
+      // Il controllo "nessun dato" di un avvio precedente non deve spegnere quello dopo.
+      clearTimeout(check);
       const was = active;
       active = false; tilt = null; smooth = null;
       localStorage.removeItem(MOTION_KEY);

@@ -46,6 +46,30 @@ object PadDevices {
         return PadMapping.slot(ids, d!!.id)
     }
 
+    private var listening = false
+
+    /**
+     * Controller collegati o scollegati: i posti degli esterni cambiano (seguono l'ordine di
+     * collegamento), quindi le pagine ripartono da zero. Prima un esterno spento restava nella
+     * pagina come pad fermo, e quello dopo ereditava il suo stato.
+     */
+    fun listen(context: android.content.Context) {
+        if (listening) return
+        listening = true
+        val im = context.applicationContext.getSystemService(android.hardware.input.InputManager::class.java) ?: return
+        im.registerInputDeviceListener(
+            object : android.hardware.input.InputManager.InputDeviceListener {
+                override fun onInputDeviceAdded(deviceId: Int) = changed(deviceId)
+                override fun onInputDeviceRemoved(deviceId: Int) = ExternalPads.reset()
+                override fun onInputDeviceChanged(deviceId: Int) = Unit
+                private fun changed(id: Int) {
+                    if (isExternal(InputDevice.getDevice(id))) ExternalPads.reset()
+                }
+            },
+            android.os.Handler(android.os.Looper.getMainLooper()),
+        )
+    }
+
     fun setExternal(descriptor: String, external: Boolean) {
         DesktopSession.setExternalPad(descriptor, external)
         // I posti cambiano: le pagine ripartono da zero (si ricollegano al primo tasto).
