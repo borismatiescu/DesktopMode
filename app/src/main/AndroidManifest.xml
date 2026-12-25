@@ -54,6 +54,11 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <!-- Dettatura della tastiera PC: senza questa voce SpeechRecognizer non vede il
+             riconoscitore vocale di Google (package visibility). -->
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
     </queries>
 
     <!-- Gioco (isGame + appCategory game, come DroidDeck): Android Auto, a macchina ferma, ammette

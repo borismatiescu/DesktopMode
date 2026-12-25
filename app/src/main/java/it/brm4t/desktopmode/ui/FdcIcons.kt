@@ -74,6 +74,7 @@ object FdcIcons {
     val Widget by icon(rect(4f, 4f, 7f, 9f, 2f), rect(13f, 4f, 7f, 5f, 2f), rect(13f, 11f, 7f, 9f, 2f), rect(4f, 15f, 7f, 5f, 2f))
     val Sort by icon("M7 4v16M4 17l3 3 3-3M14 6h6M14 12h4M14 18h2")
     val Check by icon("M5 12l5 5 9-10")
+    val Mic by icon(rect(9f, 3f, 6f, 11f, 3f), "M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8")
     val Pin by icon("M9 4h6l-1 6 3 3H7l3-3z", "M12 13v7")
     val Unpin by icon("M9 4h6l-1 6 3 3H7l3-3z", "M12 13v7M4 4l16 16")
     val Monitor by icon(rect(3f, 5f, 18f, 12f, 2f), "M8 21h8")

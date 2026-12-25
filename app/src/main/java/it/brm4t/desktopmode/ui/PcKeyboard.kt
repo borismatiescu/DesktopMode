@@ -213,6 +213,7 @@ fun PcKeyboard(
     }
     var settings by remember { mutableStateOf(false) }
     if (settings) PcKeyboardSettingsDialog(onDismiss = { settings = false }, onChooseKeyboard = onSwitchToSystem)
+    var dictation by remember { mutableStateOf(false) }
     /** Lettere scritte da qui nei campi che non ci danno il loro testo (pagine web). */
     val typed = remember { StringBuilder() }
     /**
@@ -423,6 +424,41 @@ fun PcKeyboard(
         return { hold.cancel() }
     }
 
+    /**
+     * Testo dettato (Invio nella pagina della dettatura): va dove andrebbero i tasti. Al PC con
+     * KDE Connect, al campo attivo tutto in una volta, senza campo alla finestra in primo piano
+     * lettera per lettera (solo i caratteri che hanno un tasto: gli altri si saltano, ma il testo
+     * resta negli ultimi dettati da copiare).
+     */
+    fun sendDictated(text: String) {
+        if (KdeConnect.inputActive) {
+            KdeConnect.sendKey(text, 0, ctrl = false, alt = false, shift = false, meta = false)
+            return
+        }
+        val t = currentTarget
+        if (t != null) {
+            if (input?.virtualText(text) != true) t.paste(text)
+            typedReset()
+            autoSpace = false
+            refresh()
+            return
+        }
+        val map = KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD)
+        var skipped = false
+        text.forEach { c ->
+            val events = map.getEvents(charArrayOf(c))
+            if (events == null) skipped = true else events.forEach { send(it) }
+        }
+        if (skipped) {
+            android.widget.Toast.makeText(
+                context,
+                "Nessun campo selezionato: alcune lettere non sono arrivate. Il testo è negli ultimi dettati",
+                android.widget.Toast.LENGTH_LONG,
+            ).show()
+        }
+    }
+    if (dictation) VoiceDictationDialog(onSend = { sendDictated(it) }, onDismiss = { dictation = false })
+
     // Tastiera chiusa: niente modificatori rimasti premuti.
     DisposableEffect(Unit) {
         onDispose { Mod.entries.forEach { if ((latches[it] ?: Latch.OFF) != Latch.OFF) setLatch(it, Latch.OFF) } }
@@ -548,6 +584,7 @@ fun PcKeyboard(
                 onRelease = { it.unbind() },
                 modifier = Modifier.size(1.dp),
             )
+            HeaderChip(FdcIcons.Mic, "Dettatura") { dictation = true }
             HeaderChip(FdcIcons.Settings, "Impostazioni della tastiera") { settings = true }
             HeaderChip(FdcIcons.Close, "Chiudi la tastiera", onClose)
         }
