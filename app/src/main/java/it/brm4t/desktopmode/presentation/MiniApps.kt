@@ -381,7 +381,8 @@ object MiniAppServer {
         val origin = headers["origin"]
         if (origin != null && origin != "http://${MiniApps.LOOPBACK}:$port") return error(out, 403, "Forbidden")
         if (tokenOf(target) != MiniAppBridge.tokenFor(PhoneParty.BRIDGE_ID)) return error(out, 403, "Forbidden")
-        PhoneParty.hostStream(out)
+        val page = target.substringAfter('?', "").split('&').firstOrNull { it.startsWith("page=") }?.substringAfter('=')?.toIntOrNull() ?: -1
+        PhoneParty.hostStream(out, page)
     }
 
     private fun error(out: OutputStream, code: Int, text: String) {

@@ -111,6 +111,8 @@ object PhoneParty : PartyHost {
     }
 
     override fun onMessage(seat: Int, msg: JSONObject) {
+        // Azione partita dalla pagina di prima (gioco cambiato o ricominciato un attimo fa): non è per questo gioco.
+        if (msg.has("p") && msg.optInt("p", -1) != pageGen) return
         PhoneTableCache.action(seat, msg)?.let(events::add)
     }
 
@@ -283,7 +285,12 @@ object PhoneParty : PartyHost {
         val result: Any = when (val action = req.optString("action")) {
             "info" -> JSONObject().put("name", g.title).put("permissions", JSONArray(if (g.ai) listOf(MiniAppMeta.PERM_AI) else emptyList<String>()))
                 .put("folder", JSONObject.NULL)
-            "table.batch" -> batch(args.optJSONArray("ops") ?: JSONArray())
+            "table.batch" -> {
+                // Lotto della pagina di prima ancora in volo dopo un cambio di gioco o «Ricomincia»:
+                // non deve finire nello stato del gioco nuovo.
+                if (args.optInt("page", -1) != pageGen) throw MiniAppBridge.BridgeError("Pagina vecchia")
+                batch(args.optJSONArray("ops") ?: JSONArray())
+            }
             else -> when {
                 action.startsWith("ai.") -> {
                     if (!g.ai) throw MiniAppBridge.BridgeError("Permesso \"ai\" non concesso a questo gioco")
@@ -318,8 +325,8 @@ object PhoneParty : PartyHost {
      * evento è `hello` (chi sei, chi c'è, l'ultimo stato): la pagina ricaricata riparte da lì. Uno solo
      * per volta: quello nuovo sostituisce il vecchio.
      */
-    fun hostStream(out: OutputStream) {
-        if (!active || game == null) {
+    fun hostStream(out: OutputStream, page: Int) {
+        if (!active || game == null || page != pageGen) {
             out.write("HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray(Charsets.ISO_8859_1))
             out.flush()
             return
@@ -347,7 +354,7 @@ object PhoneParty : PartyHost {
     }
 
     /** `fdc.table` lato host, in testa alla pagina dopo `window.fdc` (vedi [MiniAppBridge.inject]). */
-    fun hostScript(token: String): String = """<script>(function(){var f=window.fdc;if(!f||f.table)return;var T="$token";
+    fun hostScript(token: String): String = """<script>(function(){var f=window.fdc;if(!f||f.table)return;var T="$token",PG=$pageGen;
 $HOST_JS})();</script>"""
 }
 
@@ -360,7 +367,7 @@ private const val HOST_JS = """var h={},q=[],busy=false,cbs=[],ready=false,last=
 function cp(o){return o===undefined?null:JSON.parse(JSON.stringify(o))}
 function emit(n,a,b){(h[n]||[]).slice().forEach(function(fn){try{fn(a,b)}catch(e){console.error(e)}})}
 function flush(){if(busy||!q.length)return;busy=true;var ops=q.splice(0,q.length);
-fetch("/__fdc/api",{method:"POST",headers:{"Content-Type":"application/json","X-FDC-Token":T},body:JSON.stringify({action:"table.batch",args:{ops:ops}})})
+fetch("/__fdc/api",{method:"POST",headers:{"Content-Type":"application/json","X-FDC-Token":T},body:JSON.stringify({action:"table.batch",args:{ops:ops,page:PG}})})
 .then(function(r){return r.json()}).then(function(j){if(!j.ok)console.error("fdc.table: "+j.error)}).catch(function(e){console.error(e)})
 .then(function(){busy=false;flush()})}
 function op(o){q.push(o);if(q.length===1)setTimeout(flush,0)}
@@ -387,6 +394,6 @@ case"players":var o2=t.players;t.players=e.players;t.me=e.players.filter(functio
 case"action":emit("action",e.seat,e.data);break;
 case"menu":emit("menu",e.id);break;
 case"stop":if(es){es.close();es=null}break}}
-es=new EventSource("/__fdc/table?token="+encodeURIComponent(T));
+es=new EventSource("/__fdc/table?token="+encodeURIComponent(T)+"&page="+PG);
 es.onmessage=function(m){var a;try{a=JSON.parse(m.data)}catch(x){return}a.forEach(onEv)};
 f.table=t;"""

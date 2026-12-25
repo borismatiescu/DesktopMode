@@ -167,7 +167,9 @@
     state: function () { if (!arguments.length) return cp(last); console.warn('fdc.table.state: solo il telefono di chi ospita'); return t; },
     'private': function () { if (!arguments.length) return cp(priv); console.warn('fdc.table.private: solo il telefono di chi ospita'); return t; },
     action: function (o) {
+      // Col numero della pagina: un'azione partita un attimo prima di un cambio di gioco non va al gioco nuovo.
       var m = { t: 'act', d: o === undefined ? null : o };
+      if (PAGE >= 0) m.p = PAGE;
       if (JSON.stringify(m).length > MAX_ACTION) { console.warn('fdc.table.action: troppo grande (massimo 3 KB)'); return t; }
       if (!send(m) && pending.length < 30) pending.push(m);
       return t;
