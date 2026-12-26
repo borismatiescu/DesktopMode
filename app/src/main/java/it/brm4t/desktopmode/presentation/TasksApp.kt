@@ -4,7 +4,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -19,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -47,9 +51,13 @@ import kotlinx.coroutines.launch
 private val Muted = Color(0xFFB0B4BC)
 private val Card = it.brm4t.desktopmode.ui.theme.Fdc.Surface
 
+/** Schede dell'app Attività, come in Gestione attività di Windows (lì a lato, qui in alto). */
+private val TABS = listOf("Processi", "Prestazioni", "Consumi")
+
 /**
- * App "Attività" (punto 6 del piano Shizuku): memoria, finestre della plancia e,
- * con Shizuku, le app Android in esecuzione con la chiusura forzata.
+ * App "Attività" (punto 6 del piano Shizuku), in tre schede: Processi (finestre della plancia e,
+ * con Shizuku, app Android in esecuzione con la chiusura forzata), Prestazioni (memoria, batteria,
+ * temperature) e Consumi. Si adatta anche alla finestra stretta della plancia sul telefono in verticale.
  */
 @Composable
 fun TasksApp(window: InternalWindow, controller: PresentationController) {
@@ -79,10 +87,72 @@ fun TasksApp(window: InternalWindow, controller: PresentationController) {
             ?: kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { RunningApps.ownMemoryKb(context) }
     }
 
-    Column(
-        Modifier.fillMaxSize().background(it.brm4t.desktopmode.ui.theme.Fdc.Bg).verticalScroll(rememberScrollState()).padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
+    // Scheda scelta: resta finché la finestra è aperta (la lettura dei dati continua in tutte).
+    var tab by remember { mutableIntStateOf(0) }
+
+    BoxWithConstraints(Modifier.fillMaxSize().background(it.brm4t.desktopmode.ui.theme.Fdc.Bg)) {
+        // Finestra stretta (telefono in verticale, finestra affiancata): margini e tabelle più compatti.
+        val compact = maxWidth < 560.dp
+        Column(Modifier.fillMaxSize()) {
+            TabBar(tab, compact) { tab = it }
+            // Ogni scheda ha il suo scorrimento: cambiando scheda si riparte dall'alto.
+            key(tab) {
+                Column(
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(if (compact) 10.dp else 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 14.dp),
+                ) {
+                    when (tab) {
+                        0 -> ProcessesTab(window, controller, procs, ready, ownKb) { pkg, name ->
+                            scope.launch {
+                                val done = RunningApps.forceStop(pkg)
+                                message = if (done) "$name chiusa." else "Impossibile chiudere $name."
+                                procs = RunningApps.list()
+                            }
+                        }
+                        1 -> PerformanceTab(memory, ready)
+                        else -> EnergyPanel(controller, compact)
+                    }
+                    if (tab == 0) message?.let { Text(it, color = Color(0xFFE6E8EC), fontSize = 12.sp) }
+                }
+            }
+        }
+    }
+}
+
+/** Barra delle schede in alto: la scelta ha la sottolineatura nel colore d'accento. */
+@Composable
+private fun TabBar(selected: Int, compact: Boolean, onSelect: (Int) -> Unit) {
+    Column(Modifier.fillMaxWidth().background(Card)) {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = if (compact) 4.dp else 12.dp),
+        ) {
+            TABS.forEachIndexed { i, name ->
+                val on = i == selected
+                Column(
+                    Modifier.clickable { onSelect(i) }.padding(horizontal = if (compact) 12.dp else 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        name,
+                        color = if (on) Color.White else Muted,
+                        fontSize = 13.sp,
+                        fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+                        modifier = Modifier.padding(top = 10.dp, bottom = 8.dp),
+                    )
+                    Box(
+                        Modifier.width(28.dp).height(3.dp).clip(RoundedCornerShape(2.dp))
+                            .background(if (on) it.brm4t.desktopmode.ui.theme.Fdc.accent else Color.Transparent),
+                    )
+                }
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFF2E3138)))
+    }
+}
+
+/** Scheda Prestazioni: memoria e stato del telefono (temperature, batteria). */
+@Composable
+private fun PerformanceTab(memory: RunningApps.Memory, ready: Boolean) {
         // Memoria del telefono.
         Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Card).padding(14.dp),
@@ -152,10 +222,22 @@ fun TasksApp(window: InternalWindow, controller: PresentationController) {
             )
             if (!ready) Text("Con Shizuku anche le temperature di scocca, CPU e GPU.", color = Muted, fontSize = 11.sp)
         }
+}
 
-        // Consumi per funzione (EnergyRecorder), con il suo interruttore.
-        EnergyPanel(controller)
-
+/**
+ * Scheda Processi: finestre della plancia e app Android in esecuzione.
+ * [onForceStop] riceve (pacchetto, nome) dell'app da chiudere.
+ */
+@Composable
+private fun ProcessesTab(
+    window: InternalWindow,
+    controller: PresentationController,
+    procs: List<RunningApps.Proc>?,
+    ready: Boolean,
+    ownKb: Long,
+    onForceStop: (String, String) -> Unit,
+) {
+        val context = LocalContext.current
         // Finestre della plancia (sempre disponibili).
         Section("Finestre aperte sulla plancia") {
             val open = controller.windows.filter { it !== window }
@@ -226,19 +308,11 @@ fun TasksApp(window: InternalWindow, controller: PresentationController) {
                             modifier = Modifier.weight(1f),
                         )
                         Text("${p.memoryKb / 1024} MB", color = Muted, fontSize = 12.sp)
-                        SmallButton("Chiudi") {
-                            scope.launch {
-                                val ok = RunningApps.forceStop(p.packageName)
-                                message = if (ok) "${app?.label ?: p.packageName} chiusa." else "Impossibile chiudere ${app?.label ?: p.packageName}."
-                                procs = RunningApps.list()
-                            }
-                        }
+                        SmallButton("Chiudi") { onForceStop(p.packageName, app?.label ?: p.packageName) }
                     }
                 }
             }
         }
-        message?.let { Text(it, color = Color(0xFFE6E8EC), fontSize = 12.sp) }
-    }
 }
 
 @Composable

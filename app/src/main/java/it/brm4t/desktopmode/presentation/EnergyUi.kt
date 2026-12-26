@@ -4,8 +4,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -72,9 +73,11 @@ private fun cpu(ms: Double): String = if (ms < 60_000) "${(ms / 1000).roundToInt
 /**
  * Sezione "Consumi" dell'app Attività: interruttore, totali del periodo, consumo per funzione,
  * costo aggiuntivo stimato, sessioni recenti, esporta/cancella. Dati da [EnergyRecorder].
+ * [compact] = finestra stretta (telefono in verticale): pulsanti a capo e tabella con meno colonne.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun EnergyPanel(controller: PresentationController) {
+internal fun EnergyPanel(controller: PresentationController, compact: Boolean = false) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     remember { DesktopSession.loadEnergyLog() }
@@ -106,21 +109,33 @@ internal fun EnergyPanel(controller: PresentationController) {
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(ECard).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Consumi", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            if (on) {
-                if (updatedAt > 0) {
-                    Text(
-                        "aggiornato alle " + SimpleDateFormat("HH:mm:ss", Locale.ITALY).format(Date(updatedAt)),
-                        color = EMuted, fontSize = 11.sp, modifier = Modifier.padding(end = 8.dp),
-                    )
-                }
-                // Dati fino a adesso (altrimenti arrivano ogni 5 minuti).
-                EnergyChip("Aggiorna", selected = false) { EnergyRecorder.refreshNow() }
-                Spacer(Modifier.width(6.dp))
+        val updated: @Composable () -> Unit = {
+            if (on && updatedAt > 0) {
+                Text(
+                    "aggiornato alle " + SimpleDateFormat("HH:mm:ss", Locale.ITALY).format(Date(updatedAt)),
+                    color = EMuted, fontSize = 11.sp, modifier = Modifier.padding(end = 8.dp),
+                )
             }
+        }
+        val chips: @Composable () -> Unit = {
+            // Dati fino a adesso (altrimenti arrivano ogni 5 minuti).
+            if (on) EnergyChip("Aggiorna", selected = false) { EnergyRecorder.refreshNow() }
             EnergyChip(if (on) "Registrazione accesa" else "Registrazione spenta", selected = on) {
                 EnergyRecorder.setEnabled(!on)
+            }
+        }
+        if (compact) {
+            // Stretta: titolo e ora sopra, pulsanti sotto (in riga non ci stanno).
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Consumi", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                updated()
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { chips() }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Consumi", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                updated()
+                chips()
             }
         }
         if (!on) {
@@ -141,7 +156,7 @@ internal fun EnergyPanel(controller: PresentationController) {
             return@Column
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             PERIODS.forEachIndexed { i, name -> EnergyChip(name, selected = period == i) { period = i } }
         }
         val inPeriod = remember(all, period) {
@@ -177,7 +192,7 @@ internal fun EnergyPanel(controller: PresentationController) {
             // Per funzione.
             Text("Per funzione", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
             val pcts = capacity > 0
-            EnergyTableRow("Funzione", "Tempo", if (pcts) "% usata" else "mAh", if (pcts) "% all'ora" else "–", "mA medi", "CPU", header = true)
+            EnergyTableRow("Funzione", "Tempo", if (pcts) "% usata" else "mAh", if (pcts) "% all'ora" else "–", "mA medi", "CPU", header = true, compact = compact)
             summary.tags.take(15).forEach { t ->
                 val ok = t.batterySeconds >= 60
                 EnergyTableRow(
@@ -191,12 +206,15 @@ internal fun EnergyPanel(controller: PresentationController) {
                     t.avgMilliAmps?.takeIf { pcts }?.let { pct(it / capacity * 100) } ?: "–",
                     t.avgMilliAmps?.roundToInt()?.toString() ?: "–",
                     cpu(t.cpuMs),
+                    compact = compact,
                 )
             }
             if (pcts) {
                 Text(
                     "Percentuali su una batteria di circa ${capacity.roundToInt()} mAh (stimata dal telefono). " +
-                        "\"% all'ora\" = quanto scenderebbe la batteria in un'ora con quella funzione attiva.",
+                        // In finestra stretta la colonna "% all'ora" (e la CPU) non c'è: la si vede allargandola.
+                        if (compact) "Allargando la finestra compaiono anche % all'ora e CPU."
+                        else "\"% all'ora\" = quanto scenderebbe la batteria in un'ora con quella funzione attiva.",
                     color = EMuted, fontSize = 11.sp,
                 )
             }
@@ -257,7 +275,11 @@ internal fun EnergyPanel(controller: PresentationController) {
             EnergyChip(if (allSessions) "Mostra meno" else "Mostra tutte (${sessions.size})", selected = false) { allSessions = !allSessions }
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(top = 4.dp),
+        ) {
             EnergyChip("Esporta CSV", selected = false) {
                 scope.launch {
                     message = EnergyRecorder.exportCsv(context, label).fold(
@@ -282,10 +304,23 @@ internal fun EnergyPanel(controller: PresentationController) {
     }
 }
 
+/** Riga della tabella "Per funzione"; [compact] tiene solo nome, tempo, % usata e mA (ci stanno in 360 dp). */
 @Composable
-private fun EnergyTableRow(name: String, time: String, used: String, hour: String, ma: String, cpu: String, header: Boolean = false) {
+private fun EnergyTableRow(
+    name: String, time: String, used: String, hour: String, ma: String, cpu: String,
+    header: Boolean = false, compact: Boolean = false,
+) {
     val color = if (header) EMuted else EText
     val size = if (header) 11.sp else 12.sp
+    if (compact) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(name, color = color, fontSize = size, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(time, color = color, fontSize = size, textAlign = TextAlign.End, maxLines = 1, modifier = Modifier.width(72.dp))
+            Text(used, color = color, fontSize = size, textAlign = TextAlign.End, maxLines = 1, modifier = Modifier.width(60.dp))
+            Text(ma, color = color, fontSize = size, textAlign = TextAlign.End, maxLines = 1, modifier = Modifier.width(56.dp))
+        }
+        return
+    }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(name, color = color, fontSize = size, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         Text(time, color = color, fontSize = size, textAlign = TextAlign.End, modifier = Modifier.width(84.dp))
