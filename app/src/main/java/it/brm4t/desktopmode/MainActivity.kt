@@ -122,6 +122,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         // Fuori dall'app, con lo schermo esterno: joystick sul telefono per muovere il cursore.
         it.brm4t.desktopmode.desktop.PhoneTouchpad.install(application)
+        // TEMPORANEO: sonda dei consumi (passo 0), da togliere.
+        it.brm4t.desktopmode.desktop.BatteryProbe.start(application)
         displayManager = getSystemService(DisplayManager::class.java)
         displayManager.registerDisplayListener(displayListener, handler)
         WebShare.resizeHooks = webResizeHooks
