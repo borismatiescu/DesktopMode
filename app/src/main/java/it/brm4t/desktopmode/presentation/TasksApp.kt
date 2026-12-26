@@ -89,6 +89,20 @@ fun TasksApp(window: InternalWindow, controller: PresentationController) {
 
     // Scheda scelta: resta finché la finestra è aperta (la lettura dei dati continua in tutte).
     var tab by remember { mutableIntStateOf(0) }
+    // Tasto Aggiorna di Processi e Prestazioni: rilegge subito invece di aspettare il giro (5-20 s).
+    var refreshing by remember { mutableStateOf(false) }
+    val refreshNow: () -> Unit = {
+        if (!refreshing) scope.launch {
+            refreshing = true
+            if (tab == 0) {
+                if (ready) procs = RunningApps.list()
+            } else {
+                runCatching { PhoneStatus.refresh(context, forceThermal = true) }
+            }
+            tick++
+            refreshing = false
+        }
+    }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(it.brm4t.desktopmode.ui.theme.Fdc.Bg)) {
         // Finestra stretta (telefono in verticale, finestra affiancata): margini e tabelle più compatti.
@@ -101,6 +115,7 @@ fun TasksApp(window: InternalWindow, controller: PresentationController) {
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(if (compact) 10.dp else 20.dp),
                     verticalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 14.dp),
                 ) {
+                    if (tab != 2) RefreshRow(refreshing, refreshNow)
                     when (tab) {
                         0 -> ProcessesTab(window, controller, procs, ready, ownKb) { pkg, name ->
                             scope.launch {
@@ -116,6 +131,14 @@ fun TasksApp(window: InternalWindow, controller: PresentationController) {
                 }
             }
         }
+    }
+}
+
+/** Riga in cima a Processi e Prestazioni con il tasto Aggiorna a destra. */
+@Composable
+private fun RefreshRow(busy: Boolean, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        SmallButton(if (busy) "Aggiorno…" else "Aggiorna", onClick)
     }
 }
 

@@ -124,7 +124,8 @@ object PhoneStatus {
     /** Ultima lettura con Shizuku (dumpsys thermalservice: costosa, si fa di rado). */
     private var lastThermalRead = 0L
 
-    suspend fun refresh(context: Context) {
+    /** [forceThermal] = rilegge subito anche le temperature con Shizuku (tasto Aggiorna di Attività). */
+    suspend fun refresh(context: Context, forceThermal: Boolean = false) {
         val app = context.applicationContext
         val battery = app.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         val bm = app.getSystemService(BatteryManager::class.java)
@@ -177,7 +178,7 @@ object PhoneStatus {
         // Temperature di scocca/CPU/GPU: un processo dumpsys ogni volta, quindi al massimo ogni
         // minuto, o a ogni giro se il telefono è caldo. In mezzo restano le ultime lette.
         val nowMs = android.os.SystemClock.elapsedRealtime()
-        val thermalDue = next.thermalStatus > 0 || nowMs - lastThermalRead >= THERMAL_EVERY_MS
+        val thermalDue = forceThermal || next.thermalStatus > 0 || nowMs - lastThermalRead >= THERMAL_EVERY_MS
         if (!thermalDue) {
             val old = snapshot
             next = next.copy(skinTemp = old.skinTemp, cpuTemp = old.cpuTemp, gpuTemp = old.gpuTemp)
