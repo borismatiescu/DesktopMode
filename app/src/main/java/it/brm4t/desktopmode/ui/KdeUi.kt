@@ -19,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -210,14 +211,17 @@ private fun PcRow(pc: KdePc, onClick: (() -> Unit)?) {
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
+        // Icone disegnate (FdcIcons) al posto delle emoji, come nel resto dell'interfaccia.
+        Icon(
             when (pc.type) {
-                "laptop" -> "💻"
-                "phone", "tablet" -> "📱"
-                "tv" -> "📺"
-                else -> "🖥"
+                "laptop" -> FdcIcons.Laptop
+                "phone", "tablet" -> FdcIcons.Phone
+                "tv" -> FdcIcons.Tv
+                else -> FdcIcons.Monitor
             },
-            fontSize = 20.sp,
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(24.dp),
         )
         Box(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {

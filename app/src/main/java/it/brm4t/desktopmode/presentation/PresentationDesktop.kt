@@ -6,6 +6,7 @@ import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -172,6 +173,10 @@ fun PresentationDesktop(
             // Menu tasto destro (pressione lunga) su un'icona del desktop.
             var iconMenu by remember { mutableStateOf<Pair<it.brm4t.desktopmode.data.AppInfo, androidx.compose.ui.geometry.Offset>?>(null) }
             val desktopIcons = ScreenLayout.sortedIcons(controller.apps) { it.packageName }
+            // Icona selezionata col clic singolo (solo con "un clic seleziona, doppio clic apre").
+            var selectedIcon by remember { mutableStateOf<String?>(null) }
+            val doubleClick = ScreenLayout.iconDoubleClick
+            if (!doubleClick && selectedIcon != null) selectedIcon = null
             // Finestra in primo piano su questa plancia.
             val top = controller.topWindowOn(screenKey)
             // Schermo stretto (telefono in verticale): i widget partono nascosti.
@@ -201,6 +206,14 @@ fun PresentationDesktop(
                     }
                 }
 
+                // Clic sul desktop vuoto = toglie la selezione. Solo quando c'è un'icona selezionata:
+                // altrimenti lo sfondo resta come prima, senza niente che prenda i tocchi.
+                if (selectedIcon != null) {
+                    Box(Modifier.fillMaxSize().pointerInput(Unit) {
+                        detectTapGestures { selectedIcon = null }
+                    })
+                }
+
                 // Icone delle app interne sul desktop, in alto a sinistra come su un PC.
                 // Finito lo spazio in basso (sopra la taskbar) si continua in una nuova colonna.
                 if (shows(ScreenLayout.iconsOn)) CompositionLocalProvider(
@@ -228,13 +241,30 @@ fun PresentationDesktop(
                                 .hoverSurface(
                                     source,
                                     shape = RoundedCornerShape(8.dp),
-                                    rest = if (iconMenu?.first == app) Fdc.Pressed else Color.Transparent,
+                                    rest = when {
+                                        selectedIcon == app.packageName -> Fdc.accent.copy(alpha = 0.22f)
+                                        iconMenu?.first == app -> Fdc.Pressed
+                                        else -> Color.Transparent
+                                    },
                                 )
                                 .combinedClickable(
                                     interactionSource = source,
                                     indication = null,
-                                    onClick = { controller.launch(app) },
-                                    onLongClick = { iconMenu = app to center },
+                                    onClick = {
+                                        if (doubleClick) selectedIcon = app.packageName else controller.launch(app)
+                                    },
+                                    // Con onDoubleClick il clic singolo arriva solo dopo l'attesa del
+                                    // doppio: per questo lo si passa solo nella modalità a doppio clic.
+                                    onDoubleClick = if (doubleClick) {
+                                        {
+                                            selectedIcon = null
+                                            controller.launch(app)
+                                        }
+                                    } else null,
+                                    onLongClick = {
+                                        if (doubleClick) selectedIcon = app.packageName
+                                        iconMenu = app to center
+                                    },
                                 )
                                 .padding(8.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,

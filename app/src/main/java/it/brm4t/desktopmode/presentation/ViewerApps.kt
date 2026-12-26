@@ -16,6 +16,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import it.brm4t.desktopmode.ui.FdcIcons
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -287,14 +290,14 @@ fun ImageViewerApp(window: InternalWindow) {
                 PhotoButton("−") { state.zoomStep(-1) }
                 PhotoButton("+") { state.zoomStep(1) }
                 PhotoButton("Annulla") { state.endCrop() }
-                PhotoButton("✓ Usa come sfondo", primary = true) {
+                PhotoButton("Usa come sfondo", primary = true, icon = FdcIcons.Check) {
                     DesktopWallpaper.set(context, state.current, geometry.normalizedCrop)
                     state.endCrop()
                 }
             }
         } else if (image != null) {
             // In basso al centro: non si sovrappone alle frecce ‹ › ai lati.
-            PhotoButton("🖼 Usa come sfondo", Modifier.align(Alignment.BottomCenter).padding(12.dp)) {
+            PhotoButton("Usa come sfondo", Modifier.align(Alignment.BottomCenter).padding(12.dp), icon = FdcIcons.Wallpaper) {
                 state.startCrop()
             }
         }
@@ -321,17 +324,28 @@ fun ImageViewerApp(window: InternalWindow) {
 
 /** Pulsante sopra la foto (semitrasparente; [primary] = azione principale, in blu). */
 @Composable
-private fun PhotoButton(label: String, modifier: Modifier = Modifier, primary: Boolean = false, onClick: () -> Unit) {
-    Text(
-        label,
-        color = Color.White,
-        fontSize = 13.sp,
-        modifier = modifier
+private fun PhotoButton(
+    label: String,
+    modifier: Modifier = Modifier,
+    primary: Boolean = false,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    onClick: () -> Unit,
+) {
+    // Icona disegnata davanti al testo (prima c'erano le emoji ✓ e 🖼 nel testo).
+    Row(
+        modifier
             .clip(RoundedCornerShape(10.dp))
             .background(if (primary) it.brm4t.desktopmode.ui.theme.Fdc.accentFill else Color(0x99000000))
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 6.dp),
-    )
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(label, color = Color.White, fontSize = 13.sp)
+    }
 }
 
 /**
@@ -570,14 +584,15 @@ fun MediaPlayerApp(window: InternalWindow) {
             Modifier.fillMaxWidth().height(48.dp).background(Color(0xFF1B1D22)).padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                if (playing) "❚❚" else "▶",
-                color = Color.White,
-                fontSize = 16.sp,
+            Icon(
+                if (playing) FdcIcons.Pause else FdcIcons.Play,
+                contentDescription = if (playing) "Pausa" else "Riproduci",
+                tint = Color.White,
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
                     .clickable { togglePlay() }
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                    .size(20.dp),
             )
             Spacer(Modifier.width(8.dp))
             Text(formatTime(position.toInt()), color = Color(0xFFB0B4BC), fontSize = 11.sp)
@@ -599,14 +614,15 @@ fun MediaPlayerApp(window: InternalWindow) {
             )
             Text(formatTime(duration), color = Color(0xFFB0B4BC), fontSize = 11.sp)
             Spacer(Modifier.width(6.dp))
-            Text(
-                if (state.fullscreen) "🗗" else "⛶",
-                color = if (state.fullscreen) it.brm4t.desktopmode.ui.theme.Fdc.accent else Color.White,
-                fontSize = 16.sp,
+            Icon(
+                if (state.fullscreen) FdcIcons.Restore else FdcIcons.Fullscreen,
+                contentDescription = if (state.fullscreen) "Esci da schermo intero" else "Schermo intero",
+                tint = if (state.fullscreen) it.brm4t.desktopmode.ui.theme.Fdc.accent else Color.White,
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
                     .clickable { state.fullscreen = !state.fullscreen }
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .size(20.dp),
             )
         }
     }

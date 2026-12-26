@@ -65,6 +65,13 @@ object ScreenLayout {
     var iconOrder by mutableStateOf<List<String>>(emptyList())
         private set
 
+    /**
+     * Icone del desktop come su Windows: un clic seleziona, il doppio clic apre.
+     * Di serie false (un clic apre): col touchpad del telefono il doppio tocco è più scomodo.
+     */
+    var iconDoubleClick by mutableStateOf(false)
+        private set
+
     /** Popup delle notifiche in arrivo (in basso a destra, 3 s). false = "Non disturbare". */
     var notificationPopups by mutableStateOf(true)
         private set
@@ -91,6 +98,12 @@ object ScreenLayout {
         wallpaperOn = enumOr(p.getString(KEY_WALLPAPER, null), ScreenChoice.BOTH)
         iconOrder = p.getString(KEY_ICON_ORDER, "").orEmpty().split('\n').filter { it.isNotBlank() }
         notificationPopups = p.getBoolean(KEY_POPUPS, true)
+        iconDoubleClick = p.getBoolean(KEY_ICON_DOUBLE_CLICK, false)
+    }
+
+    fun updateIconDoubleClick(value: Boolean) {
+        iconDoubleClick = value
+        prefs?.edit()?.putBoolean(KEY_ICON_DOUBLE_CLICK, value)?.apply()
     }
 
     fun updateNotificationPopups(value: Boolean) {
@@ -199,4 +212,5 @@ object ScreenLayout {
     private const val KEY_WALLPAPER = "screens_wallpaper"
     private const val KEY_ICON_ORDER = "desktop_icon_order"
     private const val KEY_POPUPS = "desktop_notification_popups"
+    private const val KEY_ICON_DOUBLE_CLICK = "desktop_icon_double_click"
 }

@@ -123,6 +123,11 @@ fun ScreensApp(window: InternalWindow, controller: PresentationController) {
             Chip("Entrambi", ScreenLayout.iconsOn == ScreenChoice.BOTH) { ScreenLayout.updateIconsOn(ScreenChoice.BOTH) }
         }
 
+        Section("Aprire le icone del desktop") {
+            Chip("Un clic apre", !ScreenLayout.iconDoubleClick) { ScreenLayout.updateIconDoubleClick(false) }
+            Chip("Un clic seleziona, doppio clic apre", ScreenLayout.iconDoubleClick) { ScreenLayout.updateIconDoubleClick(true) }
+        }
+
         // Lo sfondo si sceglie aprendo una foto (File → Foto → "Usa come sfondo").
         Section(if (DesktopWallpaper.image == null) "Sfondo (scegli una foto in File → Foto)" else "Sfondo") {
             if (DesktopWallpaper.image != null) {

@@ -9,8 +9,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -73,14 +75,16 @@ internal fun MediaProgress(dim: Boolean) {
     val position = if (dragging) dragValue.toLong() else media.positionNow(now)
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
+            // Icone disegnate (FdcIcons): le emoji cambiavano aspetto col font del telefono.
+            Icon(
                 when (media.kind) {
-                    MediaKind.PC -> "🖥"
-                    MediaKind.BROWSER -> "🌐"
-                    MediaKind.PLAYER -> "▶"
+                    MediaKind.PC -> FdcIcons.Monitor
+                    MediaKind.BROWSER -> FdcIcons.Globe
+                    MediaKind.PLAYER -> FdcIcons.Play
                 },
-                fontSize = 12.sp,
-                color = fg,
+                contentDescription = null,
+                tint = fg,
+                modifier = Modifier.size(14.dp),
             )
             Text(
                 media.title,
@@ -102,31 +106,36 @@ internal fun MediaProgress(dim: Boolean) {
             }
             // Più player aperti sul PC (es. VLC e il browser): si passa da uno all'altro.
             if (media.kind == MediaKind.PC && KdeConnect.pcPlayerCount > 1) {
-                Text(
-                    "⇄",
-                    color = fg,
-                    fontSize = 13.sp,
+                Icon(
+                    FdcIcons.Swap,
+                    contentDescription = "Cambia player",
+                    tint = fg,
                     modifier = Modifier
                         .padding(start = 6.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .background(if (dim) phoneColor(Color(0xFF0E0F12), PhoneLockGlass) else phoneColor(Color(0xFF1C1E24)))
                         .clickable { KdeConnect.nextPcPlayer() }
-                        .padding(horizontal = 10.dp, vertical = 2.dp),
+                        .padding(horizontal = 10.dp, vertical = 2.dp)
+                        .size(15.dp),
                 )
             }
             // Brano precedente/successivo: solo per il player del PC (gli altri saltano di 10 s).
             if (media.tracks) {
-                listOf("⏮" to entry.controls::previous, "⏭" to entry.controls::next).forEach { (label, act) ->
-                    Text(
-                        label,
-                        color = fg,
-                        fontSize = 13.sp,
+                listOf(
+                    Triple(FdcIcons.Previous, "Precedente", entry.controls::previous),
+                    Triple(FdcIcons.Next, "Successivo", entry.controls::next),
+                ).forEach { (icon, label, act) ->
+                    Icon(
+                        icon,
+                        contentDescription = label,
+                        tint = fg,
                         modifier = Modifier
                             .padding(start = 6.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .background(if (dim) phoneColor(Color(0xFF0E0F12), PhoneLockGlass) else phoneColor(Color(0xFF1C1E24)))
                             .clickable { act() }
-                            .padding(horizontal = 10.dp, vertical = 2.dp),
+                            .padding(horizontal = 10.dp, vertical = 2.dp)
+                            .size(15.dp),
                     )
                 }
             }
