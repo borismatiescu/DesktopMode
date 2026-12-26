@@ -536,6 +536,8 @@ fun PcKeyboard(
 
     Column(
         Modifier
+            // Aprendola sale dal basso (animazioni del telefono, vedi FdcMotion).
+            .riseIn()
             .fillMaxWidth()
             // Col vetro: velo leggero e bordo chiaro come il resto del telefono (prima restava grigia).
             .phoneSurface(

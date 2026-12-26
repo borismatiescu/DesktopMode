@@ -193,6 +193,26 @@ internal fun DropDownVisibility(visible: Boolean, content: @Composable () -> Uni
 }
 
 /**
+ * Entrata dal basso (tastiera PC): appena compare sale dal fondo, con il rimbalzo delle elastiche.
+ * Solo graphicsLayer: lo spazio si prende subito, poi si muove soltanto il disegno.
+ */
+@Composable
+internal fun Modifier.riseIn(): Modifier {
+    val rise = remember { Animatable(if (FdcMotion.off) 1f else 0f) }
+    LaunchedEffect(Unit) {
+        val d = FdcMotion.dropMs
+        if (d <= 0) rise.snapTo(1f)
+        else rise.animateTo(1f, tween(d + 60, easing = if (FdcMotion.bouncy) FdcMotion.Bounce else FastOutSlowInEasing))
+    }
+    return graphicsLayer {
+        val v = rise.value
+        if (v == 1f) return@graphicsLayer
+        translationY = (1f - v) * size.height
+        alpha = (v * 2f).coerceIn(0f, 1f)
+    }
+}
+
+/**
  * Rotazione del telefono: la schermata nuova parte un po' girata "indietro" (come se non avesse
  * ancora finito di seguire il telefono), rimpicciolita e trasparente, poi si raddrizza con il
  * rimbalzo. Capovolgendo (180°) solo zoom; con le animazioni semplici solo zoom e dissolvenza.
