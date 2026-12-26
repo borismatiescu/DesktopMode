@@ -122,8 +122,6 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         // Fuori dall'app, con lo schermo esterno: joystick sul telefono per muovere il cursore.
         it.brm4t.desktopmode.desktop.PhoneTouchpad.install(application)
-        // TEMPORANEO: sonda dei consumi (passo 0), da togliere.
-        it.brm4t.desktopmode.desktop.BatteryProbe.start(application)
         displayManager = getSystemService(DisplayManager::class.java)
         displayManager.registerDisplayListener(displayListener, handler)
         WebShare.resizeHooks = webResizeHooks
@@ -133,6 +131,8 @@ class MainActivity : ComponentActivity() {
         // Ogni nuovo avvio parte in modalità desktop.
         DesktopSession.exitMirroring()
         DesktopSession.init(this)
+        // Statistiche dei consumi (app Attività → Consumi): registra solo se l'utente l'ha accesa.
+        it.brm4t.desktopmode.desktop.EnergyRecorder.start(this)
         // KDE Connect: il trackpad può comandare un PC sulla stessa rete Wi‑Fi.
         it.brm4t.desktopmode.kde.KdeConnect.init(this)
         // Notifica stile media player per PC (KDE), browser e Lettore interno.

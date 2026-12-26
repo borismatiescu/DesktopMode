@@ -153,6 +153,9 @@ fun TasksApp(window: InternalWindow, controller: PresentationController) {
             if (!ready) Text("Con Shizuku anche le temperature di scocca, CPU e GPU.", color = Muted, fontSize = 11.sp)
         }
 
+        // Consumi per funzione (EnergyRecorder), con il suo interruttore.
+        EnergyPanel(controller)
+
         // Finestre della plancia (sempre disponibili).
         Section("Finestre aperte sulla plancia") {
             val open = controller.windows.filter { it !== window }

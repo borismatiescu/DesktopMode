@@ -537,6 +537,29 @@ object DesktopSession {
 
     private const val KEY_BOOKMARKS_BAR = "bookmarks_bar"
 
+    // --- Statistiche dei consumi (app Attività → Consumi) ---
+
+    /** Registrazione dei consumi per funzione (EnergyRecorder): spenta finché l'utente non la accende. */
+    var energyLog by mutableStateOf(false)
+        private set
+    private var energyLogLoaded = false
+
+    fun loadEnergyLog(): Boolean {
+        if (!energyLogLoaded) {
+            energyLogLoaded = true
+            energyLog = prefs?.getBoolean(KEY_ENERGY_LOG, false) ?: false
+        }
+        return energyLog
+    }
+
+    fun saveEnergyLog(on: Boolean) {
+        energyLogLoaded = true
+        energyLog = on
+        prefs?.edit()?.putBoolean(KEY_ENERGY_LOG, on)?.apply()
+    }
+
+    private const val KEY_ENERGY_LOG = "energy_log"
+
     // --- FireBrowser: motore di ricerca e tema dei siti ---
 
     /** Motore di ricerca scelto (nome dell'enum SearchEngine; null = Google). */
