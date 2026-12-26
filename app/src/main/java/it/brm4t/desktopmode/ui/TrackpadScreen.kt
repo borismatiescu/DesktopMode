@@ -548,9 +548,11 @@ fun TrackpadScreen(
                 )
             }
 
+            // Tastiera PC che sale e riscende: kb.shown resta vero finché non è scesa del tutto.
+            val kb = rememberRise(pcKeyboardOpen)
             val pcKeyboard: @Composable (androidx.compose.ui.unit.Dp) -> Unit = { keyHeight ->
                 // Fino ai bordi: la tastiera esce dal margine di 16 dp della schermata (non dalle zone sicure).
-                Box(Modifier.fillMaxWidth().bleed(SCREEN_MARGIN)) {
+                Box(Modifier.fillMaxWidth().bleed(SCREEN_MARGIN).then(kb.layer)) {
                     PcKeyboard(
                         target = keyboardTarget,
                         presentation = presentation,
@@ -567,7 +569,7 @@ fun TrackpadScreen(
                 Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     // Con la tastiera PC sotto il touchpad la riga dei comandi lascia spazio al touchpad
                     // (la tastiera ha ✕); con la tastiera a sinistra lo spazio c'è e la riga resta.
-                    if (!pcKeyboardOpen || PcKeyboardPrefs.sideLeft) Row(
+                    if (!kb.shown || PcKeyboardPrefs.sideLeft) Row(
                         Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -581,10 +583,10 @@ fun TrackpadScreen(
                         Modifier.fillMaxWidth().heightIn(max = 170.dp).verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) { extras() }
-                    if (pcKeyboardOpen && PcKeyboardPrefs.sideLeft) {
+                    if (kb.shown && PcKeyboardPrefs.sideLeft) {
                         // Tastiera alta a sinistra (impostazioni della tastiera), touchpad a destra.
                         Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SideKeyboardBox(Modifier.fillMaxWidth(0.55f).fillMaxHeight()) { keyHeight ->
+                            SideKeyboardBox(Modifier.fillMaxWidth(0.55f).fillMaxHeight().then(kb.layer)) { keyHeight ->
                                 PcKeyboard(
                                     target = keyboardTarget,
                                     presentation = presentation,
@@ -599,7 +601,7 @@ fun TrackpadScreen(
                     } else {
                         center(Modifier.weight(1f).fillMaxWidth().bleed(TOUCHPAD_BLEED))
                         // Sotto il touchpad, come su un portatile.
-                        if (pcKeyboardOpen) pcKeyboard(32.dp)
+                        if (kb.shown) pcKeyboard(32.dp)
                     }
                 }
             } else {
@@ -609,7 +611,7 @@ fun TrackpadScreen(
                     extras()
                     center(Modifier.weight(1f).fillMaxWidth().bleed(TOUCHPAD_BLEED))
                     nav(false)
-                    if (pcKeyboardOpen) pcKeyboard(44.dp)
+                    if (kb.shown) pcKeyboard(44.dp)
                 }
             }
         }

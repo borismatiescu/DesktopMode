@@ -70,6 +70,10 @@ internal object FdcMotion {
     /** Barra multimediale: cade dall'alto (rimbalzando con le elastiche) e risale. */
     val dropMs: Int get() = ms(if (bouncy) 460 else 220)
     val liftMs: Int get() = ms(180)
+
+    /** Tastiera PC: sale e riscende (mai elastica). */
+    val panelInMs: Int get() = ms(260)
+    val panelOutMs: Int get() = ms(200)
 }
 
 /** Avanzamento 0..1 di un pezzo lungo [duration] iniziato [elapsed] ms fa. */
@@ -193,23 +197,39 @@ internal fun DropDownVisibility(visible: Boolean, content: @Composable () -> Uni
 }
 
 /**
- * Entrata dal basso (tastiera PC): appena compare sale dal fondo, con il rimbalzo delle elastiche.
- * Solo graphicsLayer: lo spazio si prende subito, poi si muove soltanto il disegno.
+ * Pannello che sale dal basso e riscende (tastiera PC). Sempre movimento normale, senza rimbalzo
+ * anche con le elastiche (una tastiera che rimbalza disturba); durata secondo la velocità scelta.
+ * [shown] resta true finché l'uscita non è finita: va usato al posto di "aperta" per decidere se
+ * comporre il pannello. [layer] lo sposta solo in disegno (lo spazio si prende e si lascia in un colpo).
  */
-@Composable
-internal fun Modifier.riseIn(): Modifier {
-    val rise = remember { Animatable(if (FdcMotion.off) 1f else 0f) }
-    LaunchedEffect(Unit) {
-        val d = FdcMotion.dropMs
-        if (d <= 0) rise.snapTo(1f)
-        else rise.animateTo(1f, tween(d + 60, easing = if (FdcMotion.bouncy) FdcMotion.Bounce else FastOutSlowInEasing))
-    }
-    return graphicsLayer {
-        val v = rise.value
+internal class RiseState(private val progress: Animatable<Float, *>, initiallyShown: Boolean) {
+    var shown by mutableStateOf(initiallyShown)
+        internal set
+
+    val layer: Modifier = Modifier.graphicsLayer {
+        val v = progress.value
         if (v == 1f) return@graphicsLayer
         translationY = (1f - v) * size.height
         alpha = (v * 2f).coerceIn(0f, 1f)
     }
+}
+
+@Composable
+internal fun rememberRise(visible: Boolean): RiseState {
+    val progress = remember { Animatable(if (visible) 1f else 0f) }
+    val state = remember { RiseState(progress, visible) }
+    LaunchedEffect(visible) {
+        if (visible) {
+            state.shown = true
+            val d = FdcMotion.panelInMs
+            if (d <= 0) progress.snapTo(1f) else progress.animateTo(1f, tween(d, easing = FastOutSlowInEasing))
+        } else {
+            val d = FdcMotion.panelOutMs
+            if (d <= 0) progress.snapTo(0f) else progress.animateTo(0f, tween(d, easing = FastOutLinearInEasing))
+            state.shown = false
+        }
+    }
+    return state
 }
 
 /**

@@ -360,9 +360,11 @@ private fun HomeTouchpad(
             // (i tasti vanno al PC, non a un campo del telefono).
             // Sotto il touchpad ([wide]) arriva fino ai bordi come con la TV: esce dal margine della
             // schermata (non dalle zone sicure). A sinistra del touchpad resta nel suo spazio.
+            // Sale e riscende: kb.shown resta vero finché non è scesa del tutto.
+            val kb = rememberRise(pcKeyboardOpen)
             val pcKeyboard: @Composable (androidx.compose.ui.unit.Dp, Boolean) -> Unit = { keyHeight, wide ->
-                if (pcKeyboardOpen) {
-                    Box(if (wide) Modifier.fillMaxWidth().bleed(SCREEN_MARGIN) else Modifier) {
+                if (kb.shown) {
+                    Box((if (wide) Modifier.fillMaxWidth().bleed(SCREEN_MARGIN) else Modifier).then(kb.layer)) {
                         PcKeyboard(
                             target = null,
                             presentation = null,
@@ -379,7 +381,7 @@ private fun HomeTouchpad(
                 Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     // Con la tastiera PC sotto il touchpad la riga dei comandi lascia spazio al touchpad
                     // (la tastiera ha ✕); con la tastiera a sinistra lo spazio c'è e la riga resta.
-                    val keyboardBelow = pcKeyboardOpen && !PcKeyboardPrefs.sideLeft
+                    val keyboardBelow = kb.shown && !PcKeyboardPrefs.sideLeft
                     if (!keyboardBelow) Row(
                         Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -389,7 +391,7 @@ private fun HomeTouchpad(
                         Box(Modifier.weight(1.7f)) { modeRow() }
                         Box(Modifier.weight(1.1f)) { nav(false) }
                     }
-                    if (pcKeyboardOpen && PcKeyboardPrefs.sideLeft) {
+                    if (kb.shown && PcKeyboardPrefs.sideLeft) {
                         // Tastiera alta a sinistra (impostazioni della tastiera), touchpad a destra.
                         Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             SideKeyboardBox(Modifier.fillMaxWidth(0.55f).fillMaxHeight()) { keyHeight -> pcKeyboard(keyHeight, false) }
