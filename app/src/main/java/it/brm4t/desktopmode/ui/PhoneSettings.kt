@@ -169,6 +169,23 @@ internal fun PhoneSettingsDialog(onDismiss: () -> Unit) {
             }
             Text("Finestre e menu che si aprono e chiudono con un breve movimento.", color = Dim, fontSize = 11.sp)
 
+            Section("Animazioni sul telefono")
+            val motions = DisplaySettings.PhoneMotion.entries
+            Grid(motions.map { it.label }, selected = motions.indexOf(DisplaySettings.phoneMotion), columns = 3) { i ->
+                DisplaySettings.choosePhoneMotion(motions[i])
+            }
+            if (DisplaySettings.phoneMotion != DisplaySettings.PhoneMotion.OFF) {
+                val speeds = DisplaySettings.MotionSpeed.entries
+                Grid(speeds.map { it.label }, selected = speeds.indexOf(DisplaySettings.motionSpeed), columns = 3) { i ->
+                    DisplaySettings.chooseMotionSpeed(speeds[i])
+                }
+            }
+            Text(
+                "Tasti che entrano a cascata, barra multimediale, rotazione. Semplici: più leggere sui telefoni lenti.",
+                color = Dim,
+                fontSize = 11.sp,
+            )
+
             Section("Effetto vetro sul telefono")
             val phoneGlass = DisplaySettings.PhoneGlass.entries
             Grid(phoneGlass.map { it.label }, selected = phoneGlass.indexOf(DisplaySettings.phoneGlass), columns = 3) { i ->

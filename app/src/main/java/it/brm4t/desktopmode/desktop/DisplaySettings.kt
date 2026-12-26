@@ -242,6 +242,32 @@ object DisplaySettings {
         prefs?.edit()?.putBoolean(KEY_ANIMATIONS, value)?.apply()
     }
 
+    /**
+     * Animazioni delle schermate del telefono (tasti delle modalità, barra multimediale, rotazione):
+     * elastiche (rimbalzo e cascata), semplici (scorrimento breve, più leggere sui telefoni lenti)
+     * o nessuna.
+     */
+    enum class PhoneMotion(val label: String) { BOUNCY("Elastiche"), SIMPLE("Semplici"), OFF("Nessuna") }
+
+    var phoneMotion by mutableStateOf(PhoneMotion.BOUNCY)
+        private set
+
+    fun choosePhoneMotion(value: PhoneMotion) {
+        phoneMotion = value
+        prefs?.edit()?.putString(KEY_PHONE_MOTION, value.name)?.apply()
+    }
+
+    /** Velocità delle animazioni del telefono: [factor] moltiplica le durate. */
+    enum class MotionSpeed(val label: String, val factor: Float) { SLOW("Lente", 1.4f), NORMAL("Normali", 1f), FAST("Veloci", 0.65f) }
+
+    var motionSpeed by mutableStateOf(MotionSpeed.NORMAL)
+        private set
+
+    fun chooseMotionSpeed(value: MotionSpeed) {
+        motionSpeed = value
+        prefs?.edit()?.putString(KEY_MOTION_SPEED, value.name)?.apply()
+    }
+
     /** Limiti degli slider delle sensibilità. */
     const val MIN_SPEED = 0.3f
     const val MAX_SPEED = 3f
@@ -320,6 +346,8 @@ object DisplaySettings {
         accentChoice = runCatching { Accent.valueOf(p.getString(KEY_ACCENT, null) ?: "") }.getOrDefault(Accent.BLUE)
         taskbarCentered = p.getBoolean(KEY_TASKBAR_CENTERED, false)
         animations = p.getBoolean(KEY_ANIMATIONS, true)
+        phoneMotion = runCatching { PhoneMotion.valueOf(p.getString(KEY_PHONE_MOTION, null) ?: "") }.getOrDefault(PhoneMotion.BOUNCY)
+        motionSpeed = runCatching { MotionSpeed.valueOf(p.getString(KEY_MOTION_SPEED, null) ?: "") }.getOrDefault(MotionSpeed.NORMAL)
         wallpaperPreset = runCatching { WallpaperPreset.valueOf(p.getString(KEY_WALLPAPER_PRESET, null) ?: "") }
             .getOrDefault(WallpaperPreset.DARK)
         iconStyle = runCatching { IconStyle.valueOf(p.getString(KEY_ICON_STYLE, null) ?: "") }
@@ -403,6 +431,8 @@ object DisplaySettings {
     private const val KEY_ACCENT = "accent"
     private const val KEY_TASKBAR_CENTERED = "taskbar_centered"
     private const val KEY_ANIMATIONS = "animations"
+    private const val KEY_PHONE_MOTION = "phone_motion"
+    private const val KEY_MOTION_SPEED = "motion_speed"
     private const val KEY_WALLPAPER_PRESET = "wallpaper_preset"
     private const val KEY_ICON_STYLE = "icon_style"
     private const val DEFAULT_EDGE_SCROLL = 0.1f

@@ -7,8 +7,6 @@ import android.content.pm.ActivityInfo
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.rememberTransition
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.togetherWith
@@ -803,33 +801,25 @@ private fun UnlockSlider(onUnlock: () -> Unit) {
  * [dim] = colori spenti per lo schermo bloccato.
  */
 @Composable
-internal fun MediaKeysBar(onAction: (MediaAction) -> Unit, dim: Boolean, motion: AnimatedVisibilityScope? = null) {
+internal fun MediaKeysBar(onAction: (MediaAction) -> Unit, dim: Boolean) {
     // Sopra i tasti: titolo e barra di avanzamento del brano/video in corso (se c'è).
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         MediaProgress(dim)
-        MediaKeysRow(onAction, dim, motion)
+        MediaKeysRow(onAction, dim)
     }
 }
 
 /**
- * Barra multimediale che si apre e si chiude (tasto ♪): si allunga con un rimbalzo e i tasti
- * entrano da sinistra uno dopo l'altro; chiudendo escono a sinistra e la barra si ritira.
+ * Barra multimediale che si apre e si chiude (tasto ♪): cade tutta insieme dall'alto e risale
+ * chiudendo (vedi [DropDownVisibility]). Chiusa non lascia nodi, così la colonna non aggiunge spazio.
  */
 @Composable
 internal fun AnimatedMediaKeysBar(visible: Boolean, onAction: (MediaAction) -> Unit) {
-    val state = remember { MutableTransitionState(visible) }
-    state.targetState = visible
-    // Chiusa del tutto: niente nodo, così la colonna non lascia lo spazio tra gli elementi.
-    if (!state.currentState && !state.targetState) return
-    AnimatedVisibility(state, enter = FdcMotion.barEnter, exit = FdcMotion.barExit) {
-        MediaKeysBar(onAction, dim = false, motion = this)
-    }
+    DropDownVisibility(visible) { MediaKeysBar(onAction, dim = false) }
 }
 
 @Composable
-private fun MediaKeysRow(onAction: (MediaAction) -> Unit, dim: Boolean, motion: AnimatedVisibilityScope? = null) {
-    // Tasto [i] della cascata (niente animazione sulla schermata bloccata).
-    fun Modifier.inCascade(i: Int): Modifier = if (motion != null) cascade(motion, i, delayMs = 60) else this
+private fun MediaKeysRow(onAction: (MediaAction) -> Unit, dim: Boolean) {
     val context = androidx.compose.ui.platform.LocalContext.current
     // Col vetro: superfici velate con bordo chiaro (più spente sulla schermata di blocco).
     val bg = if (dim) Color(0xFF0E0F12) else Color(0xFF1C1E24)
@@ -858,11 +848,10 @@ private fun MediaKeysRow(onAction: (MediaAction) -> Unit, dim: Boolean, motion: 
             // Volume del player in corso al posto del muto (icona del muto se è a zero o non c'è player).
             Triple(if (volumeLabel == null) FdcIcons.Mute else null, volumeLabel, MediaAction.MUTE),
             Triple(FdcIcons.VolumeUp, null, MediaAction.VOLUME_UP),
-        ).forEachIndexed { i, (icon, label, action) ->
+        ).forEach { (icon, label, action) ->
             Row(
                 Modifier
                     .weight(1f)
-                    .inCascade(i)
                     .fillMaxHeight()
                     .phoneSurface(RoundedCornerShape(12.dp), bg, glassBg)
                     .clickable { onAction(action) },
@@ -879,7 +868,6 @@ private fun MediaKeysRow(onAction: (MediaAction) -> Unit, dim: Boolean, motion: 
         Box(
             Modifier
                 .weight(1f)
-                .inCascade(6)
                 .fillMaxHeight()
                 .phoneSurface(RoundedCornerShape(12.dp), bg, glassBg)
                 .clickable {
@@ -943,9 +931,6 @@ internal fun ModeRow(
                 transitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
                 contentAlignment = Alignment.CenterStart,
             ) { apps ->
-                val motion = this
-                // I nuovi partono quando i vecchi sono quasi usciti.
-                val enterDelay = FdcMotion.EXIT_MS - 80
                 // Tasti della pagina di prima (durante l'animazione): terzo pulsante e tasti iniziali
                 // (Trasmetti, Festa...) sono quelli di lì.
                 val here = apps == showAppModes
@@ -954,16 +939,21 @@ internal fun ModeRow(
                 // Simula (schermo simulato acceso) nella pagina col monitor; in quella iniziale è in [leading].
                 val ball = if (here) simulating else apps && simOn
                 val first = (if (ball) 1 else 0) + leadCount
+                // Un solo orologio per tutti i tasti; i nuovi partono quando i vecchi sono quasi usciti.
+                val motion = rememberMotionGroup(
+                    items = first + if (apps) 5 else 2,
+                    enterDelay = (FdcMotion.exitMs - 80).coerceAtLeast(0),
+                )
                 Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (ball) SimulateBall(size = 40.dp, modifier = Modifier.cascade(motion, 0, enterDelay))
-                    lead { i -> Modifier.cascade(motion, (if (ball) 1 else 0) + i, enterDelay) }
+                    if (ball) SimulateBall(size = 40.dp, modifier = Modifier.cascade(motion, 0))
+                    lead { i -> Modifier.cascade(motion, (if (ball) 1 else 0) + i) }
                     if (!apps) {
                         // KDE: azzurro col PC collegato (tocco = finestra con il suo stato, o ricerca dei PC).
                         if (showKde) ModeButton(
                             R.drawable.ic_mode_kde, "KDE Connect", selected = KdeConnect.connected != null,
-                            Modifier.cascade(motion, first, enterDelay), onClick = openKde,
+                            Modifier.cascade(motion, first), onClick = openKde,
                         )
-                        val m = Modifier.cascade(motion, first + if (showKde) 1 else 0, enterDelay)
+                        val m = Modifier.cascade(motion, first + if (showKde) 1 else 0)
                         if (third) {
                             ModeButton(R.drawable.ic_mode_phone, "Desktop sul telefono", selected = false, m, onClick = onThird)
                         } else {
@@ -972,13 +962,13 @@ internal fun ModeRow(
                     } else Row(
                         Modifier
                             .weight(1f)
-                            .cascade(motion, first, enterDelay)
+                            .cascade(motion, first)
                             .fillMaxHeight()
                             .phoneSurface(RoundedCornerShape(12.dp), Color(0xFF1C1E24))
                             .padding(3.dp),
                     ) {
                         // Il riquadro entra da sinistra e le voci "schioccano" una dopo l'altra.
-                        ModeOption(R.drawable.ic_mode_external, "App esterne", selected = mode == CastMode.APPS && !kdeSelected, Modifier.weight(1f).pop(motion, first + 1, enterDelay)) {
+                        ModeOption(R.drawable.ic_mode_external, "App esterne", selected = mode == CastMode.APPS && !kdeSelected, Modifier.weight(1f).pop(motion, first + 1)) {
                             // Schermo che non accetta app (browser, auto, cavo su HyperOS): il tasto non fa
                             // niente, come "Torna al mirroring" dove non si può (prima una scritta fissa sotto).
                             if (appsUnavailable) {
@@ -988,13 +978,13 @@ internal fun ModeRow(
                             KdeConnect.useForInput = false
                             onModeChange(CastMode.APPS)
                         }
-                        ModeOption(R.drawable.ic_mode_internal, "App interne", selected = mode == CastMode.PRESENTATION && !kdeSelected, Modifier.weight(1f).pop(motion, first + 2, enterDelay)) {
+                        ModeOption(R.drawable.ic_mode_internal, "App interne", selected = mode == CastMode.PRESENTATION && !kdeSelected, Modifier.weight(1f).pop(motion, first + 2)) {
                             KdeConnect.useForInput = false
                             onModeChange(CastMode.PRESENTATION)
                         }
                         if (showKde) {
                             // PC collegato: trackpad e tastiera vanno a lui; altrimenti si cercano i PC.
-                            ModeOption(R.drawable.ic_mode_kde, "KDE Connect", selected = kdeSelected, Modifier.weight(1f).pop(motion, first + 3, enterDelay)) {
+                            ModeOption(R.drawable.ic_mode_kde, "KDE Connect", selected = kdeSelected, Modifier.weight(1f).pop(motion, first + 3)) {
                                 if (KdeConnect.connected != null) {
                                     if (kdeSelected) {
                                         openKde()
@@ -1007,9 +997,9 @@ internal fun ModeRow(
                             }
                         }
                         if (third) {
-                            ModeOption(R.drawable.ic_mode_phone, "Lancia su telefono", selected = false, Modifier.weight(1f).pop(motion, first + 4, enterDelay), onClick = onThird)
+                            ModeOption(R.drawable.ic_mode_phone, "Lancia su telefono", selected = false, Modifier.weight(1f).pop(motion, first + 4), onClick = onThird)
                         } else {
-                            ModeOption(R.drawable.ic_mode_mirror, "Torna al mirroring", selected = false, Modifier.weight(1f).pop(motion, first + 4, enterDelay), onClick = onThird)
+                            ModeOption(R.drawable.ic_mode_mirror, "Torna al mirroring", selected = false, Modifier.weight(1f).pop(motion, first + 4), onClick = onThird)
                         }
                     }
                 }
