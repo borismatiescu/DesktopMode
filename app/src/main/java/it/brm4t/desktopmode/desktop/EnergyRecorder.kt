@@ -274,7 +274,17 @@ object EnergyRecorder {
                 tags += "app:" + EnergyRow.cleanTag(pc.topWindowOn(k)?.appId ?: "desktop")
             }
         }
-        if (resumed > 0 && phoneScreenOn(ctx)) tags += "phone"
+        if (resumed > 0 && phoneScreenOn(ctx)) {
+            // Tre casi separati, per sapere quanto costa davvero il lucchetto: pannello spento dal
+            // sensore di prossimità (telefono girato: il sistema resta sveglio ma lo schermo è OFF),
+            // lucchetto nero, schermo normale.
+            val panelOff = dm?.getDisplay(Display.DEFAULT_DISPLAY)?.state == Display.STATE_OFF
+            tags += when {
+                PhoneScreenLock.locked && panelOff -> "phone:off"
+                PhoneScreenLock.locked -> "phone:locked"
+                else -> "phone"
+            }
+        }
         if (it.brm4t.desktopmode.kde.KdeConnect.connected != null) tags += "kde"
         val ai = it.brm4t.desktopmode.ai.AiEngine
         if (ai.busy) tags += "ai:busy" else if (ai.loaded) tags += "ai:loaded"

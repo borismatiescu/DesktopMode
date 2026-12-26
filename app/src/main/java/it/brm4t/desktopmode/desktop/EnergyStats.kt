@@ -238,6 +238,8 @@ internal object EnergyStats {
         tag == "monitor2" -> "Due monitor"
         tag == "web" -> "Desktop nel browser"
         tag == "phone" -> "Schermo del telefono acceso"
+        tag == "phone:locked" -> "Telefono col lucchetto (nero)"
+        tag == "phone:off" -> "Telefono girato (schermo spento)"
         tag == "kde" -> "KDE Connect collegato"
         tag == "ai:busy" -> "AI locale al lavoro"
         tag == "ai:loaded" -> "AI locale in memoria"

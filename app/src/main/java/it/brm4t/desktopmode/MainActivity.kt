@@ -174,12 +174,18 @@ class MainActivity : ComponentActivity() {
                 // Lucchetto (schermo nero): stessa gestione con la TV e in modalità KDE.
                 val onScreenLockChanged: (Boolean) -> Unit = { locked ->
                     screenLocked = locked
+                    it.brm4t.desktopmode.desktop.PhoneScreenLock.locked = locked
                     handler.removeCallbacks(dimRunnable)
-                    // Blocco finto: schermo nero senza barre ma luminosità normale.
+                    // Blocco finto: schermo nero senza barre; luminosità normale finché si vedono i
+                    // controlli, minima quando spariscono (vedi applyScreenLook).
                     dimmed = false
                     applyScreenLook()
+                    updateProximity()
                     if (!locked) scheduleDim()
                 }
+                // Nel lucchetto i controlli spariscono e ricompaiono: luminosità e Hz li seguono.
+                val lockControls = it.brm4t.desktopmode.desktop.PhoneScreenLock.controlsVisible
+                androidx.compose.runtime.LaunchedEffect(lockControls) { if (screenLocked) applyScreenLook() }
                 // Ruotando il telefono la schermata si assesta con un piccolo rimbalzo.
                 it.brm4t.desktopmode.ui.RotationSettle {
                     if (display != null && !DesktopSession.mirroring) {
@@ -276,6 +282,8 @@ class MainActivity : ComponentActivity() {
         DesktopSession.externalFocusLost = true
         refreshExternalDisplay()
         reopenPhoneDesktop()
+        // Tornando nell'app col lucchetto ancora chiuso si riaccende la prossimità.
+        updateProximity()
         // Aperta toccando la notifica "Scaricato" di FireBrowser: apre il file (sul monitor se c'è).
         it.brm4t.desktopmode.presentation.DownloadNotifier.handleIntent(this, intent)
         // Aperta toccando la notifica di un sito: clic al sito e scheda davanti sul monitor.
@@ -313,6 +321,14 @@ class MainActivity : ComponentActivity() {
         handler.removeCallbacks(dimRunnable)
         setDimmed(false)
         super.onPause()
+        // Fuori dall'app il sensore di prossimità non deve spegnere lo schermo.
+        updateProximity()
+    }
+
+    /** Prossimità attiva solo col lucchetto chiuso e l'app davanti (telefono girato = pannello spento). */
+    private fun updateProximity() {
+        val on = screenLocked && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && !isFinishing
+        it.brm4t.desktopmode.desktop.PhoneScreenLock.setProximity(this, on)
     }
 
     // --- Risparmio batteria: col trackpad inutilizzato lo schermo del telefono si abbassa al minimo ---
@@ -335,18 +351,31 @@ class MainActivity : ComponentActivity() {
      * in modalità trackpad il focus ce l'ha la sink, e Android segue la finestra con il focus.
      */
     private fun applyScreenLook() {
+        val lockControls = it.brm4t.desktopmode.desktop.PhoneScreenLock.controlsVisible
         val brightness = when {
-            // Bloccato: luminosità normale (lo schermo è già nero; abbassarla rendeva illeggibili
-            // barra di avanzamento e tasti ♪ mostrati nel blocco).
-            screenLocked -> WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+            // Bloccato coi controlli visibili: luminosità normale (abbassarla rendeva illeggibili
+            // barra di avanzamento e tasti ♪). Spariti i controlli è tutto nero: al minimo, così
+            // anche la stima "Schermo" di Android (tempo × luminosità) scende.
+            screenLocked -> if (lockControls) WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE else DIM_BRIGHTNESS
             dimmed -> DIM_BRIGHTNESS
             else -> WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
         }
-        window.attributes = window.attributes.apply { screenBrightness = brightness }
+        // Frequenza del pannello: col lucchetto la più bassa (≥ 60 Hz a controlli visibili),
+        // altrimenti decide il sistema (0).
+        val phoneDisplay = window.decorView.display
+        val modeId = if (screenLocked && phoneDisplay != null) {
+            it.brm4t.desktopmode.desktop.PhoneScreenLock.lowRefreshModeId(phoneDisplay, lockControls)
+        } else 0
+        window.attributes = window.attributes.apply {
+            screenBrightness = brightness
+            preferredDisplayModeId = modeId
+        }
         val sink = focusSink
         (sink?.layoutParams as? WindowManager.LayoutParams)?.let { lp ->
-            if (lp.screenBrightness != brightness) {
+            // La sink ha il focus in modalità trackpad: Android segue anche le sue richieste.
+            if (lp.screenBrightness != brightness || lp.preferredDisplayModeId != modeId) {
                 lp.screenBrightness = brightness
+                lp.preferredDisplayModeId = modeId
                 runCatching { windowManager.updateViewLayout(sink, lp) }
             }
         }
@@ -404,6 +433,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         handler.removeCallbacks(dimRunnable)
+        it.brm4t.desktopmode.desktop.PhoneScreenLock.setProximity(this, false)
+        it.brm4t.desktopmode.desktop.PhoneScreenLock.locked = false
         // Chiudendo DesktopMode lo schermo esterno torna a duplicare il telefono
         // (il browser invece non avrebbe più niente da mostrare: la condivisione si ferma).
         if (WebShare.resizeHooks === webResizeHooks) WebShare.resizeHooks = null

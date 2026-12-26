@@ -682,6 +682,12 @@ internal fun LockedScreen(onUnlock: () -> Unit, onMedia: (MediaAction) -> Unit) 
         kotlinx.coroutines.delay(LOCKED_CONTROLS_MS)
         controlsVisible = false
     }
+    // MainActivity abbassa luminosità e Hz quando i controlli spariscono; uscendo dal lucchetto
+    // si torna a "visibili" (così il prossimo blocco parte con luminosità normale).
+    LaunchedEffect(controlsVisible) { it.brm4t.desktopmode.desktop.PhoneScreenLock.controlsVisible = controlsVisible }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose { it.brm4t.desktopmode.desktop.PhoneScreenLock.controlsVisible = true }
+    }
     androidx.compose.foundation.layout.BoxWithConstraints(
         Modifier
             .fillMaxSize()

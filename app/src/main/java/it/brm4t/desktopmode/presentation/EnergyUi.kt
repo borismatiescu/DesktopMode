@@ -49,7 +49,7 @@ private val ECard = it.brm4t.desktopmode.ui.theme.Fdc.Surface
 private val PERIODS = listOf("Oggi", "Ieri", "7 giorni", "30 giorni")
 
 /** Etichette tecniche, utili nei conti ma non nella descrizione di una sessione. */
-private val QUIET_TAGS = setOf("phone", "ai:loaded", "monitor2")
+private val QUIET_TAGS = setOf("phone", "phone:locked", "phone:off", "ai:loaded", "monitor2")
 
 private fun startOfDay(daysAgo: Int): Long = Calendar.getInstance().apply {
     set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
