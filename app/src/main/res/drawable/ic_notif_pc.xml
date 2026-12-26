@@ -1,25 +1,34 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Icona piccola delle notifiche (barra di stato): PC con schermo, tastiera e case.
-     Android usa solo la forma (canale alfa), quindi è tutta bianca con i buchi trasparenti. -->
+<!-- Icona piccola delle notifiche (barra di stato): stesso disegno di ic_launcher_monochrome
+     (monitor col piede e, davanti, il telefono), così somiglia all'icona dell'app.
+     Non si usa direttamente quella perché è su 108 unità con il disegno al centro: a 24dp
+     verrebbe minuscola. Qui la finestra è ritagliata attorno al disegno (29..81 x 28..80) e la
+     cornice è più spessa, altrimenti a questa scala sparirebbe. Android usa solo l'alfa. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
-    android:viewportWidth="24"
-    android:viewportHeight="24">
-    <path
-        android:fillColor="#FFFFFF"
-        android:fillType="evenOdd"
-        android:pathData="M2.5,3H14.5A1.5,1.5 0 0 1 16,4.5V12.5A1.5,1.5 0 0 1 14.5,14H2.5A1.5,1.5 0 0 1 1,12.5V4.5A1.5,1.5 0 0 1 2.5,3Z M2.6,4.6V12.4H14.4V4.6Z" />
-    <path
-        android:fillColor="#FFFFFF"
-        android:fillType="evenOdd"
-        android:pathData="M7.5,14H9.5V16H7.5Z M5,16H12V17.3H5Z" />
-    <path
-        android:fillColor="#FFFFFF"
-        android:fillType="evenOdd"
-        android:pathData="M2,18.5H15A1,1 0 0 1 16,19.5V20.5A1,1 0 0 1 15,21.5H2A1,1 0 0 1 1,20.5V19.5A1,1 0 0 1 2,18.5Z" />
-    <path
-        android:fillColor="#FFFFFF"
-        android:fillType="evenOdd"
-        android:pathData="M19,3H22A1,1 0 0 1 23,4V20.5A1,1 0 0 1 22,21.5H19A1,1 0 0 1 18,20.5V4A1,1 0 0 1 19,3Z M19.3,5V6.3H21.7V5Z M19.3,7.5V8.8H21.7V7.5Z M20.5,16.3A1.2,1.2 0 1 0 20.5,18.7A1.2,1.2 0 1 0 20.5,16.3Z" />
+    android:viewportWidth="52"
+    android:viewportHeight="52">
+    <group
+        android:translateX="-29"
+        android:translateY="-28">
+        <!-- Monitor e piede ritagliati attorno al telefono, con uno stacco un po' più largo della
+             monocromatica: a 24dp lo stacco di 1.5 unità sarebbe meno di un pixel. -->
+        <group>
+            <clip-path android:pathData="M0,0 H108 V44.5 H61.5 V76.5 H108 V108 H0 Z" />
+            <!-- Cornice del monitor -->
+            <path
+                android:strokeColor="#FFFFFFFF"
+                android:strokeWidth="3.4"
+                android:pathData="M36,34 H72 A5,5 0 0 1 77,39 V59 A5,5 0 0 1 72,64 H36 A5,5 0 0 1 31,59 V39 A5,5 0 0 1 36,34 Z" />
+            <!-- Piede -->
+            <path
+                android:fillColor="#FFFFFFFF"
+                android:pathData="M50.5,65 H57.5 L58.5,70 H49.5 Z M45.6,70 H62.4 A1.8,1.8 0 0 1 64.2,71.8 A1.8,1.8 0 0 1 62.4,73.6 H45.6 A1.8,1.8 0 0 1 43.8,71.8 A1.8,1.8 0 0 1 45.6,70 Z" />
+        </group>
+        <!-- Telefono: pieno -->
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M68,47 H75 A4,4 0 0 1 79,51 V70 A4,4 0 0 1 75,74 H68 A4,4 0 0 1 64,70 V51 A4,4 0 0 1 68,47 Z" />
+    </group>
 </vector>
