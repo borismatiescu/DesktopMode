@@ -9,6 +9,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
@@ -26,6 +27,8 @@ object MiniAppAi {
     private const val TAG = "MiniAppAi"
     const val POLL_WAIT_MS = 1_500L
     private const val ABANDON_MS = 60_000L
+    /** Ogni quanto si guarda se qualcuno legge ancora la risposta. */
+    private const val WATCH_MS = 10_000L
     /** Richieste insieme per mini-app (il modello ne fa comunque una alla volta: le altre aspettano). */
     private const val MAX_PER_APP = 3
     private const val MAX_PROMPT = 16_000
@@ -46,7 +49,6 @@ object MiniAppAi {
     }
 
     fun handle(app: WebApp, action: String, args: JSONObject): Any {
-        dropAbandoned()
         return when (action) {
             "ai.status" -> status()
             "ai.start" -> start(app, args)
@@ -105,6 +107,18 @@ object MiniAppAi {
                 req.buffer.finish(e.message ?: "Errore del modello")
             }
         }
+        // Pagina chiusa o ricaricata: nessuno chiede più il testo e la richiesta va fermata. Prima
+        // lo si controllava solo alla chiamata successiva di una mini-app, che poteva non arrivare
+        // mai: la risposta continuava fino in fondo e teneva occupato il modello anche per la chat.
+        scope.launch {
+            while (requests[id] === req) {
+                delay(WATCH_MS)
+                if (abandoned(System.currentTimeMillis(), req.lastSeen) && requests.remove(id, req)) {
+                    req.job?.cancel()
+                    req.buffer.finish("Nessuno legge più la risposta")
+                }
+            }
+        }
         return JSONObject().put("id", id)
     }
 
@@ -139,15 +153,8 @@ object MiniAppAi {
         }
     }
 
-    /** Richieste che la pagina non legge più (chiusa o ricaricata): si fermano. */
-    private fun dropAbandoned() {
-        val now = System.currentTimeMillis()
-        requests.entries.removeIf { (_, v) ->
-            val gone = now - v.lastSeen > ABANDON_MS
-            if (gone) v.job?.cancel()
-            gone
-        }
-    }
+    /** true se la pagina non legge più la risposta da oltre [ABANDON_MS]. */
+    internal fun abandoned(now: Long, lastSeen: Long): Boolean = now - lastSeen > ABANDON_MS
 }
 
 /**

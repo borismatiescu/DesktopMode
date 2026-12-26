@@ -105,6 +105,10 @@ object AiDownloader {
 
     /** Elimina il modello scaricato (libera ~2,5 GB). */
     fun delete(context: Context) {
+        // Uno scaricamento in corso riscriverebbe il ".part" appena cancellato.
+        job?.cancel()
+        job = null
+        phase = Phase.IDLE
         AiEngine.unload()
         modelFile(context).delete()
         partFile(context).delete()

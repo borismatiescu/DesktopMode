@@ -58,4 +58,33 @@ class AiJobBufferTest {
         assertTrue(r.done)
         assertEquals("Modello non scaricato", r.error)
     }
+
+    @Test
+    fun vinceLaPrimaFine() {
+        // «Stop» della pagina e poi il controllo dell'abbandono: resta la fine senza errore.
+        val b = AiJobBuffer()
+        b.finish(null)
+        b.finish("Nessuno legge più la risposta")
+        assertNull(b.await(0, 0).error)
+    }
+
+    @Test
+    fun laFineSvegliaChiAspetta() {
+        // Richiesta ferma in coda dietro alla chat e poi annullata: il poll non aspetta tutta la scadenza.
+        val b = AiJobBuffer()
+        val t0 = System.currentTimeMillis()
+        thread { Thread.sleep(150); b.finish("Permesso «ai» tolto") }
+        val r = b.await(0, 5_000)
+        assertTrue(r.done)
+        assertEquals("Permesso «ai» tolto", r.error)
+        assertTrue(System.currentTimeMillis() - t0 < 3_000)
+    }
+
+    @Test
+    fun abbandonataDopoUnMinutoSenzaLetture() {
+        val seen = 1_000_000L
+        assertFalse(MiniAppAi.abandoned(seen + 59_000, seen))
+        assertFalse(MiniAppAi.abandoned(seen + 60_000, seen))
+        assertTrue(MiniAppAi.abandoned(seen + 60_001, seen))
+    }
 }

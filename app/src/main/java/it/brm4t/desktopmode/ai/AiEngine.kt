@@ -24,6 +24,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.concurrent.Executors
 
@@ -31,8 +33,13 @@ import java.util.concurrent.Executors
  * Il modello di linguaggio sul telefono (LiteRT-LM), condiviso da tutto il desktop.
  *
  * Un solo thread possiede motore e conversazione: caricamento, risposte, interruzioni e chiusura
- * passano tutti di lì (la libreria non è pensata per chiamate da più thread). Si prova la GPU e,
- * se non va (anche se l'errore arriva solo alla prima risposta), si ricarica sulla CPU.
+ * passano tutti di lì (la libreria non è pensata per chiamate da più thread). Il thread da solo
+ * però non basta a mettere in fila: mentre una risposta arriva la coroutine è sospesa e il thread
+ * è libero, quindi una domanda di una mini-app, «Nuova chat» o lo scarico per inattività potevano
+ * chiudere la conversazione a metà risposta. Per questo ogni operazione sul modello tiene [lock]
+ * dall'inizio alla fine; solo [stop] ne resta fuori (deve poter interrompere chi lo tiene).
+ * Si prova la GPU e, se non va (anche se l'errore arriva solo alla prima risposta), si ricarica
+ * sulla CPU.
  *
  * La conversazione "vera" sta nella memoria del modello. Chi chiede ([chat]) passa anche la
  * cronologia che mostra: se non corrisponde (riavvio dell'app, Rigenera, impostazioni cambiate)
@@ -65,6 +72,8 @@ object AiEngine {
     private val executor = Executors.newSingleThreadExecutor { r -> Thread(r, "fdc-ai").apply { isDaemon = true } }
     private val dispatcher = executor.asCoroutineDispatcher()
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
+    /** Una sola operazione sul modello alla volta, dall'inizio alla fine (le altre fanno la coda). */
+    private val lock = Mutex()
 
     private lateinit var app: Context
     private var engine: Engine? = null
@@ -96,16 +105,18 @@ object AiEngine {
 
     /** Carica il modello adesso (prima della domanda), così la prima risposta arriva prima. */
     fun preload() {
-        scope.launch { runCatching { ensureLoaded() } }
+        scope.launch { lock.withLock { runCatching { ensureLoaded() } } }
     }
 
     /** Ricomincia la chat da capo (il modello resta caricato). */
     fun newChat() {
         scope.launch {
-            runCatching { conversation?.close() }
-            conversation = null
-            knownTurns = 0
-            engine?.let { conversation = it.createConversation(conversationConfig(emptyList())) }
+            lock.withLock {
+                runCatching { conversation?.close() }
+                conversation = null
+                knownTurns = 0
+                engine?.let { conversation = it.createConversation(conversationConfig(emptyList())) }
+            }
         }
     }
 
@@ -118,7 +129,7 @@ object AiEngine {
      * Manda [text] dopo i messaggi [history] (quelli mostrati, senza [text]) e restituisce la
      * risposta a pezzi, raccolti sul thread di chi ascolta.
      */
-    fun chat(text: String, history: List<ChatTurn>): Flow<String> = flow {
+    fun chat(text: String, history: List<ChatTurn>): Flow<String> = flow { lock.withLock {
         ensureLoaded()
         idleJob?.cancel()
         if (configDirty || knownTurns != history.size) rebuild(history)
@@ -156,14 +167,14 @@ object AiEngine {
             }
             scheduleIdleUnload()
         }
-    }.flowOn(dispatcher)
+    } }.flowOn(dispatcher)
 
     /**
      * Richiesta singola (mini-app, `fdc.ai`): una conversazione a parte, senza cronologia, chiusa
      * alla fine. La libreria ne regge una alla volta: la chat viene chiusa e si ricrea dalla sua
      * cronologia alla domanda dopo. Le richieste fanno la coda con la chat sul thread del modello.
      */
-    fun ask(prompt: String, system: String?, temperature: Double?, maxTokens: Int?): Flow<String> = flow {
+    fun ask(prompt: String, system: String?, temperature: Double?, maxTokens: Int?): Flow<String> = flow { lock.withLock {
         ensureLoaded()
         idleJob?.cancel()
         val e = engine ?: error("Modello non pronto")
@@ -198,7 +209,7 @@ object AiEngine {
             runCatching { conv.close() }
             scheduleIdleUnload()
         }
-    }.flowOn(dispatcher)
+    } }.flowOn(dispatcher)
 
     /** Interrompe la risposta in corso (si può chiamare da qualunque thread). */
     fun stop() {
@@ -212,12 +223,18 @@ object AiEngine {
     /** Toglie il modello dalla memoria (es. prima di eliminarlo, o per cambiare GPU/CPU). */
     fun unload() {
         stop()
-        scope.launch { unloadNow() }
+        scope.launch {
+            // Aspetta che la risposta interrotta si chiuda: chiudere il motore sotto una
+            // generazione ancora aperta può far cadere la libreria nativa.
+            lock.withLock { unloadNow() }
+            // Se il file è stato eliminato lo stato torna "da scaricare", non "si carica alla prima domanda".
+            modelChanged()
+        }
     }
 
     /** Il tempo prima di togliere il modello è cambiato. */
     fun rescheduleUnload() {
-        scope.launch { if (engine != null && !generating) scheduleIdleUnload() }
+        scope.launch { lock.withLock { if (engine != null) scheduleIdleUnload() } }
     }
 
     /** true se il modello è in memoria adesso. */
@@ -326,9 +343,11 @@ object AiEngine {
         if (minutes <= 0) return
         idleJob = scope.launch {
             delay(minutes * 60_000L)
-            if (!generating && engine != null) {
-                Log.i(TAG, "Nessuna domanda da $minutes min: tolgo il modello dalla memoria")
-                unloadNow()
+            lock.withLock {
+                if (engine != null) {
+                    Log.i(TAG, "Nessuna domanda da $minutes min: tolgo il modello dalla memoria")
+                    unloadNow()
+                }
             }
         }
     }
