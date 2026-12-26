@@ -232,6 +232,7 @@ object KdeConnect {
         players.clear()
         mprisAsked = null
         pcMedia = null
+        pcSinks = emptyList()
         updateOverlay()
     }
 
@@ -306,7 +307,10 @@ object KdeConnect {
         override fun onPacket(device: KdeDevice, type: String, body: JSONObject) {
             // Del PC ci interessano solo i player multimediali (MPRIS); il resto (batteria,
             // notifiche…) lo ignoriamo.
-            if (type == "kdeconnect.mpris") main.post { if (device.id == chosenId) mprisPacket(body) }
+            when (type) {
+                "kdeconnect.mpris" -> main.post { if (device.id == chosenId) mprisPacket(body) }
+                "kdeconnect.systemvolume" -> main.post { if (device.id == chosenId) volumePacket(body) }
+            }
         }
     }
 
@@ -318,10 +322,14 @@ object KdeConnect {
             mprisAsked = linked
             players.clear()
             c?.send(linked, "kdeconnect.mpris.request", JSONObject().put("requestPlayerList", true))
+            // ...e le sue uscite audio con il loro volume.
+            pcSinks = emptyList()
+            c?.send(linked, "kdeconnect.systemvolume.request", JSONObject().put("requestSinks", true))
         } else if (linked == null && mprisAsked != null) {
             mprisAsked = null
             players.clear()
             pinnedPlayer = null
+            pcSinks = emptyList()
             updatePcMedia()
         }
         val list = c?.reachable.orEmpty().map { KdePc(it.id, it.name, it.type, it.pairState, it.verificationKey) }
@@ -526,6 +534,103 @@ object KdeConnect {
         if (connected == null) return null
         val now = pcMedia ?: return null
         return MediaEntry(now, PcControls)
+    }
+
+    // --- Uscite audio del PC (plugin "systemvolume" di KDE Connect) ---
+
+    /**
+     * Un'uscita audio del PC (casse, cuffie, HDMI...). [volume] va da 0 a [maxVolume]: il massimo
+     * dipende dal PC (100 su Windows, 65536 con PulseAudio/PipeWire). [isDefault] = quella in uso.
+     */
+    data class PcSink(
+        val name: String,
+        val description: String,
+        val volume: Int,
+        val maxVolume: Int,
+        val muted: Boolean,
+        val isDefault: Boolean,
+    ) {
+        /** Volume 0..1 (il muto non lo azzera: lo si mostra a parte). */
+        val level: Float get() = if (maxVolume > 0) (volume.toFloat() / maxVolume).coerceIn(0f, 1f) else 0f
+    }
+
+    /** Uscite audio del PC collegato (vuoto = PC senza il plugin o non ancora risposto). */
+    var pcSinks by mutableStateOf<List<PcSink>>(emptyList())
+        private set
+
+    /** L'uscita in uso sul PC: quella comandata dai tasti del volume. */
+    val pcDefaultSink: PcSink? get() = if (connected == null) null else pcSinks.firstOrNull { it.isDefault } ?: pcSinks.firstOrNull()
+
+    /** Richiede di nuovo le uscite (finestra aperta: un'uscita può essere comparsa nel frattempo). */
+    fun refreshPcSinks() = volumeRequest(JSONObject().put("requestSinks", true))
+
+    private fun volumeRequest(body: JSONObject) {
+        val c = core ?: return
+        val d = chosenId?.let { c.device(it) } ?: return
+        c.send(d, "kdeconnect.systemvolume.request", body)
+    }
+
+    /**
+     * Pacchetto dal PC: l'elenco completo ("sinkList") oppure il cambio di una sola uscita
+     * ("name" con i soli campi cambiati). Il PC lo manda anche quando il volume cambia da lui.
+     */
+    private fun volumePacket(body: JSONObject) {
+        val arr = body.optJSONArray("sinkList")
+        if (arr != null) {
+            pcSinks = (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val name = o.optString("name").takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                PcSink(
+                    name = name,
+                    description = o.optString("description").ifEmpty { name },
+                    volume = o.optInt("volume"),
+                    maxVolume = o.optInt("maxVolume", 100),
+                    muted = o.optBoolean("muted"),
+                    isDefault = o.optBoolean("enabled"),
+                )
+            }
+            return
+        }
+        val name = body.optString("name").takeIf { it.isNotEmpty() } ?: return
+        // Uscita nuova di cui non sappiamo niente: meglio richiedere l'elenco intero.
+        if (pcSinks.none { it.name == name }) {
+            refreshPcSinks()
+            return
+        }
+        val nowDefault = body.has("enabled") && body.optBoolean("enabled")
+        pcSinks = pcSinks.map { s ->
+            if (s.name != name) {
+                // Una sola uscita in uso alla volta.
+                if (nowDefault) s.copy(isDefault = false) else s
+            } else {
+                s.copy(
+                    volume = if (body.has("volume")) body.optInt("volume") else s.volume,
+                    maxVolume = if (body.has("maxVolume")) body.optInt("maxVolume") else s.maxVolume,
+                    muted = if (body.has("muted")) body.optBoolean("muted") else s.muted,
+                    isDefault = if (body.has("enabled")) body.optBoolean("enabled") else s.isDefault,
+                )
+            }
+        }
+    }
+
+    /** Volume 0..1 di un'uscita del PC (subito anche qui, senza aspettare la conferma del PC). */
+    fun setPcSinkVolume(name: String, level: Float) {
+        val s = pcSinks.firstOrNull { it.name == name } ?: return
+        val v = (level.coerceIn(0f, 1f) * s.maxVolume).toInt()
+        if (v == s.volume) return
+        volumeRequest(JSONObject().put("name", name).put("volume", v))
+        pcSinks = pcSinks.map { if (it.name == name) it.copy(volume = v) else it }
+    }
+
+    fun setPcSinkMuted(name: String, muted: Boolean) {
+        volumeRequest(JSONObject().put("name", name).put("muted", muted))
+        pcSinks = pcSinks.map { if (it.name == name) it.copy(muted = muted) else it }
+    }
+
+    /** Sposta l'audio del PC su questa uscita. */
+    fun setPcDefaultSink(name: String) {
+        volumeRequest(JSONObject().put("name", name).put("enabled", true))
+        pcSinks = pcSinks.map { it.copy(isDefault = it.name == name) }
     }
 
     // --- Invio al PC ---

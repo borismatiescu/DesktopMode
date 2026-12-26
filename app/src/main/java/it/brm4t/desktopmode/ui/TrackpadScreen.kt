@@ -810,8 +810,12 @@ private fun MediaKeysRow(onAction: (MediaAction) -> Unit, dim: Boolean) {
     val fg = if (dim) Color(0xFF6A6E78) else Color(0xFFD5D8DE)
     // Il volume comanda il player in corso: al posto di "Muto" si vede il suo volume.
     val media = it.brm4t.desktopmode.desktop.MediaHub.current()?.now
-    val playerVolume = media?.volume
+    // Con il PC (KDE) che manda le sue uscite audio il volume è quello di sistema del PC.
+    val pcSink = MediaKeys.pcSink()
+    val playerVolume = if (pcSink != null) pcSink.level.takeIf { !pcSink.muted } ?: 0f else media?.volume
     val tracks = media?.tracks == true
+    var pcAudio by remember { mutableStateOf(false) }
+    if (pcAudio) PcAudioDialog(onDismiss = { pcAudio = false })
     Row(
         Modifier.fillMaxWidth().height(44.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -841,13 +845,17 @@ private fun MediaKeysRow(onAction: (MediaAction) -> Unit, dim: Boolean) {
                 if (label != null) Text(label, color = fg, fontSize = if (icon != null) 10.sp else 13.sp, maxLines = 1)
             }
         }
-        // Uscita audio: apre il selettore di Android (altoparlante, cuffie, monitor...).
+        // Uscita audio: col PC collegato (KDE) la finestra con le uscite e il volume del PC,
+        // altrimenti il selettore di Android (altoparlante, cuffie, monitor...).
+        val pcHasAudio = KdeConnect.connected != null && KdeConnect.pcSinks.isNotEmpty()
         Box(
             Modifier
                 .weight(1f)
                 .fillMaxHeight()
                 .phoneSurface(RoundedCornerShape(12.dp), bg, glassBg)
-                .clickable { it.brm4t.desktopmode.desktop.AudioOutput.showPicker(context) },
+                .clickable {
+                    if (pcHasAudio) pcAudio = true else it.brm4t.desktopmode.desktop.AudioOutput.showPicker(context)
+                },
             contentAlignment = Alignment.Center,
         ) {
             Icon(FdcIcons.Headphones, contentDescription = "Uscita audio", tint = fg, modifier = Modifier.size(19.dp))

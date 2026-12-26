@@ -89,8 +89,13 @@ class KdeCore(
     }
 
     /** Capacità annunciate: quali pacchetti sappiamo ricevere e quali mandiamo. */
-    var incomingCapabilities = listOf("kdeconnect.mousepad.keyboardstate", "kdeconnect.mpris", "kdeconnect.ping")
-    var outgoingCapabilities = listOf("kdeconnect.mousepad.request", "kdeconnect.mpris.request", "kdeconnect.ping")
+    // "systemvolume" = volume e uscite audio del PC (senza annunciarlo il PC non manda le sue uscite).
+    var incomingCapabilities = listOf(
+        "kdeconnect.mousepad.keyboardstate", "kdeconnect.mpris", "kdeconnect.systemvolume", "kdeconnect.ping",
+    )
+    var outgoingCapabilities = listOf(
+        "kdeconnect.mousepad.request", "kdeconnect.mpris.request", "kdeconnect.systemvolume.request", "kdeconnect.ping",
+    )
 
     /**
      * true = ci colleghiamo anche ai PC non ancora associati (finestra KDE aperta: ricerca e

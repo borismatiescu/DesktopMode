@@ -2,6 +2,7 @@ package it.brm4t.desktopmode.desktop
 
 import android.content.Context
 import android.media.AudioManager
+import it.brm4t.desktopmode.kde.KdeConnect
 
 /**
  * Tasti multimediali del trackpad:
@@ -43,7 +44,36 @@ object MediaKeys {
         }
     }
 
+    /** Passo del volume di sistema del PC (come i tasti del volume di una tastiera). */
+    private const val PC_VOLUME_STEP = 0.05f
+
+    /**
+     * Uscita audio del PC da comandare con i tasti del volume: c'è se il PC manda le sue uscite
+     * e lo si sta comandando (opzione KDE) o il brano in corso è il suo. Così il volume è quello
+     * vero del PC, non quello del solo player (che spesso non lo comunica affatto).
+     */
+    fun pcSink(): KdeConnect.PcSink? {
+        val sink = KdeConnect.pcDefaultSink ?: return null
+        val pcMedia = MediaHub.current()?.now?.kind == MediaKind.PC
+        return sink.takeIf { KdeConnect.inputActive || pcMedia }
+    }
+
     private fun volume(context: Context, action: MediaAction) {
+        pcSink()?.let { s ->
+            when (action) {
+                MediaAction.MUTE -> KdeConnect.setPcSinkMuted(s.name, !s.muted)
+                else -> {
+                    val dir = if (action == MediaAction.VOLUME_UP) 1 else -1
+                    KdeConnect.setPcSinkVolume(
+                        s.name,
+                        ((Math.round(s.level / PC_VOLUME_STEP) + dir) * PC_VOLUME_STEP).coerceIn(0f, 1f),
+                    )
+                    // Come su Windows: alzare il volume toglie il muto.
+                    if (dir > 0 && s.muted) KdeConnect.setPcSinkMuted(s.name, false)
+                }
+            }
+            return
+        }
         val c = MediaHub.current()?.controls
         val v = c?.volume
         if (c == null || v == null) {
