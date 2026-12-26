@@ -122,7 +122,7 @@ object DesktopSession {
         prefs = p
         pinned = p.getString(KEY_PINNED, "").orEmpty().split('\n').filter { it.isNotBlank() }
         loadStartPrefs(p)
-        pcKeyboard = p.getBoolean(KEY_PC_KEYBOARD, false)
+        pcKeyboard = p.getBoolean(KEY_PC_KEYBOARD, true)
         mediaKeysOpen = p.getBoolean(KEY_MEDIA_KEYS_OPEN, false)
         loadWidgets()
         ScreenLayout.init(p)
@@ -449,8 +449,10 @@ object DesktopSession {
     /**
      * Tastiera del trackpad: true = tastiera PC integrata (Esc, Tab, Ctrl, Alt, frecce, F1–F12),
      * false = tastiera di Android. Si sceglie tenendo premuto il tasto Tastiera.
+     * Di serie quella PC (le nuove installazioni partivano con quella di Android); chi l'ha già
+     * scelta tiene la sua scelta.
      */
-    var pcKeyboard by mutableStateOf(false)
+    var pcKeyboard by mutableStateOf(true)
         private set
 
     fun choosePcKeyboard(value: Boolean) {
