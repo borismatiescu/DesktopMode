@@ -19,7 +19,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -63,8 +62,8 @@ private val Cell = Color(0xFF24262D)
 private val On = Color(0xFF26446E)
 private val Dim = Color(0xFF9AA0AA)
 
-/** Orientamenti del telefono che si possono scegliere. */
-private val orientations = listOf(
+/** Orientamenti del telefono che si possono scegliere (pressione lunga sul tasto della rotazione). */
+internal val orientations = listOf(
     "Automatico" to ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED,
     "Orizzontale" to ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE,
     "Verticale 0°" to ActivityInfo.SCREEN_ORIENTATION_PORTRAIT,
@@ -74,14 +73,35 @@ private val orientations = listOf(
 )
 
 /**
- * Impostazioni del tasto ⚙ accanto alle modalità: orientamento del telefono, schermo simulato,
+ * Pressione lunga sul tasto della rotazione (accanto a ⚙): tutte le scelte, compresi gli
+ * orientamenti bloccati a 0°, 90°, 180° e 270°.
+ */
+@Composable
+internal fun OrientationDialog(current: Int, onChoose: (Int) -> Unit, onDismiss: () -> Unit) {
+    Dialog(onDismissRequest = onDismiss) {
+        DialogGlass()
+        Column(
+            Modifier.fillMaxWidth().phoneDialogSurface(RoundedCornerShape(18.dp), Bg).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("Rotazione del telefono", color = Color.White, fontSize = 17.sp)
+            Grid(orientations.map { it.first }, selected = orientations.indexOfFirst { it.second == current }) { i ->
+                onChoose(orientations[i].second)
+                onDismiss()
+            }
+            Text("Un tocco sul tasto passa da Automatico a Orizzontale.", color = Dim, fontSize = 11.sp)
+        }
+    }
+}
+
+/**
+ * Impostazioni del tasto ⚙ accanto alle modalità: schermo simulato,
  * touchpad sopra le altre app, Android Auto e (in fondo) il backup della plancia.
  */
 @Composable
-internal fun PhoneSettingsDialog(onOrientationChanged: () -> Unit, onDismiss: () -> Unit) {
+internal fun PhoneSettingsDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var orientation by remember { mutableIntStateOf(DesktopSession.orientation) }
     val simulated = SimulatedDisplay.rememberCurrent()
     Dialog(onDismissRequest = onDismiss) {
         // Col vetro: la schermata dietro si sfoca (Android 12+) e il dialogo è un velo scuro.
@@ -102,13 +122,7 @@ internal fun PhoneSettingsDialog(onOrientationChanged: () -> Unit, onDismiss: ()
                 )
             }
 
-            Section("Rotazione del telefono")
-            Grid(orientations.map { it.first }, selected = orientations.indexOfFirst { it.second == orientation }) { i ->
-                orientation = orientations[i].second
-                DesktopSession.orientation = orientation
-                onOrientationChanged()
-            }
-
+            // La rotazione ha un tasto suo accanto a ⚙ (tocco = Automatico/Orizzontale, lungo = scelte).
             Section("Effetto vetro sul desktop")
             Grid(listOf("Vetro smerigliato", "Tinta unita"), selected = if (DisplaySettings.desktopGlass) 0 else 1) { i ->
                 DisplaySettings.chooseDesktopGlass(i == 0)

@@ -3,6 +3,17 @@ package it.brm4t.desktopmode.ui
 import it.brm4t.desktopmode.kde.KdeConnect
 import android.os.SystemClock
 import android.widget.Toast
+import android.content.pm.ActivityInfo
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.rememberTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -898,57 +909,75 @@ internal fun ModeRow(
             // Simula sempre a sinistra (qui solo quando lo schermo simulato è acceso, per spegnerlo).
             if (simulating) SimulateBall(size = 40.dp)
             leading()
-            if (!showAppModes) {
-                // KDE: azzurro col PC collegato (tocco = finestra con il suo stato, o ricerca dei PC).
-                if (showKde) ModeButton(R.drawable.ic_mode_kde, "KDE Connect", selected = KdeConnect.connected != null, onClick = openKde)
-                if (thirdIsPhone) {
-                    ModeButton(R.drawable.ic_mode_phone, "Desktop sul telefono", selected = false, onClick = onThird)
-                } else {
-                    ModeButton(R.drawable.ic_mode_mirror, "Torna al mirroring", selected = false, onClick = onThird)
-                }
-                Spacer(Modifier.weight(1f))
-            } else Row(
-                Modifier
-                    .weight(1f)
-                    .height(40.dp)
-                    .phoneSurface(RoundedCornerShape(12.dp), Color(0xFF1C1E24))
-                    .padding(3.dp),
-            ) {
-                ModeOption(R.drawable.ic_mode_external, "App esterne", selected = mode == CastMode.APPS && !kdeSelected, Modifier.weight(1f)) {
-                    // Schermo che non accetta app (browser, auto, cavo su HyperOS): il tasto non fa
-                    // niente, come "Torna al mirroring" dove non si può (prima una scritta fissa sotto).
-                    if (appsUnavailable) {
-                        Toast.makeText(context, "Questo schermo non accetta app esterne", Toast.LENGTH_SHORT).show()
-                        return@ModeOption
+            // Monitor collegato o scollegato (la pagina cambia): qui si parte dai tasti della pagina
+            // di prima, che escono verso sinistra, e i nuovi entrano da sinistra.
+            val modesState = remember { MutableTransitionState(lastShowAppModes ?: showAppModes) }
+            LaunchedEffect(showAppModes) {
+                modesState.targetState = showAppModes
+                lastShowAppModes = showAppModes
+            }
+            rememberTransition(modesState, label = "modes").AnimatedContent(
+                modifier = Modifier.weight(1f).height(40.dp).clipToBounds(),
+                transitionSpec = {
+                    (slideInHorizontally(tween(260, delayMillis = 160)) { -it } + fadeIn(tween(260, delayMillis = 160)))
+                        .togetherWith(slideOutHorizontally(tween(220)) { -it } + fadeOut(tween(200)))
+                },
+                contentAlignment = Alignment.CenterStart,
+            ) { apps ->
+                // Tasti della pagina di prima (durante l'animazione): il terzo pulsante è quello di lì.
+                val third = if (apps == showAppModes) thirdIsPhone else !thirdIsPhone
+                if (!apps) Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // KDE: azzurro col PC collegato (tocco = finestra con il suo stato, o ricerca dei PC).
+                    if (showKde) ModeButton(R.drawable.ic_mode_kde, "KDE Connect", selected = KdeConnect.connected != null, onClick = openKde)
+                    if (third) {
+                        ModeButton(R.drawable.ic_mode_phone, "Desktop sul telefono", selected = false, onClick = onThird)
+                    } else {
+                        ModeButton(R.drawable.ic_mode_mirror, "Torna al mirroring", selected = false, onClick = onThird)
                     }
-                    KdeConnect.useForInput = false
-                    onModeChange(CastMode.APPS)
-                }
-                ModeOption(R.drawable.ic_mode_internal, "App interne", selected = mode == CastMode.PRESENTATION && !kdeSelected, Modifier.weight(1f)) {
-                    KdeConnect.useForInput = false
-                    onModeChange(CastMode.PRESENTATION)
-                }
-                if (showKde) {
-                    // PC collegato: trackpad e tastiera vanno a lui; altrimenti si cercano i PC.
-                    ModeOption(R.drawable.ic_mode_kde, "KDE Connect", selected = kdeSelected, Modifier.weight(1f)) {
-                        if (KdeConnect.connected != null) {
-                            if (kdeSelected) {
-                                openKde()
+                } else Row(
+                    Modifier
+                        .fillMaxSize()
+                        .phoneSurface(RoundedCornerShape(12.dp), Color(0xFF1C1E24))
+                        .padding(3.dp),
+                ) {
+                    ModeOption(R.drawable.ic_mode_external, "App esterne", selected = mode == CastMode.APPS && !kdeSelected, Modifier.weight(1f)) {
+                        // Schermo che non accetta app (browser, auto, cavo su HyperOS): il tasto non fa
+                        // niente, come "Torna al mirroring" dove non si può (prima una scritta fissa sotto).
+                        if (appsUnavailable) {
+                            Toast.makeText(context, "Questo schermo non accetta app esterne", Toast.LENGTH_SHORT).show()
+                            return@ModeOption
+                        }
+                        KdeConnect.useForInput = false
+                        onModeChange(CastMode.APPS)
+                    }
+                    ModeOption(R.drawable.ic_mode_internal, "App interne", selected = mode == CastMode.PRESENTATION && !kdeSelected, Modifier.weight(1f)) {
+                        KdeConnect.useForInput = false
+                        onModeChange(CastMode.PRESENTATION)
+                    }
+                    if (showKde) {
+                        // PC collegato: trackpad e tastiera vanno a lui; altrimenti si cercano i PC.
+                        ModeOption(R.drawable.ic_mode_kde, "KDE Connect", selected = kdeSelected, Modifier.weight(1f)) {
+                            if (KdeConnect.connected != null) {
+                                if (kdeSelected) {
+                                    openKde()
+                                } else {
+                                    KdeConnect.useForInput = true
+                                }
                             } else {
-                                KdeConnect.useForInput = true
+                                openKde()
                             }
-                        } else {
-                            openKde()
                         }
                     }
-                }
-                if (thirdIsPhone) {
-                    ModeOption(R.drawable.ic_mode_phone, "Lancia su telefono", selected = false, Modifier.weight(1f), onClick = onThird)
-                } else {
-                    ModeOption(R.drawable.ic_mode_mirror, "Torna al mirroring", selected = false, Modifier.weight(1f), onClick = onThird)
+                    if (third) {
+                        ModeOption(R.drawable.ic_mode_phone, "Lancia su telefono", selected = false, Modifier.weight(1f), onClick = onThird)
+                    } else {
+                        ModeOption(R.drawable.ic_mode_mirror, "Torna al mirroring", selected = false, Modifier.weight(1f), onClick = onThird)
+                    }
                 }
             }
-            // Impostazioni: orientamento, schermo simulato, joystick sopra le app.
+            // Rotazione del telefono: tocco = Automatico/Orizzontale, pressione lunga = tutte le scelte.
+            RotationButton(onOrientationChanged)
+            // Impostazioni: schermo simulato, joystick sopra le app, aspetto del desktop...
             var settingsOpen by remember { mutableStateOf(false) }
             Box(
                 Modifier
@@ -959,7 +988,7 @@ internal fun ModeRow(
             ) {
                 Icon(FdcIcons.Settings, contentDescription = "Impostazioni", tint = Color(0xFFD5D8DE), modifier = Modifier.size(20.dp))
             }
-            if (settingsOpen) PhoneSettingsDialog(onOrientationChanged = onOrientationChanged, onDismiss = { settingsOpen = false })
+            if (settingsOpen) PhoneSettingsDialog(onDismiss = { settingsOpen = false })
         }
     }
 }
@@ -1022,6 +1051,64 @@ internal fun SimulateBall(size: androidx.compose.ui.unit.Dp) {
             }
         }
     }
+}
+
+/**
+ * Tasti di [ModeRow] mostrati per ultimi (con o senza App esterne / App interne): la pagina nuova
+ * parte da questi per animare il cambio. null = appena aperta l'app, niente animazione.
+ */
+private var lastShowAppModes: Boolean? = null
+
+/**
+ * Rotazione del telefono: tocco = da Automatico a Orizzontale e ritorno (da un orientamento
+ * bloccato si torna ad Automatico); pressione lunga = finestra con tutte le scelte.
+ * Azzurro quando la rotazione non è automatica.
+ */
+@Composable
+private fun RotationButton(onOrientationChanged: () -> Unit) {
+    var orientation by remember { mutableIntStateOf(DesktopSession.orientation) }
+    var dialogOpen by remember { mutableStateOf(false) }
+    val view = androidx.compose.ui.platform.LocalView.current
+    val choose: (Int) -> Unit = { o ->
+        orientation = o
+        DesktopSession.orientation = o
+        onOrientationChanged()
+    }
+    val auto = orientation == ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    val landscape = orientation == ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE ||
+        orientation == ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE ||
+        orientation == ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+    val label = orientations.firstOrNull { it.second == orientation }?.first ?: "Rotazione"
+    Box(
+        Modifier
+            .size(40.dp)
+            .then(
+                if (!auto) Modifier.clip(RoundedCornerShape(12.dp)).background(phoneAccent())
+                else Modifier.phoneSurface(RoundedCornerShape(12.dp), Color(0xFF1C1E24)),
+            )
+            .combinedClickable(
+                onClick = {
+                    view.lightTick()
+                    choose(if (auto) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED)
+                },
+                onLongClick = { dialogOpen = true },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painterResource(
+                when {
+                    auto -> R.drawable.ic_rotate_auto
+                    landscape -> R.drawable.ic_rotate_landscape
+                    else -> R.drawable.ic_rotate_portrait
+                },
+            ),
+            contentDescription = "Rotazione: $label",
+            tint = if (!auto) Color.White else Color(0xFFD5D8DE),
+            modifier = Modifier.size(20.dp),
+        )
+    }
+    if (dialogOpen) OrientationDialog(current = orientation, onChoose = choose, onDismiss = { dialogOpen = false })
 }
 
 /** Tasto quadrato a sé (fuori dal selettore), stesso aspetto delle sue voci. */
