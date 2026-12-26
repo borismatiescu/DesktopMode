@@ -6,12 +6,11 @@ import android.widget.Toast
 import android.content.pm.ActivityInfo
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.rememberTransition
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.Image
@@ -427,7 +426,7 @@ fun TrackpadScreen(
                 } else {
                     // Tasti multimediali (♪) sopra il touchpad.
                     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (mediaKeysOpen) MediaKeysBar(onAction = sendMedia, dim = false)
+                    AnimatedMediaKeysBar(mediaKeysOpen, onAction = sendMedia)
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                         Box(
                             Modifier
@@ -804,16 +803,33 @@ private fun UnlockSlider(onUnlock: () -> Unit) {
  * [dim] = colori spenti per lo schermo bloccato.
  */
 @Composable
-internal fun MediaKeysBar(onAction: (MediaAction) -> Unit, dim: Boolean) {
+internal fun MediaKeysBar(onAction: (MediaAction) -> Unit, dim: Boolean, motion: AnimatedVisibilityScope? = null) {
     // Sopra i tasti: titolo e barra di avanzamento del brano/video in corso (se c'è).
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         MediaProgress(dim)
-        MediaKeysRow(onAction, dim)
+        MediaKeysRow(onAction, dim, motion)
+    }
+}
+
+/**
+ * Barra multimediale che si apre e si chiude (tasto ♪): si allunga con un rimbalzo e i tasti
+ * entrano da sinistra uno dopo l'altro; chiudendo escono a sinistra e la barra si ritira.
+ */
+@Composable
+internal fun AnimatedMediaKeysBar(visible: Boolean, onAction: (MediaAction) -> Unit) {
+    val state = remember { MutableTransitionState(visible) }
+    state.targetState = visible
+    // Chiusa del tutto: niente nodo, così la colonna non lascia lo spazio tra gli elementi.
+    if (!state.currentState && !state.targetState) return
+    AnimatedVisibility(state, enter = FdcMotion.barEnter, exit = FdcMotion.barExit) {
+        MediaKeysBar(onAction, dim = false, motion = this)
     }
 }
 
 @Composable
-private fun MediaKeysRow(onAction: (MediaAction) -> Unit, dim: Boolean) {
+private fun MediaKeysRow(onAction: (MediaAction) -> Unit, dim: Boolean, motion: AnimatedVisibilityScope? = null) {
+    // Tasto [i] della cascata (niente animazione sulla schermata bloccata).
+    fun Modifier.inCascade(i: Int): Modifier = if (motion != null) cascade(motion, i, delayMs = 60) else this
     val context = androidx.compose.ui.platform.LocalContext.current
     // Col vetro: superfici velate con bordo chiaro (più spente sulla schermata di blocco).
     val bg = if (dim) Color(0xFF0E0F12) else Color(0xFF1C1E24)
@@ -842,10 +858,11 @@ private fun MediaKeysRow(onAction: (MediaAction) -> Unit, dim: Boolean) {
             // Volume del player in corso al posto del muto (icona del muto se è a zero o non c'è player).
             Triple(if (volumeLabel == null) FdcIcons.Mute else null, volumeLabel, MediaAction.MUTE),
             Triple(FdcIcons.VolumeUp, null, MediaAction.VOLUME_UP),
-        ).forEach { (icon, label, action) ->
+        ).forEachIndexed { i, (icon, label, action) ->
             Row(
                 Modifier
                     .weight(1f)
+                    .inCascade(i)
                     .fillMaxHeight()
                     .phoneSurface(RoundedCornerShape(12.dp), bg, glassBg)
                     .clickable { onAction(action) },
@@ -862,6 +879,7 @@ private fun MediaKeysRow(onAction: (MediaAction) -> Unit, dim: Boolean) {
         Box(
             Modifier
                 .weight(1f)
+                .inCascade(6)
                 .fillMaxHeight()
                 .phoneSurface(RoundedCornerShape(12.dp), bg, glassBg)
                 .clickable {
@@ -918,29 +936,36 @@ internal fun ModeRow(
             }
             rememberTransition(modesState, label = "modes").AnimatedContent(
                 modifier = Modifier.weight(1f).height(40.dp).clipToBounds(),
-                transitionSpec = {
-                    (slideInHorizontally(tween(260, delayMillis = 160)) { -it } + fadeIn(tween(260, delayMillis = 160)))
-                        .togetherWith(slideOutHorizontally(tween(220)) { -it } + fadeOut(tween(200)))
-                },
+                // Il movimento lo fa ogni tasto per conto suo (cascata con rimbalzo, vedi FdcMotion).
+                transitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
                 contentAlignment = Alignment.CenterStart,
             ) { apps ->
+                val motion = this
+                // I nuovi partono quando i vecchi sono quasi usciti.
+                val enterDelay = FdcMotion.EXIT_MS - 80
                 // Tasti della pagina di prima (durante l'animazione): il terzo pulsante è quello di lì.
                 val third = if (apps == showAppModes) thirdIsPhone else !thirdIsPhone
                 if (!apps) Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     // KDE: azzurro col PC collegato (tocco = finestra con il suo stato, o ricerca dei PC).
-                    if (showKde) ModeButton(R.drawable.ic_mode_kde, "KDE Connect", selected = KdeConnect.connected != null, onClick = openKde)
+                    if (showKde) ModeButton(
+                        R.drawable.ic_mode_kde, "KDE Connect", selected = KdeConnect.connected != null,
+                        Modifier.cascade(motion, 0, enterDelay), onClick = openKde,
+                    )
+                    val m = Modifier.cascade(motion, if (showKde) 1 else 0, enterDelay)
                     if (third) {
-                        ModeButton(R.drawable.ic_mode_phone, "Desktop sul telefono", selected = false, onClick = onThird)
+                        ModeButton(R.drawable.ic_mode_phone, "Desktop sul telefono", selected = false, m, onClick = onThird)
                     } else {
-                        ModeButton(R.drawable.ic_mode_mirror, "Torna al mirroring", selected = false, onClick = onThird)
+                        ModeButton(R.drawable.ic_mode_mirror, "Torna al mirroring", selected = false, m, onClick = onThird)
                     }
                 } else Row(
                     Modifier
+                        .cascade(motion, 0, enterDelay)
                         .fillMaxSize()
                         .phoneSurface(RoundedCornerShape(12.dp), Color(0xFF1C1E24))
                         .padding(3.dp),
                 ) {
-                    ModeOption(R.drawable.ic_mode_external, "App esterne", selected = mode == CastMode.APPS && !kdeSelected, Modifier.weight(1f)) {
+                    // Il riquadro entra da sinistra e le voci "schioccano" una dopo l'altra.
+                    ModeOption(R.drawable.ic_mode_external, "App esterne", selected = mode == CastMode.APPS && !kdeSelected, Modifier.weight(1f).pop(motion, 1, enterDelay)) {
                         // Schermo che non accetta app (browser, auto, cavo su HyperOS): il tasto non fa
                         // niente, come "Torna al mirroring" dove non si può (prima una scritta fissa sotto).
                         if (appsUnavailable) {
@@ -950,13 +975,13 @@ internal fun ModeRow(
                         KdeConnect.useForInput = false
                         onModeChange(CastMode.APPS)
                     }
-                    ModeOption(R.drawable.ic_mode_internal, "App interne", selected = mode == CastMode.PRESENTATION && !kdeSelected, Modifier.weight(1f)) {
+                    ModeOption(R.drawable.ic_mode_internal, "App interne", selected = mode == CastMode.PRESENTATION && !kdeSelected, Modifier.weight(1f).pop(motion, 2, enterDelay)) {
                         KdeConnect.useForInput = false
                         onModeChange(CastMode.PRESENTATION)
                     }
                     if (showKde) {
                         // PC collegato: trackpad e tastiera vanno a lui; altrimenti si cercano i PC.
-                        ModeOption(R.drawable.ic_mode_kde, "KDE Connect", selected = kdeSelected, Modifier.weight(1f)) {
+                        ModeOption(R.drawable.ic_mode_kde, "KDE Connect", selected = kdeSelected, Modifier.weight(1f).pop(motion, 3, enterDelay)) {
                             if (KdeConnect.connected != null) {
                                 if (kdeSelected) {
                                     openKde()
@@ -969,9 +994,9 @@ internal fun ModeRow(
                         }
                     }
                     if (third) {
-                        ModeOption(R.drawable.ic_mode_phone, "Lancia su telefono", selected = false, Modifier.weight(1f), onClick = onThird)
+                        ModeOption(R.drawable.ic_mode_phone, "Lancia su telefono", selected = false, Modifier.weight(1f).pop(motion, 4, enterDelay), onClick = onThird)
                     } else {
-                        ModeOption(R.drawable.ic_mode_mirror, "Torna al mirroring", selected = false, Modifier.weight(1f), onClick = onThird)
+                        ModeOption(R.drawable.ic_mode_mirror, "Torna al mirroring", selected = false, Modifier.weight(1f).pop(motion, 4, enterDelay), onClick = onThird)
                     }
                 }
             }
@@ -1113,10 +1138,10 @@ private fun RotationButton(onOrientationChanged: () -> Unit) {
 
 /** Tasto quadrato a sé (fuori dal selettore), stesso aspetto delle sue voci. */
 @Composable
-private fun ModeButton(icon: Int, label: String, selected: Boolean, onClick: () -> Unit) {
+private fun ModeButton(icon: Int, label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val view = androidx.compose.ui.platform.LocalView.current
     Box(
-        Modifier
+        modifier
             .size(40.dp)
             .then(
                 if (selected) Modifier.clip(RoundedCornerShape(12.dp)).background(phoneAccent())
@@ -1181,6 +1206,8 @@ internal fun NavigationBar(
     gameAvailable: Boolean = false,
     /** Pressione lunga sul tasto Tastiera: scelta della tastiera (null = niente). */
     onKeyboardLongPress: (() -> Unit)? = null,
+    /** Tasto Tastiera attivo anche con gli altri spenti (pagina iniziale senza niente collegato). */
+    keyboardEnabled: Boolean = enabled,
 ) {
     // Tasti scuri e compatti, solo icone (la scritta resta per TalkBack).
     val colors = ButtonDefaults.filledTonalButtonColors(
@@ -1199,7 +1226,7 @@ internal fun NavigationBar(
             Icon(painterResource(R.drawable.ic_nav_lock), contentDescription = "Blocca schermo", modifier = Modifier.size(20.dp))
         }
         if (onKeyboardLongPress == null) {
-            FilledTonalButton(onKeyboard, mod, enabled, shape, colors, border = btnBorder, contentPadding = pad) {
+            FilledTonalButton(onKeyboard, mod, keyboardEnabled, shape, colors, border = btnBorder, contentPadding = pad) {
                 Icon(painterResource(R.drawable.ic_nav_keyboard), contentDescription = "Tastiera", modifier = Modifier.size(22.dp))
             }
         } else {
@@ -1208,10 +1235,10 @@ internal fun NavigationBar(
             Box(
                 mod
                     .clip(shape)
-                    .background(if (enabled) colors.containerColor else colors.disabledContainerColor)
+                    .background(if (keyboardEnabled) colors.containerColor else colors.disabledContainerColor)
                     .then(phoneGlassBorder()?.let { Modifier.border(it, shape) } ?: Modifier)
                     .combinedClickable(
-                        enabled = enabled,
+                        enabled = keyboardEnabled,
                         onClick = onKeyboard,
                         onLongClick = {
                             view.lightTick()
@@ -1223,7 +1250,7 @@ internal fun NavigationBar(
                 Icon(
                     painterResource(R.drawable.ic_nav_keyboard),
                     contentDescription = "Tastiera (tieni premuto per sceglierla)",
-                    tint = if (enabled) Color(0xFFD5D8DE) else Color(0xFF3A3D44),
+                    tint = if (keyboardEnabled) Color(0xFFD5D8DE) else Color(0xFF3A3D44),
                     modifier = Modifier.size(22.dp),
                 )
             }

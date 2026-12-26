@@ -569,6 +569,8 @@ fun PcKeyboard(
                     when {
                         KdeConnect.inputActive -> "Tasti al PC (KDE Connect)"
                         target != null -> "Scrive nel campo"
+                        // Pagina iniziale senza monitor né PC: la tastiera si apre lo stesso.
+                        presentation == null && !KdeConnect.tvConnected -> "Niente di collegato: i tasti non vanno da nessuna parte"
                         else -> "Tasti alla finestra in primo piano"
                     },
                     color = Color(0xFFA3A8B3),
