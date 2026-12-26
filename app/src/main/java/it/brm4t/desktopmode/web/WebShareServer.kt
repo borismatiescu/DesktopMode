@@ -44,27 +44,46 @@ class WebShareServer private constructor(private val context: Context) : LanServ
         /** La pagina ha detto la sua misura ("hello"): da qui riceve parametri e fotogrammi. */
         @Volatile var ready = false
 
+        // FDC-WebNet (diagnosi temporanea della rete): contatori azzerati a ogni resoconto del browser.
+        @Volatile var dFrames = 0
+        @Volatile var dKeys = 0
+        @Volatile var dSkipped = 0
+        @Volatile var dClears = 0
+        @Volatile var dKeyReq = 0
+        @Volatile var dAudioDrop = 0
+        @Volatile var dBytes = 0L
+        @Volatile var dMaxQueued = 0L
+
         fun sendVideo(msg: ByteArray, key: Boolean) {
             if (!alive || !ready) return
+            val queued = ws.queuedBytes
+            if (queued > dMaxQueued) dMaxQueued = queued
             if (waitingKey) {
-                if (!key) return
+                if (!key) { dSkipped++; return }
                 waitingKey = false
             }
             // Troppo in coda (mezzo secondo di video): questo browser non sta al passo. Svuotiamo e aspettiamo un fotogramma completo.
-            if (ws.queuedBytes > maxQueueBytes) {
+            if (queued > maxQueueBytes) {
                 ws.clearQueue()
+                dClears++
                 waitingKey = !key
                 if (!key) {
+                    dKeyReq++
+                    dSkipped++
                     WebShare.requestKeyFrame()
                     return
                 }
             }
+            dFrames++
+            if (key) dKeys++
+            dBytes += msg.size
             ws.sendBinary(msg)
         }
 
         /** Audio: niente fotogrammi completi da aspettare; se il browser è indietro il pacchetto si perde. */
         fun sendAudio(msg: ByteArray) {
-            if (!alive || !ready || ws.queuedBytes > maxQueueBytes) return
+            if (!alive || !ready) return
+            if (ws.queuedBytes > maxQueueBytes) { dAudioDrop++; return }
             ws.sendBinary(msg)
         }
 
@@ -165,6 +184,9 @@ class WebShareServer private constructor(private val context: Context) : LanServ
         val viewer = ws.tag as? Viewer ?: return
         val o = runCatching { JSONObject(text) }.getOrNull() ?: return
         when (o.optString("t")) {
+            // FDC-WebNet: il browser misura il tempo di andata e ritorno con l'eco del suo orario.
+            "ping" -> if (o.has("c")) viewer.sendText("""{"t":"pong","c":${o.optDouble("c")}}""")
+            "stats" -> logStats(viewer, o)
             "hello", "size" -> {
                 val dpr = o.optDouble("dpr", 1.0).coerceIn(0.5, 4.0)
                 val w = o.optInt("w").coerceIn(0, 10_000)
@@ -186,6 +208,30 @@ class WebShareServer private constructor(private val context: Context) : LanServ
         }
     }
 
+    /**
+     * FDC-WebNet (diagnosi temporanea): ogni 10 s una riga col lato telefono (fotogrammi mandati,
+     * saltati, svuotamenti della coda, coda massima) e il lato browser (ritardo, buchi di arrivo,
+     * salti in avanti, attese del lettore).
+     */
+    private fun logStats(v: Viewer, o: JSONObject) {
+        val sec = o.optDouble("s", 10.0).coerceAtLeast(1.0)
+        android.util.Log.i(
+            NET_TAG,
+            "v${v.id} TEL fr=${v.dFrames} key=${v.dKeys} salt=${v.dSkipped} svuot=${v.dClears} " +
+                "keyReq=${v.dKeyReq} audioPersi=${v.dAudioDrop} " +
+                "kbit/s=${(v.dBytes * 8 / 1000 / sec).toInt()} codaMax=${v.dMaxQueued / 1024}KB " +
+                "limite=${maxQueueBytes / 1024}KB | BROWSER fr=${o.optInt("fr")} " +
+                "rtt=${o.optInt("rtt")}/${o.optInt("rttMax")}ms pingPersi=${o.optInt("pingLost")} " +
+                "buchi>250=${o.optInt("gaps")} buchiMax=${o.optInt("gapMax")}ms " +
+                "ritardo=${o.optInt("lag")}/${o.optInt("lagMax")}ms salti=${o.optInt("jumps")} " +
+                "saltiAudio=${o.optInt("aJumps")} attese=${o.optInt("stalls")} " +
+                "troppiInCoda=${o.optInt("overflow")} riconn=${o.optInt("reconn")} " +
+                "nascosta=${o.optBoolean("hidden")}"
+        )
+        v.dFrames = 0; v.dKeys = 0; v.dSkipped = 0; v.dClears = 0; v.dKeyReq = 0
+        v.dAudioDrop = 0; v.dBytes = 0; v.dMaxQueued = 0
+    }
+
     private fun loginPage(error: String?): ByteArray {
         val html = String(asset("login.html"), Charsets.UTF_8)
         val msg = error?.let { "<p class=\"err\">${it}</p>" }.orEmpty()
@@ -197,6 +243,7 @@ class WebShareServer private constructor(private val context: Context) : LanServ
 
     companion object {
         private const val TAG = "FDC-Web"
+        private const val NET_TAG = "FDC-WebNet"
 
         /**
          * Byte in coda oltre i quali un browser "non sta al passo": mezzo secondo di video

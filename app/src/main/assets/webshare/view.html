@@ -169,6 +169,12 @@ class Track {
     this.seq = 1;
     this.time = 0;
     this.needKey = true;
+    // FDC-WebNet (diagnosi temporanea): salti in avanti, code buttate, ritardo misurato.
+    this.jumps = 0;
+    this.overflows = 0;
+    this.lagSum = 0;
+    this.lagN = 0;
+    this.lagMax = 0;
   }
   open(mime, init) {
     this.mime = mime;
@@ -228,6 +234,7 @@ class Track {
     this.time += dur;
     // Il browser non sta dietro (scheda in secondo piano?): si riparte dal prossimo campione completo.
     if (this.queue.length > 120) {
+      this.overflows++;
       this.queue = this.queue.filter(q => q === this.init);
       this.needKey = true;
     }
@@ -255,7 +262,11 @@ class Track {
     if (!b.length) return;
     const end = b.end(b.length - 1);
     if (this.el.paused) this.el.play().catch(() => {});
+    const lag = Math.max(0, end - this.el.currentTime);
+    this.lagSum += lag; this.lagN++;
+    if (lag > this.lagMax) this.lagMax = lag;
     if (end - this.el.currentTime > this.maxLag || this.el.currentTime < b.start(0)) {
+      this.jumps++;
       this.el.currentTime = Math.max(b.start(0), end - this.jumpTo);
     }
   }
@@ -339,6 +350,7 @@ function connect() {
       if (!e.data) return;
       try {
         const o = JSON.parse(e.data);
+        if (o.t === 'pong') { netPong(o.c); return; }
         if (o.t === 'bye') { ended = true; onAudioOff(); show('Condivisione terminata dal telefono'); ws.close(); }
         else if (o.t === 'noaudio') onAudioOff();
       } catch (_) {}
@@ -352,6 +364,7 @@ function connect() {
       case 2: {
         let pts = 0;
         for (let i = 2; i < 10; i++) pts = pts * 256 + b[i];
+        netFrame(pts);
         onVideoFrame(b.subarray(10), pts, b[1] === 1);
         break;
       }
@@ -365,6 +378,7 @@ function connect() {
   };
   ws.onclose = () => {
     if (ended) return;
+    net.reconn++;
     onAudioOff();
     show('Collegamento perso, riprovo…');
     // Se il browser è stato tolto dalla lista sul telefono torna la pagina del codice.
@@ -377,7 +391,55 @@ function connect() {
   };
 }
 
-setInterval(() => { if (ws && ws.readyState === 1) ws.send('{"t":"ping"}'); }, 5000);
+// ------------------------------------------------------------------ FDC-WebNet (diagnosi temporanea)
+// Misure della rete mandate al telefono ogni 10 s, che le scrive nel log (tag FDC-WebNet).
+
+const net = { fr: 0, gaps: 0, gapMax: 0, stalls: 0, reconn: 0, pings: 0, pongs: 0,
+              rttSum: 0, rttMax: 0, lastAt: -1, lastPts: -1, since: performance.now() };
+
+/** Buco di arrivo = quanto un fotogramma arriva più tardi del previsto rispetto al precedente
+ *  (tempo di arrivo meno distanza tra i timestamp): non conta le pause col desktop fermo. */
+function netFrame(pts) {
+  const now = performance.now();
+  net.fr++;
+  if (net.lastAt >= 0 && pts > net.lastPts) {
+    const late = (now - net.lastAt) - (pts - net.lastPts) / 1000;
+    if (late > 250) net.gaps++;
+    if (late > net.gapMax) net.gapMax = late;
+  }
+  net.lastAt = now;
+  net.lastPts = pts;
+}
+
+function netPong(c) {
+  const rtt = performance.now() - c;
+  if (!(rtt >= 0)) return;
+  net.pongs++;
+  net.rttSum += rtt;
+  if (rtt > net.rttMax) net.rttMax = rtt;
+}
+
+video.addEventListener('waiting', () => net.stalls++);
+
+setInterval(() => {
+  if (ws && ws.readyState === 1) { net.pings++; ws.send(JSON.stringify({ t: 'ping', c: performance.now() })); }
+}, 1000);
+
+setInterval(() => {
+  if (!ws || ws.readyState !== 1) return;
+  const v = videoTrack;
+  ws.send(JSON.stringify({
+    t: 'stats', s: (performance.now() - net.since) / 1000, fr: net.fr,
+    rtt: net.pongs ? Math.round(net.rttSum / net.pongs) : 0, rttMax: Math.round(net.rttMax),
+    pingLost: Math.max(0, net.pings - net.pongs), gaps: net.gaps, gapMax: Math.round(net.gapMax),
+    lag: v.lagN ? Math.round(v.lagSum / v.lagN * 1000) : 0, lagMax: Math.round(v.lagMax * 1000),
+    jumps: v.jumps, aJumps: audioTrack.jumps, stalls: net.stalls,
+    overflow: v.overflows + audioTrack.overflows, reconn: net.reconn, hidden: document.hidden,
+  }));
+  Object.assign(net, { fr: 0, gaps: 0, gapMax: 0, stalls: 0, reconn: 0, pings: 0, pongs: 0,
+                       rttSum: 0, rttMax: 0, since: performance.now() });
+  for (const t of [videoTrack, audioTrack]) Object.assign(t, { jumps: 0, overflows: 0, lagSum: 0, lagN: 0, lagMax: 0 });
+}, 10000);
 
 let resizeTimer = 0;
 window.addEventListener('resize', () => {
