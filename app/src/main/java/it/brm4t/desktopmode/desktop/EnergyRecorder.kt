@@ -52,6 +52,8 @@ object EnergyRecorder {
     /** Due giri saltati = il telefono si è addormentato: il minuto in corso non vale. */
     private const val MAX_GAP_MS = 3 * TICK_MS
     private const val FLUSH_ROWS = 5
+    /** Con "Aggiorna" il minuto in corso si chiude solo se è lungo almeno tanto (righe troppo corte = rumore). */
+    private const val MIN_REFRESH_SEC = 15
     const val KEEP_DAYS = 30
     private const val DIR = "energy"
 
@@ -180,6 +182,65 @@ object EnergyRecorder {
         tagSec.clear()
     }
 
+    /**
+     * Tasto "Aggiorna" dei Consumi: chiude subito il minuto in corso (se è lungo almeno [MIN_REFRESH_SEC])
+     * così la schermata mostra i dati fino a adesso, e la fa rileggere. Il minuto successivo riparte dallo
+     * stesso contatore, quindi nessun mAh va perso o contato due volte.
+     */
+    fun refreshNow() {
+        val ctx = app ?: return
+        scope.launch {
+            if (job != null && base != null) {
+                val now = SystemClock.elapsedRealtime()
+                val gap = now - lastTick
+                val tags = if (gap <= MAX_GAP_MS && inUse(ctx)) currentTags(ctx) else null
+                if (tags != null) {
+                    lastTick = now
+                    val sec = (gap / 1000).toInt()
+                    tags.forEach { tagSec[it] = (tagSec[it] ?: 0) + sec }
+                    if (now - minuteStartElapsed >= MIN_REFRESH_SEC * 1000L) closeMinute(ctx, now)
+                }
+            }
+            revision++
+        }
+    }
+
+    /**
+     * Capacità della batteria in mAh, per mostrare i consumi in percentuale: contatore di carica diviso il
+     * livello. Il livello è intero, quindi la stima si salva solo sopra il 50% (errore sotto il 2%); più in
+     * basso si usa l'ultima salvata. 0 = non si sa.
+     */
+    suspend fun batteryCapacityMah(context: Context): Double = withContext(Dispatchers.IO) {
+        val c = readBattery(context.applicationContext)
+        if (c.first > 0 && c.second >= 50) {
+            val mah = c.first / 1000.0 / (c.second / 100.0)
+            DesktopSession.saveBatteryCapacityMah(mah.toFloat())
+            mah
+        } else {
+            DesktopSession.loadBatteryCapacityMah().toDouble()
+        }
+    }
+
+    /** Contatore di carica (µAh) e livello (%) adesso. */
+    private fun readBattery(ctx: Context): Pair<Long, Int> {
+        val bm = ctx.getSystemService(BatteryManager::class.java)
+        val sticky = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        return normalizeCharge(bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER) ?: 0) to levelOf(sticky)
+    }
+
+    // µAh; alcuni telefoni danno mAh (stessa regola di PhoneStatus).
+    private fun normalizeCharge(raw: Int): Long = when {
+        raw <= 0 -> 0L
+        raw > 100_000 -> raw.toLong()
+        else -> raw * 1000L
+    }
+
+    private fun levelOf(sticky: Intent?): Int = sticky?.let {
+        val l = it.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+        val s = it.getIntExtra(BatteryManager.EXTRA_SCALE, 100).takeIf { v -> v > 0 } ?: 100
+        if (l >= 0) l * 100 / s else -1
+    } ?: -1
+
     // ------------------------------------------------------------------ Cosa è attivo
 
     private fun controller(): PresentationController? = DesktopSession.presentationHost as? PresentationController
@@ -253,21 +314,11 @@ object EnergyRecorder {
 
     private fun readCounters(ctx: Context): Counters {
         val bm = ctx.getSystemService(BatteryManager::class.java)
-        // µAh; alcuni telefoni danno mAh (stessa regola di PhoneStatus).
-        val raw = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER) ?: 0
-        val charge = when {
-            raw <= 0 -> 0L
-            raw > 100_000 -> raw.toLong()
-            else -> raw * 1000L
-        }
+        val charge = normalizeCharge(bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER) ?: 0)
         val sticky = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         val status = sticky?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
         val plugged = sticky?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0
-        val level = sticky?.let {
-            val l = it.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
-            val s = it.getIntExtra(BatteryManager.EXTRA_SCALE, 100).takeIf { v -> v > 0 } ?: 100
-            if (l >= 0) l * 100 / s else -1
-        } ?: -1
+        val level = levelOf(sticky)
         val uid = Process.myUid()
         return Counters(
             chargeUah = charge,

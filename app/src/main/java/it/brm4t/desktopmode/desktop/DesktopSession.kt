@@ -560,6 +560,15 @@ object DesktopSession {
 
     private const val KEY_ENERGY_LOG = "energy_log"
 
+    /** Capacità della batteria stimata (mAh) dall'ultima lettura buona: per le percentuali dei Consumi. */
+    fun loadBatteryCapacityMah(): Float = prefs?.getFloat(KEY_BATTERY_CAPACITY, 0f) ?: 0f
+
+    fun saveBatteryCapacityMah(mah: Float) {
+        prefs?.edit()?.putFloat(KEY_BATTERY_CAPACITY, mah)?.apply()
+    }
+
+    private const val KEY_BATTERY_CAPACITY = "battery_capacity_mah"
+
     // --- FireBrowser: motore di ricerca e tema dei siti ---
 
     /** Motore di ricerca scelto (nome dell'enum SearchEngine; null = Google). */

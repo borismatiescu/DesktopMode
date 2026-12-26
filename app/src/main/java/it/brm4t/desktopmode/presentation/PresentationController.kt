@@ -331,10 +331,9 @@ class PresentationController(private val context: Context) : PresentationHost, S
             w.y = area.height * 0.05f + step
             cascade = (cascade + 1) % 5
         }
-        // Si apre a schermo intero; □ la riduce alla dimensione sopra.
-        // Si apre a schermo intero, tranne le impostazioni degli schermi (piccole, centrate).
-        val small = appId == APP_SCREENS || appId == APP_INSTALLER || appId == APP_TASKS || appId == APP_WEBAPP_EDIT ||
-            appId == APP_MINIAPP || appId == APP_ARCHIVE || appId == APP_MINIAPPS || appId == APP_ASSISTANT
+        // Tutte le app si aprono a schermo intero (□ le riduce alla dimensione sopra), tranne le finestre
+        // che sono solo una domanda o un modulo: installa APK, nuova/modifica web app, file .html da installare.
+        val small = appId == APP_INSTALLER || appId == APP_WEBAPP_EDIT || appId == APP_MINIAPP
         w.maximized = !small
         if (small && area != IntSize.Zero) {
             w.width = (area.width * (if (appId == APP_INSTALLER) 0.35f else 0.5f)).coerceAtLeast(700f).coerceAtMost(area.width.toFloat())

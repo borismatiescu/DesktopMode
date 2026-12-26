@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -63,6 +64,9 @@ private fun span(sec: Double): String {
     }
 }
 
+/** Percentuale di batteria con due decimali ("3,47%"). */
+private fun pct(value: Double): String = String.format(Locale.ITALY, "%.2f%%", value)
+
 private fun cpu(ms: Double): String = if (ms < 60_000) "${(ms / 1000).roundToInt()} s" else "%.1f min".format(ms / 60_000)
 
 /**
@@ -81,8 +85,22 @@ internal fun EnergyPanel(controller: PresentationController) {
     var confirmClear by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     val revision = EnergyRecorder.revision
-    LaunchedEffect(revision, on) { rows = EnergyRecorder.load(context) }
+    var updatedAt by remember { mutableStateOf(0L) }
+    /** Capacità della batteria (mAh): 0 = non si sa, si mostrano solo i mAh. */
+    var capacity by remember { mutableStateOf(0.0) }
+    LaunchedEffect(revision, on) {
+        capacity = EnergyRecorder.batteryCapacityMah(context)
+        rows = EnergyRecorder.load(context)
+        updatedAt = System.currentTimeMillis()
+    }
     val label: (String) -> String = { EnergyStats.label(it, controller::appLabel) }
+    // Batteria usata in % (con i mAh accanto) e consumo in % all'ora; senza capacità solo mAh e mA.
+    val used: (Double) -> String = { mah ->
+        if (capacity > 0) "${pct(mah / capacity * 100)} (${mah.roundToInt()} mAh)" else "${mah.roundToInt()} mAh"
+    }
+    val perHour: (Double) -> String = { ma ->
+        if (capacity > 0) "${pct(ma / capacity * 100)}/ora (${ma.roundToInt()} mA)" else "${ma.roundToInt()} mA"
+    }
 
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(ECard).padding(14.dp),
@@ -90,6 +108,17 @@ internal fun EnergyPanel(controller: PresentationController) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Consumi", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            if (on) {
+                if (updatedAt > 0) {
+                    Text(
+                        "aggiornato alle " + SimpleDateFormat("HH:mm:ss", Locale.ITALY).format(Date(updatedAt)),
+                        color = EMuted, fontSize = 11.sp, modifier = Modifier.padding(end = 8.dp),
+                    )
+                }
+                // Dati fino a adesso (altrimenti arrivano ogni 5 minuti).
+                EnergyChip("Aggiorna", selected = false) { EnergyRecorder.refreshNow() }
+                Spacer(Modifier.width(6.dp))
+            }
             EnergyChip(if (on) "Registrazione accesa" else "Registrazione spenta", selected = on) {
                 EnergyRecorder.setEnabled(!on)
             }
@@ -134,8 +163,8 @@ internal fun EnergyPanel(controller: PresentationController) {
             }
             Text(head.joinToString("  ·  "), color = EText, fontSize = 13.sp)
             val power = buildList {
-                if (summary.batterySeconds >= 60) add("${summary.usedMah.roundToInt()} mAh")
-                summary.avgMilliAmps?.let { add("media ${it.roundToInt()} mA") }
+                if (summary.batterySeconds >= 60) add("batteria usata ${used(summary.usedMah)}")
+                summary.avgMilliAmps?.let { add("media ${perHour(it)}") }
                 summary.maxTempTenths?.takeIf { it > 0 }?.let { add("batteria fino a ${it / 10} °C") }
             }
             if (power.isNotEmpty()) Text(power.joinToString("  ·  "), color = EText, fontSize = 13.sp)
@@ -147,18 +176,32 @@ internal fun EnergyPanel(controller: PresentationController) {
 
             // Per funzione.
             Text("Per funzione", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
-            EnergyTableRow("Funzione", "Tempo", "mA medi", "mAh", "CPU", header = true)
+            val pcts = capacity > 0
+            EnergyTableRow("Funzione", "Tempo", if (pcts) "% usata" else "mAh", if (pcts) "% all'ora" else "–", "mA medi", "CPU", header = true)
             summary.tags.take(15).forEach { t ->
+                val ok = t.batterySeconds >= 60
                 EnergyTableRow(
                     label(t.tag),
                     span(t.seconds),
+                    when {
+                        !ok -> "–"
+                        pcts -> pct(t.usedMah / capacity * 100)
+                        else -> t.usedMah.roundToInt().toString()
+                    },
+                    t.avgMilliAmps?.takeIf { pcts }?.let { pct(it / capacity * 100) } ?: "–",
                     t.avgMilliAmps?.roundToInt()?.toString() ?: "–",
-                    if (t.batterySeconds >= 60) t.usedMah.roundToInt().toString() else "–",
                     cpu(t.cpuMs),
                 )
             }
+            if (pcts) {
+                Text(
+                    "Percentuali su una batteria di circa ${capacity.roundToInt()} mAh (stimata dal telefono). " +
+                        "\"% all'ora\" = quanto scenderebbe la batteria in un'ora con quella funzione attiva.",
+                    color = EMuted, fontSize = 11.sp,
+                )
+            }
             Text(
-                "mA e mAh sono del telefono intero mentre la funzione era attiva, e contano solo i minuti a " +
+                "I consumi sono del telefono intero mentre la funzione era attiva, e contano solo i minuti a " +
                     "batteria: in carica (es. hub alimentato) il consumo non si può misurare. Le funzioni attive " +
                     "insieme si dividono lo stesso minuto, quindi i totali non si sommano.",
                 color = EMuted, fontSize = 11.sp,
@@ -178,7 +221,7 @@ internal fun EnergyPanel(controller: PresentationController) {
             extra.entries.sortedByDescending { it.value }.forEach { (tag, ma) ->
                 Row {
                     Text(label(tag), color = EText, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text((if (ma >= 0) "+" else "−") + "${kotlin.math.abs(ma).roundToInt()} mA", color = EText, fontSize = 12.sp)
+                    Text((if (ma >= 0) "+" else "−") + perHour(kotlin.math.abs(ma)), color = EText, fontSize = 12.sp)
                 }
             }
             Text(
@@ -198,7 +241,7 @@ internal fun EnergyPanel(controller: PresentationController) {
             val what = sum.tags.asSequence().filter { it.tag !in QUIET_TAGS }.sortedByDescending { it.seconds }
                 .take(3).joinToString(", ") { label(it.tag) }.ifEmpty { "Telefono" }
             val use = when {
-                sum.avgMilliAmps != null -> "${sum.usedMah.roundToInt()} mAh (${sum.avgMilliAmps!!.roundToInt()} mA)"
+                sum.avgMilliAmps != null -> "${used(sum.usedMah)}, ${perHour(sum.avgMilliAmps!!)}"
                 else -> "in carica"
             }
             val temp = sum.maxTempTenths?.takeIf { it > 0 }?.let { "  ·  max ${it / 10} °C" }.orEmpty()
@@ -240,14 +283,15 @@ internal fun EnergyPanel(controller: PresentationController) {
 }
 
 @Composable
-private fun EnergyTableRow(name: String, time: String, ma: String, mah: String, cpu: String, header: Boolean = false) {
+private fun EnergyTableRow(name: String, time: String, used: String, hour: String, ma: String, cpu: String, header: Boolean = false) {
     val color = if (header) EMuted else EText
     val size = if (header) 11.sp else 12.sp
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(name, color = color, fontSize = size, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         Text(time, color = color, fontSize = size, textAlign = TextAlign.End, modifier = Modifier.width(84.dp))
+        Text(used, color = color, fontSize = size, textAlign = TextAlign.End, modifier = Modifier.width(70.dp))
+        Text(hour, color = color, fontSize = size, textAlign = TextAlign.End, modifier = Modifier.width(76.dp))
         Text(ma, color = color, fontSize = size, textAlign = TextAlign.End, modifier = Modifier.width(64.dp))
-        Text(mah, color = color, fontSize = size, textAlign = TextAlign.End, modifier = Modifier.width(52.dp))
         Text(cpu, color = color, fontSize = size, textAlign = TextAlign.End, modifier = Modifier.width(64.dp))
     }
 }
