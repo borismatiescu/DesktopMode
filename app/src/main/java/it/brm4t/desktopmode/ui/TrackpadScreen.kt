@@ -910,7 +910,9 @@ internal fun ModeRow(
     /** Quarta opzione KDE (trackpad e tastiera al PC collegato con KDE Connect). */
     showKde: Boolean = false,
     /** Tasti messi nella stessa riga, prima del selettore (es. Trasmetti e Simula nella pagina iniziale). */
-    leading: @Composable () -> Unit = {},
+    leading: @Composable (item: (Int) -> Modifier) -> Unit = {},
+    /** Quanti tasti mette [leading] (il Modifier che riceve dà a ognuno il suo posto nella cascata). */
+    leadingCount: Int = 0,
     /**
      * false = senza monitor: App esterne / App interne non servono, restano solo KDE e il terzo
      * pulsante, come tasti separati invece del selettore.
@@ -921,14 +923,15 @@ internal fun ModeRow(
     val kdeSelected = showKde && KdeConnect.inputActive
     val openKde = rememberKdeOpener()
     // Schermo simulato acceso: qui la pallina per spegnerlo (la pagina con Trasmetti non si vede più).
-    val simulating = showSimulate && it.brm4t.desktopmode.desktop.SimulatedDisplay.rememberIsOn()
+    val simOn = it.brm4t.desktopmode.desktop.SimulatedDisplay.rememberIsOn()
+    val simulating = showSimulate && simOn
+    // I tasti iniziali di questa pagina servono alla prossima, per farli uscire con gli altri.
+    androidx.compose.runtime.SideEffect { leadingByPage[showAppModes] = leading to leadingCount }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            // Simula sempre a sinistra (qui solo quando lo schermo simulato è acceso, per spegnerlo).
-            if (simulating) SimulateBall(size = 40.dp)
-            leading()
             // Monitor collegato o scollegato (la pagina cambia): qui si parte dai tasti della pagina
-            // di prima, che escono verso sinistra, e i nuovi entrano da sinistra.
+            // di prima, che escono verso sinistra, e i nuovi entrano da sinistra. Tutti i tasti
+            // tranne rotazione e ⚙ (che ci sono in entrambe le pagine).
             val modesState = remember { MutableTransitionState(lastShowAppModes ?: showAppModes) }
             LaunchedEffect(showAppModes) {
                 modesState.targetState = showAppModes
@@ -943,60 +946,71 @@ internal fun ModeRow(
                 val motion = this
                 // I nuovi partono quando i vecchi sono quasi usciti.
                 val enterDelay = FdcMotion.EXIT_MS - 80
-                // Tasti della pagina di prima (durante l'animazione): il terzo pulsante è quello di lì.
-                val third = if (apps == showAppModes) thirdIsPhone else !thirdIsPhone
-                if (!apps) Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    // KDE: azzurro col PC collegato (tocco = finestra con il suo stato, o ricerca dei PC).
-                    if (showKde) ModeButton(
-                        R.drawable.ic_mode_kde, "KDE Connect", selected = KdeConnect.connected != null,
-                        Modifier.cascade(motion, 0, enterDelay), onClick = openKde,
-                    )
-                    val m = Modifier.cascade(motion, if (showKde) 1 else 0, enterDelay)
-                    if (third) {
-                        ModeButton(R.drawable.ic_mode_phone, "Desktop sul telefono", selected = false, m, onClick = onThird)
-                    } else {
-                        ModeButton(R.drawable.ic_mode_mirror, "Torna al mirroring", selected = false, m, onClick = onThird)
-                    }
-                } else Row(
-                    Modifier
-                        .cascade(motion, 0, enterDelay)
-                        .fillMaxSize()
-                        .phoneSurface(RoundedCornerShape(12.dp), Color(0xFF1C1E24))
-                        .padding(3.dp),
-                ) {
-                    // Il riquadro entra da sinistra e le voci "schioccano" una dopo l'altra.
-                    ModeOption(R.drawable.ic_mode_external, "App esterne", selected = mode == CastMode.APPS && !kdeSelected, Modifier.weight(1f).pop(motion, 1, enterDelay)) {
-                        // Schermo che non accetta app (browser, auto, cavo su HyperOS): il tasto non fa
-                        // niente, come "Torna al mirroring" dove non si può (prima una scritta fissa sotto).
-                        if (appsUnavailable) {
-                            Toast.makeText(context, "Questo schermo non accetta app esterne", Toast.LENGTH_SHORT).show()
-                            return@ModeOption
+                // Tasti della pagina di prima (durante l'animazione): terzo pulsante e tasti iniziali
+                // (Trasmetti, Festa...) sono quelli di lì.
+                val here = apps == showAppModes
+                val third = if (here) thirdIsPhone else !thirdIsPhone
+                val (lead, leadCount) = if (here) leading to leadingCount else leadingByPage[apps] ?: (NO_LEADING to 0)
+                // Simula (schermo simulato acceso) nella pagina col monitor; in quella iniziale è in [leading].
+                val ball = if (here) simulating else apps && simOn
+                val first = (if (ball) 1 else 0) + leadCount
+                Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (ball) SimulateBall(size = 40.dp, modifier = Modifier.cascade(motion, 0, enterDelay))
+                    lead { i -> Modifier.cascade(motion, (if (ball) 1 else 0) + i, enterDelay) }
+                    if (!apps) {
+                        // KDE: azzurro col PC collegato (tocco = finestra con il suo stato, o ricerca dei PC).
+                        if (showKde) ModeButton(
+                            R.drawable.ic_mode_kde, "KDE Connect", selected = KdeConnect.connected != null,
+                            Modifier.cascade(motion, first, enterDelay), onClick = openKde,
+                        )
+                        val m = Modifier.cascade(motion, first + if (showKde) 1 else 0, enterDelay)
+                        if (third) {
+                            ModeButton(R.drawable.ic_mode_phone, "Desktop sul telefono", selected = false, m, onClick = onThird)
+                        } else {
+                            ModeButton(R.drawable.ic_mode_mirror, "Torna al mirroring", selected = false, m, onClick = onThird)
                         }
-                        KdeConnect.useForInput = false
-                        onModeChange(CastMode.APPS)
-                    }
-                    ModeOption(R.drawable.ic_mode_internal, "App interne", selected = mode == CastMode.PRESENTATION && !kdeSelected, Modifier.weight(1f).pop(motion, 2, enterDelay)) {
-                        KdeConnect.useForInput = false
-                        onModeChange(CastMode.PRESENTATION)
-                    }
-                    if (showKde) {
-                        // PC collegato: trackpad e tastiera vanno a lui; altrimenti si cercano i PC.
-                        ModeOption(R.drawable.ic_mode_kde, "KDE Connect", selected = kdeSelected, Modifier.weight(1f).pop(motion, 3, enterDelay)) {
-                            if (KdeConnect.connected != null) {
-                                if (kdeSelected) {
-                                    openKde()
+                    } else Row(
+                        Modifier
+                            .weight(1f)
+                            .cascade(motion, first, enterDelay)
+                            .fillMaxHeight()
+                            .phoneSurface(RoundedCornerShape(12.dp), Color(0xFF1C1E24))
+                            .padding(3.dp),
+                    ) {
+                        // Il riquadro entra da sinistra e le voci "schioccano" una dopo l'altra.
+                        ModeOption(R.drawable.ic_mode_external, "App esterne", selected = mode == CastMode.APPS && !kdeSelected, Modifier.weight(1f).pop(motion, first + 1, enterDelay)) {
+                            // Schermo che non accetta app (browser, auto, cavo su HyperOS): il tasto non fa
+                            // niente, come "Torna al mirroring" dove non si può (prima una scritta fissa sotto).
+                            if (appsUnavailable) {
+                                Toast.makeText(context, "Questo schermo non accetta app esterne", Toast.LENGTH_SHORT).show()
+                                return@ModeOption
+                            }
+                            KdeConnect.useForInput = false
+                            onModeChange(CastMode.APPS)
+                        }
+                        ModeOption(R.drawable.ic_mode_internal, "App interne", selected = mode == CastMode.PRESENTATION && !kdeSelected, Modifier.weight(1f).pop(motion, first + 2, enterDelay)) {
+                            KdeConnect.useForInput = false
+                            onModeChange(CastMode.PRESENTATION)
+                        }
+                        if (showKde) {
+                            // PC collegato: trackpad e tastiera vanno a lui; altrimenti si cercano i PC.
+                            ModeOption(R.drawable.ic_mode_kde, "KDE Connect", selected = kdeSelected, Modifier.weight(1f).pop(motion, first + 3, enterDelay)) {
+                                if (KdeConnect.connected != null) {
+                                    if (kdeSelected) {
+                                        openKde()
+                                    } else {
+                                        KdeConnect.useForInput = true
+                                    }
                                 } else {
-                                    KdeConnect.useForInput = true
+                                    openKde()
                                 }
-                            } else {
-                                openKde()
                             }
                         }
-                    }
-                    if (third) {
-                        ModeOption(R.drawable.ic_mode_phone, "Lancia su telefono", selected = false, Modifier.weight(1f).pop(motion, 4, enterDelay), onClick = onThird)
-                    } else {
-                        ModeOption(R.drawable.ic_mode_mirror, "Torna al mirroring", selected = false, Modifier.weight(1f).pop(motion, 4, enterDelay), onClick = onThird)
+                        if (third) {
+                            ModeOption(R.drawable.ic_mode_phone, "Lancia su telefono", selected = false, Modifier.weight(1f).pop(motion, first + 4, enterDelay), onClick = onThird)
+                        } else {
+                            ModeOption(R.drawable.ic_mode_mirror, "Torna al mirroring", selected = false, Modifier.weight(1f).pop(motion, first + 4, enterDelay), onClick = onThird)
+                        }
                     }
                 }
             }
@@ -1024,14 +1038,14 @@ internal fun ModeRow(
  * pressione lunga = menu con risoluzioni, schermo protetto e due schermi. Azzurra = accesa.
  */
 @Composable
-internal fun SimulateBall(size: androidx.compose.ui.unit.Dp) {
+internal fun SimulateBall(size: androidx.compose.ui.unit.Dp, modifier: Modifier = Modifier) {
     val sim = it.brm4t.desktopmode.desktop.SimulatedDisplay
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val current = sim.rememberCurrent()
     val on = current != null
     var menuOpen by remember { mutableStateOf(false) }
-    Box {
+    Box(modifier) {
         Box(
             Modifier
                 .size(size)
@@ -1083,6 +1097,10 @@ internal fun SimulateBall(size: androidx.compose.ui.unit.Dp) {
  * parte da questi per animare il cambio. null = appena aperta l'app, niente animazione.
  */
 private var lastShowAppModes: Boolean? = null
+
+/** Tasti iniziali di [ModeRow] per pagina (con/senza App esterne / App interne), per l'animazione. */
+private val leadingByPage = HashMap<Boolean, Pair<@Composable ((Int) -> Modifier) -> Unit, Int>>()
+private val NO_LEADING: @Composable ((Int) -> Modifier) -> Unit = {}
 
 /**
  * Rotazione del telefono: tocco = da Automatico a Orizzontale e ritorno (da un orientamento

@@ -180,54 +180,57 @@ class MainActivity : ComponentActivity() {
                     applyScreenLook()
                     if (!locked) scheduleDim()
                 }
-                if (display != null && !DesktopSession.mirroring) {
-                    TrackpadScreen(
-                        cursor = cursor,
-                        displayName = display.name,
-                        control = DesktopSession.systemControl,
-                        onEnableAccessibility = {
-                            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                        },
-                        onOpenWindow = {
-                            AppLauncher.bringToFront(this, it.packageName, display.displayId)
-                        },
-                        onKeyboardVisibilityChanged = { open ->
-                            keyboardOpen = open
-                            updateFocusability()
-                            // Finito di scrivere: il focus torna all'app sul monitor.
-                            // Con il mouse esterno invece resta al telefono, che lo tiene catturato.
-                            if (!open && DesktopSession.effectiveMode == CastMode.APPS && !DesktopSession.mouse.active) {
-                                DesktopSession.systemControl?.focusExternalDisplay()
-                            }
-                        },
-                        onMirroring = ::enterMirroring,
-                        onDisconnect = ::disconnectTv,
-                        mode = DesktopSession.effectiveMode,
-                        appsUnavailable = DesktopSession.appsRejected,
-                        onModeChange = DesktopSession::setMode,
-                        presentation = DesktopSession.presentationHost,
-                        onOrientationChanged = ::applyLandscapeChoice,
-                        onScreenLockChanged = onScreenLockChanged,
-                    )
-                } else {
-                    PhoneLauncherScreen(
-                        apps = DesktopSession.apps,
-                        mirroringDisplayName = display?.name,
-                        mirrorOnly = false,
-                        onDesktopMode = ::exitMirroring,
-                        // Condivisione nel browser già avviata (nessun browser ancora collegato):
-                        // Trasmetti riapre codice e scelte invece di chiedere di nuovo dove trasmettere.
-                        onCast = { if (WebShare.active) WebShare.openSetup(this) else castChoiceOpen = true },
-                        onDisconnect = ::disconnectTv,
-                        onLaunchOnPhone = {
-                            startActivity(Intent(this, PhoneDesktopActivity::class.java))
-                        },
-                        onLaunch = { AppLauncher.launch(this, it, null) },
-                        mode = DesktopSession.effectiveMode,
-                        onModeChange = DesktopSession::setMode,
-                        onOrientationChanged = ::applyLandscapeChoice,
-                        onScreenLockChanged = onScreenLockChanged,
-                    )
+                // Ruotando il telefono la schermata si assesta con un piccolo rimbalzo.
+                it.brm4t.desktopmode.ui.RotationSettle {
+                    if (display != null && !DesktopSession.mirroring) {
+                        TrackpadScreen(
+                            cursor = cursor,
+                            displayName = display.name,
+                            control = DesktopSession.systemControl,
+                            onEnableAccessibility = {
+                                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                            },
+                            onOpenWindow = {
+                                AppLauncher.bringToFront(this, it.packageName, display.displayId)
+                            },
+                            onKeyboardVisibilityChanged = { open ->
+                                keyboardOpen = open
+                                updateFocusability()
+                                // Finito di scrivere: il focus torna all'app sul monitor.
+                                // Con il mouse esterno invece resta al telefono, che lo tiene catturato.
+                                if (!open && DesktopSession.effectiveMode == CastMode.APPS && !DesktopSession.mouse.active) {
+                                    DesktopSession.systemControl?.focusExternalDisplay()
+                                }
+                            },
+                            onMirroring = ::enterMirroring,
+                            onDisconnect = ::disconnectTv,
+                            mode = DesktopSession.effectiveMode,
+                            appsUnavailable = DesktopSession.appsRejected,
+                            onModeChange = DesktopSession::setMode,
+                            presentation = DesktopSession.presentationHost,
+                            onOrientationChanged = ::applyLandscapeChoice,
+                            onScreenLockChanged = onScreenLockChanged,
+                        )
+                    } else {
+                        PhoneLauncherScreen(
+                            apps = DesktopSession.apps,
+                            mirroringDisplayName = display?.name,
+                            mirrorOnly = false,
+                            onDesktopMode = ::exitMirroring,
+                            // Condivisione nel browser già avviata (nessun browser ancora collegato):
+                            // Trasmetti riapre codice e scelte invece di chiedere di nuovo dove trasmettere.
+                            onCast = { if (WebShare.active) WebShare.openSetup(this) else castChoiceOpen = true },
+                            onDisconnect = ::disconnectTv,
+                            onLaunchOnPhone = {
+                                startActivity(Intent(this, PhoneDesktopActivity::class.java))
+                            },
+                            onLaunch = { AppLauncher.launch(this, it, null) },
+                            mode = DesktopSession.effectiveMode,
+                            onModeChange = DesktopSession::setMode,
+                            onOrientationChanged = ::applyLandscapeChoice,
+                            onScreenLockChanged = onScreenLockChanged,
+                        )
+                    }
                 }
             }
         }

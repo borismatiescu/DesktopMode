@@ -14,8 +14,22 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import android.view.Surface
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalView
 import kotlin.math.cos
 import kotlin.math.exp
 
@@ -64,6 +78,45 @@ internal fun Modifier.cascade(scope: AnimatedVisibilityScope, index: Int, delayM
             scaleOut(tween(FdcMotion.EXIT_MS, outDelay, EaseInBack), targetScale = 0.6f) +
             fadeOut(tween(FdcMotion.EXIT_MS, outDelay)),
     )
+}
+
+/**
+ * Rotazione del telefono: la schermata nuova parte un po' girata "indietro" (come se non avesse
+ * ancora finito di seguire il telefono), rimpicciolita e trasparente, poi si raddrizza con il
+ * rimbalzo. Capovolgendo (180°) solo zoom. Va intorno a tutta la pagina.
+ */
+@Composable
+internal fun RotationSettle(content: @Composable () -> Unit) {
+    val view = LocalView.current
+    // La configurazione cambia con la rotazione: rileggendola si rilegge anche l'angolo dello schermo.
+    val config = LocalConfiguration.current
+    val rotation = view.display?.rotation ?: Surface.ROTATION_0
+    var lastRotation by remember { mutableIntStateOf(rotation) }
+    var direction by remember { mutableFloatStateOf(0f) }
+    val progress = remember { Animatable(1f) }
+    LaunchedEffect(config.orientation, rotation) {
+        if (rotation == lastRotation) return@LaunchedEffect
+        // ROTATION_90 = telefono girato in senso antiorario: il contenuto "in ritardo" è ancora
+        // un po' girato in senso antiorario (angolo negativo), e viceversa.
+        direction = when ((rotation - lastRotation).mod(4)) {
+            1 -> -1f
+            3 -> 1f
+            else -> 0f
+        }
+        lastRotation = rotation
+        progress.snapTo(0f)
+        progress.animateTo(1f, tween(FdcMotion.ENTER_MS, easing = FdcMotion.Bounce))
+    }
+    Box(
+        Modifier.fillMaxSize().graphicsLayer {
+            val p = progress.value
+            rotationZ = direction * 16f * (1f - p)
+            val s = 0.84f + 0.16f * p
+            scaleX = s
+            scaleY = s
+            alpha = (p * 2.5f).coerceIn(0f, 1f)
+        },
+    ) { content() }
 }
 
 /** Comparsa "a schiocco" sul posto (le voci dentro un riquadro che sta già entrando). */
