@@ -42,7 +42,24 @@ class CursorAccessibilityService : AccessibilityService(), CursorController.List
     private var overlayParams: WindowManager.LayoutParams? = null
     private val handler = Handler(Looper.getMainLooper())
     private var shell: DesktopShellOverlay? = null
-    private val refreshWindows = Runnable { DesktopSession.openWindows = control.openWindows() }
+    /**
+     * Elenco delle finestre (getWindows) su un thread a parte: è una chiamata al sistema che su
+     * Samsung, mentre nasce uno schermo, resta ferma fino a 5 secondi ("wait for adding window
+     * timeout"); sul thread principale bloccava l'app intera (accendendo Simula sul Galaxy A36).
+     */
+    private val windowsExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val refreshWindows = Runnable {
+        // Le app aperte servono solo alla taskbar delle app esterne: in Presentazione niente.
+        if (shell == null) return@Runnable
+        // runCatching: a servizio spento l'esecutore rifiuta i lavori nuovi.
+        runCatching {
+            windowsExecutor.execute {
+                val list = runCatching { control.openWindows() }.getOrDefault(emptyList())
+                // Nel frattempo si è passati alla Presentazione o lo schermo è sparito: si scarta.
+                handler.post { if (shell != null) DesktopSession.openWindows = list }
+            }
+        }
+    }
     private var lastBackAt = 0L
     private var backRetried = false
     private var overlayDisplay: Display? = null
@@ -174,6 +191,9 @@ class CursorAccessibilityService : AccessibilityService(), CursorController.List
     private fun externalWindows(): List<AccessibilityWindowInfo> {
         val id = cursor.displayId ?: return emptyList()
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return emptyList()
+        // In Presentazione (niente taskbar di sistema nostra) le finestre delle app non servono, e
+        // chiederle mentre nasce lo schermo può bloccare fino a 5 s (vedi windowsExecutor).
+        if (shell == null) return emptyList()
         return windowsOnAllDisplays.get(id) ?: emptyList()
     }
 
@@ -207,7 +227,9 @@ class CursorAccessibilityService : AccessibilityService(), CursorController.List
         when (event?.eventType) {
             AccessibilityEvent.TYPE_WINDOWS_CHANGED,
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
-                // Aggiorna (con un piccolo ritardo) le app aperte mostrate nella taskbar.
+                // Aggiorna (con un piccolo ritardo) le app aperte mostrate nella taskbar
+                // (c'è solo con le app esterne).
+                if (shell == null) return
                 handler.removeCallbacks(refreshWindows)
                 handler.postDelayed(refreshWindows, 250)
             }
@@ -313,6 +335,7 @@ class CursorAccessibilityService : AccessibilityService(), CursorController.List
         cursor.removeListener(this)
         DisplaySettings.removeListener(settingsListener)
         teardown()
+        windowsExecutor.shutdownNow()
     }
 
     private companion object {
