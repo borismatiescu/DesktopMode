@@ -473,6 +473,12 @@ class MainActivity : ComponentActivity() {
             return
         }
 
+        // Monitor appena collegato (prima non c'era niente): si parte sempre dalla Presentazione,
+        // e se il trackpad comandava il PC con KDE torna al monitor (il PC resta collegato).
+        if (appliedDisplayId == null) {
+            DesktopSession.setMode(CastMode.PRESENTATION)
+            it.brm4t.desktopmode.kde.KdeConnect.useForInput = false
+        }
         // Schermo nuovo: riproviamo la modalità scelta dall'utente.
         if (display.displayId != appliedDisplayId) DesktopSession.resetRejection()
         // Negli schermi del browser e dell'auto le app del telefono non si aprono: sempre la Presentazione.

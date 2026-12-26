@@ -251,8 +251,8 @@ private fun HomeTouchpad(
                     if (kdePc != null) ExitButton("Scollega il PC", onClick = KdeConnect::disconnect)
                 }
             }
-            // Una sola riga: Trasmetti, Simula (schermo simulato per provare il desktop senza TV),
-            // selettore App esterne / App interne / KDE Connect / Lancia su telefono e ⚙.
+            // Una sola riga: Simula (schermo simulato per provare il desktop senza TV), Trasmetti,
+            // Festa, KDE Connect, Desktop sul telefono e ⚙.
             val modeRow: @Composable () -> Unit = {
                 ModeRow(
                     mode = mode,
@@ -263,8 +263,11 @@ private fun HomeTouchpad(
                     thirdIsPhone = true,
                     onThird = onLaunchOnPhone,
                     showSimulate = false,
-                    // KDE sempre nel selettore: cerca i PC con KDE Connect e ci si collega.
+                    // KDE sempre presente: cerca i PC con KDE Connect e ci si collega.
                     showKde = true,
+                    // Senza monitor (anche col PC collegato) App esterne / App interne non servono:
+                    // restano KDE e Desktop sul telefono. Collegato un monitor si va in Presentazione.
+                    showAppModes = false,
                     leading = {
                         // Simula sempre a sinistra, come nella pagina con la TV collegata.
                         SimulateBall(size = 40.dp)

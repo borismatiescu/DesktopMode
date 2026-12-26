@@ -882,6 +882,11 @@ internal fun ModeRow(
     showKde: Boolean = false,
     /** Tasti messi nella stessa riga, prima del selettore (es. Trasmetti e Simula nella pagina iniziale). */
     leading: @Composable () -> Unit = {},
+    /**
+     * false = senza monitor: App esterne / App interne non servono, restano solo KDE e il terzo
+     * pulsante, come tasti separati invece del selettore.
+     */
+    showAppModes: Boolean = true,
 ) {
     val context = LocalContext.current
     val kdeSelected = showKde && KdeConnect.inputActive
@@ -893,7 +898,16 @@ internal fun ModeRow(
             // Simula sempre a sinistra (qui solo quando lo schermo simulato è acceso, per spegnerlo).
             if (simulating) SimulateBall(size = 40.dp)
             leading()
-            Row(
+            if (!showAppModes) {
+                // KDE: azzurro col PC collegato (tocco = finestra con il suo stato, o ricerca dei PC).
+                if (showKde) ModeButton(R.drawable.ic_mode_kde, "KDE Connect", selected = KdeConnect.connected != null, onClick = openKde)
+                if (thirdIsPhone) {
+                    ModeButton(R.drawable.ic_mode_phone, "Desktop sul telefono", selected = false, onClick = onThird)
+                } else {
+                    ModeButton(R.drawable.ic_mode_mirror, "Torna al mirroring", selected = false, onClick = onThird)
+                }
+                Spacer(Modifier.weight(1f))
+            } else Row(
                 Modifier
                     .weight(1f)
                     .height(40.dp)
@@ -1007,6 +1021,32 @@ internal fun SimulateBall(size: androidx.compose.ui.unit.Dp) {
                 )
             }
         }
+    }
+}
+
+/** Tasto quadrato a sé (fuori dal selettore), stesso aspetto delle sue voci. */
+@Composable
+private fun ModeButton(icon: Int, label: String, selected: Boolean, onClick: () -> Unit) {
+    val view = androidx.compose.ui.platform.LocalView.current
+    Box(
+        Modifier
+            .size(40.dp)
+            .then(
+                if (selected) Modifier.clip(RoundedCornerShape(12.dp)).background(phoneAccent())
+                else Modifier.phoneSurface(RoundedCornerShape(12.dp), Color(0xFF1C1E24)),
+            )
+            .clickable {
+                view.lightTick()
+                onClick()
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painterResource(icon),
+            contentDescription = label,
+            tint = if (selected) Color.White else Color(0xFFD5D8DE),
+            modifier = Modifier.size(20.dp),
+        )
     }
 }
 
